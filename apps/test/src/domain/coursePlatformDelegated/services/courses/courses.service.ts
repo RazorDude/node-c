@@ -1,5 +1,3 @@
-import * as crypto from 'node:crypto';
-
 import { Injectable } from '@nestjs/common';
 
 import {
@@ -58,16 +56,16 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
       options,
       privateOptions
     );
-    const auditLogs: DataAuditEntityAuditLog[] = [];
+    const auditLogs: Partial<DataAuditEntityAuditLog>[] = [];
     const { result: createdItems } = bulkCreateResult;
     for (const i in createdItems) {
       const createdItem = createdItems[i];
-      auditLogs.push(
-        this.getAuditLog('create', {
-          dataAfter: createdItem,
-          entityPrimaryKeyValue: String(createdItem.id)
-        })
-      );
+      auditLogs.push({
+        action: 'create',
+        dataAfter: createdItem,
+        entityName: 'course',
+        entityPrimaryKeyValue: String(createdItem.id)
+      });
     }
     await this.entityAuditLogsService.bulkCreate(auditLogs, {
       forceTransaction: true
@@ -82,10 +80,12 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
   ): Promise<DomainCreateResult<DataDBCourse>> {
     const createResult = await super.create(data, options, privateOptions);
     await this.entityAuditLogsService.create(
-      this.getAuditLog('create', {
+      {
+        action: 'create',
         dataAfter: createResult.result,
+        entityName: 'course',
         entityPrimaryKeyValue: String(createResult.result.id)
-      }),
+      },
       { forceTransaction: true }
     );
     return createResult;
@@ -97,15 +97,15 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
   ): Promise<DomainDeleteResult<DataDBCourse>> {
     const deleteResult = await super.delete(options, privateOptions);
     const { filters } = options;
-    await this.entityAuditLogsService.bulkCreate(
-      [
-        this.getAuditLog('delete', {
-          dataAfter: {},
-          dataBefore: { count: deleteResult.result.count },
-          entityPrimaryKeyValue: JSON.stringify(filters.id ?? ''),
-          entityPrimaryKeysAdditionalData: { filters }
-        })
-      ],
+    await this.entityAuditLogsService.create(
+      {
+        action: 'delete',
+        dataAfter: {},
+        dataBefore: { count: deleteResult.result.count },
+        entityName: 'course',
+        entityPrimaryKeyValue: JSON.stringify(filters.id ?? ''),
+        entityPrimaryKeysAdditionalData: { filters }
+      },
       { forceTransaction: true }
     );
     return deleteResult;
@@ -118,37 +118,16 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
   ): Promise<DomainUpdateResult<DataDBCourse>> {
     const updateResult = await super.update(data, options, privateOptions);
     const { filters } = options;
-    await this.entityAuditLogsService.bulkCreate(
-      [
-        this.getAuditLog('update', {
-          dataAfter: data,
-          entityPrimaryKeyValue: JSON.stringify(filters.id ?? ''),
-          entityPrimaryKeysAdditionalData: { filters }
-        })
-      ],
+    await this.entityAuditLogsService.create(
+      {
+        action: 'update',
+        dataAfter: data,
+        entityName: 'course',
+        entityPrimaryKeyValue: JSON.stringify(filters.id ?? ''),
+        entityPrimaryKeysAdditionalData: { filters }
+      },
       { forceTransaction: true }
     );
     return updateResult;
-  }
-
-  protected getAuditLog(
-    action: string,
-    data: {
-      dataAfter: object;
-      dataBefore?: object;
-      entityPrimaryKeyValue: string;
-      entityPrimaryKeysAdditionalData?: object;
-    }
-  ): DataAuditEntityAuditLog {
-    return {
-      ...data,
-      action,
-      datetime: new Date()
-        .toISOString()
-        .replace('T', ' ')
-        .replace(/\.\d+Z$/u, ''),
-      entityName: 'course',
-      id: crypto.randomUUID()
-    };
   }
 }

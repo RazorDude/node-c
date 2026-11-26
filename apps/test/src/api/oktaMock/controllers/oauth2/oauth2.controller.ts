@@ -38,11 +38,6 @@ export class APIOktaMockOAuth2Controller {
       codeChallenge: query.code_challenge,
       codeChallengeMethod: query.code_challenge_method,
       loginHint: query.login_hint,
-      mockAudience: query.mock_audience,
-      mockExpiresInSeconds: query.mock_expires_in
-        ? Number.parseInt(query.mock_expires_in, 10)
-        : undefined,
-      mockOmitTokens: query.mock_omit_tokens?.split(','),
       nonce: query.nonce,
       redirectUri: query.redirect_uri,
       responseType: query.response_type,

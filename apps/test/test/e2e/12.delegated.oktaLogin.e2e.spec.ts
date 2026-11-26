@@ -6,6 +6,7 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { TestRequest } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_OKTA_MOCK,
@@ -259,10 +260,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
+  // the token responses of the users below are changed by the Okta mock (DomainOktaMockOAuth2Service.tokenResponseOverrides)
   it("should fail to complete an Okta login when Okta doesn't return an access token", async () => {
     const callbackWithoutAccessTokenUrl = await authorizeWithOktaMock(
-      'oktaonly@node-c.com',
-      '&mock_omit_tokens=access_token'
+      'oktanoaccesstoken@node-c.com'
     );
     const response = await fetch(callbackWithoutAccessTokenUrl);
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
@@ -272,8 +273,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   });
   it("should fail to complete an Okta login when Okta's access token is for a different audience", async () => {
     const callbackWithOtherAudienceUrl = await authorizeWithOktaMock(
-      'oktaonly@node-c.com',
-      '&mock_audience=http://example.com'
+      'oktaotheraudience@node-c.com'
     );
     const response = await fetch(callbackWithOtherAudienceUrl);
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
@@ -283,8 +283,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   });
   it('should log a user in with Okta when Okta returns no refresh token', async () => {
     const callbackWithoutRefreshTokenUrl = await authorizeWithOktaMock(
-      'oktaonly@node-c.com',
-      '&mock_omit_tokens=refresh_token'
+      'oktanorefreshtoken@node-c.com'
     );
     const response = await fetch(callbackWithoutRefreshTokenUrl);
     expect(response.status).toEqual(HttpStatus.OK);
@@ -295,8 +294,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   // longer lifetime
   it('should return an error with status 401 when the stored id token of the user has expired', async () => {
     const shortLivedCallbackUrl = await authorizeWithOktaMock(
-      'oktaonly@node-c.com',
-      '&mock_expires_in=2'
+      'oktashortlived@node-c.com'
     );
     const loginResponse = await fetch(shortLivedCallbackUrl);
     expect(loginResponse.status).toEqual(HttpStatus.OK);
@@ -320,7 +318,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   it('should log user 0 in with the generic OAuth2 login, which uses the Okta mock as its provider', async () => {
     const oauth2CallbackUrl = await authorizeWithOktaMock(
       'user0@node-c.com',
-      '',
       'oauth2'
     );
     expect(`${oauth2CallbackUrl.origin}${oauth2CallbackUrl.pathname}`).toEqual(
@@ -337,6 +334,82 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(decodeTokenPayload(responseBody.accessToken).data.userId).toEqual(
       user0.id
     );
+  });
+  it('should fail to initiate and complete OAuth2 logins when the authorization URL and the token grant URL are missing from the config', async () => {
+    const requests: TestRequest[] = [
+      {
+        body: { auth: {} },
+        method: HttpMethod.POST,
+        path: '/users/auth/oauth2NoUrls'
+      },
+      {
+        method: HttpMethod.GET,
+        path: '/users/auth/oauth2NoUrls?code=unknownCode&state=unknownState'
+      }
+    ];
+    for (const i in requests) {
+      const { body, method, path } = requests[i];
+      const response = await fetch(`${BASE_URL_SSO}${path}`, {
+        body: body ? JSON.stringify(body) : undefined,
+        headers: { 'content-type': 'application/json' },
+        method
+      });
+      expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+      const responseBody = await response.json();
+      expect(responseBody.error).toEqual('Authentication failed.');
+      expect(responseBody).not.toHaveProperty('accessToken');
+      expect(responseBody).not.toHaveProperty('authorizationCodeRequestURL');
+    }
+  });
+  it('should fail to initiate and complete OAuth2 logins when the redirect URI and the allowed incoming redirect URIs are missing from the config', async () => {
+    const redirectUri = `${BASE_URL_SSO}/users/auth/oauth2NoRedirect`;
+    const requests: TestRequest[] = [
+      {
+        body: { auth: {} },
+        method: HttpMethod.POST,
+        path: '/users/auth/oauth2NoRedirect'
+      },
+      {
+        body: { auth: { redirectUri } },
+        method: HttpMethod.POST,
+        path: '/users/auth/oauth2NoRedirect'
+      },
+      {
+        method: HttpMethod.GET,
+        path: '/users/auth/oauth2NoRedirect?code=unknownCode&state=unknownState'
+      },
+      {
+        body: {
+          auth: { code: 'unknownCode', redirectUri, state: 'unknownState' }
+        },
+        method: HttpMethod.PATCH.toUpperCase(),
+        path: '/users/auth/oauth2NoRedirect'
+      }
+    ];
+    for (const i in requests) {
+      const { body, method, path } = requests[i];
+      const response = await fetch(`${BASE_URL_SSO}${path}`, {
+        body: body ? JSON.stringify(body) : undefined,
+        headers: { 'content-type': 'application/json' },
+        method
+      });
+      expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+      const responseBody = await response.json();
+      expect(responseBody.error).toEqual('Authentication failed.');
+      expect(responseBody).not.toHaveProperty('accessToken');
+      expect(responseBody).not.toHaveProperty('authorizationCodeRequestURL');
+    }
+  });
+  it('should fail to initiate an OAuth2 login when no scope is provided and none is configured', async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/oauth2NoScope`, {
+      body: JSON.stringify({ auth: {} }),
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.POST
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('authorizationCodeRequestURL');
   });
   it("should return an error with status 401 when calling a route of the Okta mock that isn't anonymous", async () => {
     // the first one matches the anonymous route with a parameter, which has no methods allowed

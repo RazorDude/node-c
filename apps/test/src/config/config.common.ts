@@ -53,6 +53,13 @@ export const appConfigCommon: AppConfigCommon = {
       apiSecretAlgorithm: 'sha256',
       anonymousAccessRoutes: {
         '/users/auth/oauth2': [HttpMethod.GET, HttpMethod.POST],
+        '/users/auth/oauth2NoRedirect': [
+          HttpMethod.GET,
+          HttpMethod.PATCH,
+          HttpMethod.POST
+        ],
+        '/users/auth/oauth2NoScope': [HttpMethod.POST],
+        '/users/auth/oauth2NoUrls': [HttpMethod.GET, HttpMethod.POST],
         '/users/auth/okta': [
           // special allowance for testing the oauth2 callback directly, since we don't have a UI
           HttpMethod.GET,
@@ -138,6 +145,15 @@ export const appConfigCommon: AppConfigCommon = {
             defaultScope: 'openid profile email',
             verifyTokensLocally: true
           }
+        },
+        oauth2NoRedirect: {
+          oauth2: { codeChallengeMethod: 'S256', defaultScope: 'openid' }
+        },
+        oauth2NoScope: {
+          oauth2: { codeChallengeMethod: 'S256' }
+        },
+        oauth2NoUrls: {
+          oauth2: { codeChallengeMethod: 'S256', defaultScope: 'openid' }
         },
         okta: {
           oauth2: {

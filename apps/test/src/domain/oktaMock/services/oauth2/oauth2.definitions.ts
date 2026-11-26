@@ -1,10 +1,10 @@
-export interface DomainOktaMockOAuth2TokenOptions {
-  mockAudience?: string;
-  mockExpiresInSeconds?: number;
-  mockOmitTokens?: string[];
+export interface DomainOktaMockOAuth2TokenResponseOverrides {
+  accessTokenAudience?: string;
+  expiresInSeconds?: number;
+  omittedTokens?: string[];
 }
 
-export interface DomainOktaMockOAuth2AuthorizationCodeData extends DomainOktaMockOAuth2TokenOptions {
+export interface DomainOktaMockOAuth2AuthorizationCodeData {
   codeChallenge: string;
   email: string;
   name: string;
@@ -13,7 +13,7 @@ export interface DomainOktaMockOAuth2AuthorizationCodeData extends DomainOktaMoc
   scope: string;
 }
 
-export interface DomainOktaMockOAuth2AuthorizeData extends DomainOktaMockOAuth2TokenOptions {
+export interface DomainOktaMockOAuth2AuthorizeData {
   clientId: string;
   codeChallenge: string;
   codeChallengeMethod: string;

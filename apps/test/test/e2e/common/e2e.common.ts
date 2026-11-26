@@ -27,11 +27,9 @@ export const BASE_URL_OKTA_MOCK = 'http://localhost:2091';
 export const BASE_URL_SSO = 'http://localhost:2081';
 
 // initiates an Okta login through the SSO app, logs the user in at the Okta mock, and returns the URL that the Okta
-// mock redirects to - the SSO app's callback, with the code and state (or an error) in the query; mockQuery has the
-// Okta mock's own query params, which change its token response (see the Okta mock's authorize DTO)
+// mock redirects to - the SSO app's callback, with the code and state (or an error) in the query
 export async function authorizeWithOktaMock(
   loginHint: string,
-  mockQuery = '',
   authType = 'okta'
 ): Promise<URL> {
   const initiateResponse = await fetch(
@@ -45,7 +43,7 @@ export async function authorizeWithOktaMock(
   expect(initiateResponse.status).toEqual(HttpStatus.CREATED);
   const { authorizationCodeRequestURL } = await initiateResponse.json();
   const authorizeResponse = await fetch(
-    `${authorizationCodeRequestURL}&login_hint=${encodeURIComponent(loginHint)}${mockQuery}`,
+    `${authorizationCodeRequestURL}&login_hint=${encodeURIComponent(loginHint)}`,
     { redirect: 'manual' }
   );
   expect(authorizeResponse.status).toEqual(HttpStatus.FOUND);

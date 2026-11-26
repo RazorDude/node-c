@@ -190,7 +190,7 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody).toHaveProperty('error');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  it('should fail to initiate an Okta login through the standalone API, since it has no Okta redirect URI configured', async () => {
+  it('should return the authorization code request URL with the standalone API as the redirect URI when initiating an Okta login through the standalone API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta`,
       {
@@ -199,36 +199,21 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
         method: HttpMethod.POST
       }
     );
+    expect(response.status).toEqual(HttpStatus.CREATED);
     const responseBody = await response.json();
-    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
-    expect(responseBody.error).toEqual('Authentication failed.');
-    expect(responseBody).not.toHaveProperty('authorizationCodeRequestURL');
-  });
-  it('should fail to initiate an Okta login through the standalone API with a redirect URI, since it has no allowed incoming redirect URIs configured', async () => {
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta`,
-      {
-        body: JSON.stringify({
-          auth: {
-            redirectUri: `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta`
-          }
-        }),
-        headers: { 'content-type': 'application/json' },
-        method: HttpMethod.POST
-      }
+    expect(responseBody).not.toHaveProperty('accessToken');
+    const url = new URL(responseBody.authorizationCodeRequestURL);
+    expect(url.searchParams.get('redirect_uri')).toEqual(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta`
     );
-    const responseBody = await response.json();
-    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
-    expect(responseBody.error).toEqual('Authentication failed.');
-    expect(responseBody).not.toHaveProperty('authorizationCodeRequestURL');
   });
-  it("should fail to complete an Okta login through the standalone API's callback route, since it has no Okta redirect URI configured", async () => {
+  it("should fail to complete an Okta login through the standalone API's callback route with an unknown code and state", async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta?code=unknownCode&state=unknownState`
     );
     const responseBody = await response.json();
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
-    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
   // the standalone API's passthrough consumer calls the SSO app with an API key - the cases below check how the SSO

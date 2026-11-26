@@ -48,11 +48,11 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
     },
     coursePlatformStandalone: {
       authServiceSettings: {
-        // no redirect URI and no allowed incoming redirect URIs, so that the Okta logins fail at the redirect URI checks
         okta: {
           oauth2: {
             accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',
-            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize'
+            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize',
+            redirectUri: 'http://localhost:2051/users/auth/okta'
           }
         },
         passthroughConsumer: {
@@ -71,6 +71,18 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
             authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize',
             issuerUri: 'http://localhost:2091',
             redirectUri: 'http://localhost:2081/users/auth/oauth2'
+          }
+        },
+        oauth2NoRedirect: {
+          oauth2: {
+            accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',
+            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize'
+          }
+        },
+        oauth2NoScope: {
+          oauth2: {
+            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize',
+            redirectUri: 'http://localhost:2081/users/auth/oauth2NoScope'
           }
         },
         okta: {

@@ -29,6 +29,12 @@ export interface TestEntityAuditLog {
   id: string;
 }
 
+export interface TestRequest {
+  body?: object;
+  method: string;
+  path: string;
+}
+
 export interface TestRouteRequest {
   body: object;
   method: string;
