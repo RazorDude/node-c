@@ -1,5 +1,4 @@
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -7,8 +6,10 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { TestCourse } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
+  findCourseAuditLogs,
   loginUser
 } from './common/e2e.common.js';
 
@@ -91,6 +92,32 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
     expect(dataPostBulkCreateBody.result.items.length).toEqual(
       dataPreBulkCreateBody.result.items.length + 6
     );
+  });
+  it('should write an audit log entry for each course bulk created in the DB', async () => {
+    const dataPostBulkCreate = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const createdCourses: TestCourse[] = (
+      await dataPostBulkCreate.json()
+    ).result.items.slice(0, 6);
+    for (const i in createdCourses) {
+      const createdCourse = createdCourses[i];
+      const auditLogs = await findCourseAuditLogs(
+        adminAccessToken,
+        String(createdCourse.id),
+        'create'
+      );
+      expect(auditLogs).toHaveLength(1);
+      expect(auditLogs[0].dataAfter.id).toEqual(createdCourse.id);
+      expect(auditLogs[0].dataAfter.name).toEqual(createdCourse.name);
+    }
   });
   // throw an error for a duplicate in one of the items - no items should be created
   it('should throw an error for a duplicate in one of the items - no items should be created', async () => {
@@ -270,6 +297,47 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
     const dataPostBulkCreateBody = await dataPostBulkCreate.json();
     expect(dataPostBulkCreateBody.result.items.length).toEqual(
       dataPreBulkCreateBody.result.items.length + 2
+    );
+  });
+  it('should bulk create courses in the cache again, with the generated ids continuing from the previous ones', async () => {
+    const firstResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/bulk`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: [{ courseTypeId: 1, name: 'Test bulk create course 3' }],
+          dataServices: ['cache']
+        }),
+        method: HttpMethod.POST
+      }
+    );
+    expect(firstResponse.status).toEqual(HttpStatus.CREATED);
+    const firstResponseBody = await firstResponse.json();
+    const secondResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/bulk`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: [{ courseTypeId: 2, name: 'Test bulk create course 4' }],
+          dataServices: ['cache']
+        }),
+        method: HttpMethod.POST
+      }
+    );
+    expect(secondResponse.status).toEqual(HttpStatus.CREATED);
+    const secondResponseBody = await secondResponse.json();
+    expect(secondResponseBody.result).toHaveLength(1);
+    expect(secondResponseBody.result[0].id).toEqual(
+      firstResponseBody.result[0].id + 1
+    );
+    expect(secondResponseBody.result[0].name).toEqual(
+      'Test bulk create course 4'
     );
   });
   // TODO: bulk create courses in the DB, then the cache using the input data - when the relevant functionality is implemented in the DomainEntityService

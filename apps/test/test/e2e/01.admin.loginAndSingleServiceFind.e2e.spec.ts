@@ -11,12 +11,18 @@ import * as dotenv from 'dotenv';
 import { Redis } from 'ioredis';
 import { describe, expect, it } from 'vitest';
 
-import { TestUserLoginLog } from './common/e2e.common.definitions.js';
+import {
+  TestUserLoginLog,
+  TestUserWithPermissions
+} from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
+  BASE_URL_OKTA_MOCK,
   BASE_URL_SSO,
   decodeTokenPayload,
-  findUserByEmail
+  findUserByEmail,
+  readEndToEndTestsEnv,
+  signTestToken
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-service find', () => {
@@ -61,10 +67,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     const envVars = dotenv.parse(
       (
         await fs.readFile(
-          path.resolve(
-            import.meta.dirname,
-            '../../envFiles/.endToEndTests.env'
-          )
+          path.resolve(import.meta.dirname, '../../envFiles/.endToEndTests.env')
         )
       ).toString()
     );
@@ -90,6 +93,270 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(idTokenTTL).toBeLessThanOrEqual(expectedTTL);
     expect(refreshTokenTTL).toBeGreaterThan(expectedTTL - 60);
     expect(refreshTokenTTL).toBeLessThanOrEqual(expectedTTL);
+  });
+  it('should issue the refresh token with the lifetime of the module config when logging in with rememberUser', async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
+      body: JSON.stringify({
+        auth: {
+          password: 'AdminPassword'
+        },
+        filters: { email: 'admin@node-c.com' },
+        rememberUser: true
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.POST
+    });
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.CREATED);
+    expect(responseBody).toHaveProperty('refreshToken');
+    const refreshTokenPayload = decodeTokenPayload(responseBody.refreshToken);
+    // refreshTokenExpiryTimeInHours is 24
+    expect(refreshTokenPayload.exp - refreshTokenPayload.iat).toEqual(
+      24 * 60 * 60
+    );
+  });
+  // the tokens below are signed with the secrets from the env file, so that their expiry and content can be chosen
+  // freely; the user ids don't belong to any user, so that the tokens of the seeded users stay untouched
+  it('should return an error with status 401 when calling the API with an expired access token and no refresh token', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      { data: { userId: 999901 }, exp: now - 60, iat: now - 120, iss },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return an error with status 401 when calling the API with an expired access token without data', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      { exp: now - 60, iat: now - 120, iss },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return an error with status 401 when calling the API with an expired access token and a malformed refresh token', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      {
+        data: { refreshToken: 'malformed', userId: 999902 },
+        exp: now - 60,
+        iat: now - 120,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} malformed` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return an error with status 401 when calling the API with an expired access token and an expired refresh token', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const refreshToken = signTestToken(
+      { data: { userId: 999903 }, exp: now - 60, iat: now - 120, iss },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const accessToken = signTestToken(
+      {
+        data: { refreshToken, userId: 999903 },
+        exp: now - 60,
+        iat: now - 120,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it("should return an error with status 401 when calling the API with an expired access token and a refresh token that isn't the access token's", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const refreshToken = signTestToken(
+      { data: { userId: 999904 }, exp: now + 3600, iat: now, iss },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const otherRefreshToken = signTestToken(
+      { data: { userId: 999904 }, exp: now + 7200, iat: now, iss },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const accessToken = signTestToken(
+      {
+        data: { refreshToken: otherRefreshToken, userId: 999904 },
+        exp: now - 60,
+        iat: now - 120,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return an error with status 401 when calling the API with a valid access token without data', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      { exp: now + 60, iat: now, iss },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it("should return an error with status 401 when calling the API with a valid access token of a user that isn't logged in", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      { data: { userId: 999905 }, exp: now + 60, iat: now, iss },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  // the external tokens below are Okta tokens that have expired - the IAM module verifies them, since
+  // processExternalTokensOnVerify is enabled for Okta
+  it("should return an error with status 401 when the access token's external token has expired and can't be renewed", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const externalToken = signTestToken(
+      {
+        aud: BASE_URL_OKTA_MOCK,
+        exp: now - 60,
+        iat: now - 120,
+        iss: BASE_URL_OKTA_MOCK
+      },
+      'oktaSecret'
+    );
+    // the Okta service doesn't implement the renewal of external tokens, so the renewal fails
+    const refreshToken = signTestToken(
+      {
+        data: { externalToken: 'externalRefreshToken', userId: 999908 },
+        exp: now + 3600,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const accessToken = signTestToken(
+      {
+        data: {
+          externalToken,
+          externalTokenAuthService: 'okta',
+          refreshToken,
+          userId: 999908
+        },
+        exp: now + 60,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it("should return an error with status 401 when the access token's external token has expired and the refresh token has no external refresh token", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const externalToken = signTestToken(
+      {
+        aud: BASE_URL_OKTA_MOCK,
+        exp: now - 60,
+        iat: now - 120,
+        iss: BASE_URL_OKTA_MOCK
+      },
+      'oktaSecret'
+    );
+    const refreshToken = signTestToken(
+      { data: { userId: 999909 }, exp: now + 3600, iat: now, iss },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const accessToken = signTestToken(
+      {
+        data: {
+          externalToken,
+          externalTokenAuthService: 'okta',
+          refreshToken,
+          userId: 999909
+        },
+        exp: now + 60,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return a renewed access token and refresh token in the Authorization header when calling the API with an expired access token and its refresh token', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const refreshToken = signTestToken(
+      { data: { userId: 999906 }, exp: now + 3600, iat: now, iss },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const accessToken = signTestToken(
+      {
+        data: { refreshToken, userId: 999906 },
+        exp: now - 60,
+        iat: now - 120,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    const authorizationHeaderParts = (
+      response.headers.get('authorization') || ''
+    ).split(' ');
+    expect(authorizationHeaderParts.length).toEqual(3);
+    expect(authorizationHeaderParts[0]).toEqual('Bearer');
+    const newAccessTokenPayload = decodeTokenPayload(
+      authorizationHeaderParts[1]
+    );
+    expect(newAccessTokenPayload.data.userId).toEqual(999906);
+    expect(newAccessTokenPayload.exp).toBeGreaterThan(now);
+    expect(authorizationHeaderParts[1]).not.toEqual(accessToken);
+    expect(authorizationHeaderParts[2]).not.toEqual(refreshToken);
   });
   // throw a not found error when calling a default route that is not enabled in the controller
   it('should throw a not found error when calling a default route that is not enabled in the controller', async () => {
@@ -997,6 +1264,233 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
+  it('should find users in the DB (filters - $not operator + $gt operator)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][$gt]=1`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.totalCount).toEqual(1);
+    expect(responseBody.result.items.length).toEqual(1);
+    expect(responseBody.result.items[0].id).toEqual(1);
+  });
+  it('should find users in the DB (filters - $not operator + $gte operator)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][$gte]=2`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.totalCount).toEqual(1);
+    expect(responseBody.result.items.length).toEqual(1);
+    expect(responseBody.result.items[0].id).toEqual(1);
+  });
+  it('should find users in the DB (filters - $not operator + $lt operator)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][$lt]=5`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.totalCount).toEqual(1);
+    expect(responseBody.result.items.length).toEqual(1);
+    expect(responseBody.result.items[0].id).toEqual(5);
+  });
+  it('should find users in the DB (filters - $not operator + $lte operator)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][$lte]=4`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.totalCount).toEqual(1);
+    expect(responseBody.result.items.length).toEqual(1);
+    expect(responseBody.result.items[0].id).toEqual(5);
+  });
+  it('should find users in the DB (filters - $not operator + $between operator)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][$between][]=2&filters[id][$not][$between][]=5`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.totalCount).toEqual(1);
+    expect(responseBody.result.items.length).toEqual(1);
+    expect(responseBody.result.items[0].id).toEqual(1);
+  });
+  it('should find users in the DB (filters - $contains operator on a JSON field of a relation, and the same with $not)', async () => {
+    const allUsersResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?findAll=true&include[]=assignedRoles.permissions`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(allUsersResponse.status).toEqual(HttpStatus.OK);
+    const allUsers: TestUserWithPermissions[] = (await allUsersResponse.json())
+      .result.items;
+    // JSON_CONTAINS on a null value is null, so permissions without resources match neither of the two filters
+    const expectedContainsIds: number[] = [];
+    const expectedNotContainsIds: number[] = [];
+    for (const i in allUsers) {
+      const user = allUsers[i];
+      const { assignedRoles } = user;
+      let hasContaining = false;
+      let hasNotContaining = false;
+      for (const j in assignedRoles) {
+        const { permissions } = assignedRoles[j];
+        for (const k in permissions) {
+          const { resources } = permissions[k];
+          if (resources === null) {
+            continue;
+          }
+          if (resources.includes('findOne')) {
+            hasContaining = true;
+          } else {
+            hasNotContaining = true;
+          }
+        }
+      }
+      if (hasContaining) {
+        expectedContainsIds.push(user.id);
+      }
+      if (hasNotContaining) {
+        expectedNotContainsIds.push(user.id);
+      }
+    }
+    expect(expectedContainsIds.length).toBeGreaterThan(0);
+    const containsResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?findAll=true&include[]=assignedRoles.permissions&` +
+        'filters[assignedRoles.permissions.resources][$contains]=findOne',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(containsResponse.status).toEqual(HttpStatus.OK);
+    const containsUsers: TestUserWithPermissions[] = (
+      await containsResponse.json()
+    ).result.items;
+    const containsIds: number[] = [];
+    for (const i in containsUsers) {
+      containsIds.push(containsUsers[i].id);
+    }
+    expect(containsIds).toEqual(expectedContainsIds);
+    const notContainsResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?findAll=true&include[]=assignedRoles.permissions&` +
+        'filters[assignedRoles.permissions.resources][$not][$contains]=findOne',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(notContainsResponse.status).toEqual(HttpStatus.OK);
+    const notContainsUsers: TestUserWithPermissions[] = (
+      await notContainsResponse.json()
+    ).result.items;
+    const notContainsIds: number[] = [];
+    for (const i in notContainsUsers) {
+      notContainsIds.push(notContainsUsers[i].id);
+    }
+    expect(notContainsIds).toEqual(expectedNotContainsIds);
+  });
+  it('should find courses in the DB (filters - top-level $or operator on a field of the course and a field of an included relation)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?include[]=courseType&` +
+        `filters[$or][courseType.name]=${encodeURIComponent('Members Only')}&` +
+        `filters[$or][name]=${encodeURIComponent('Cooking: Beginners')}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items.length).toEqual(2);
+    expect(responseBody.result.items[0].id).toEqual(1);
+    expect(responseBody.result.items[0].courseType.name).toEqual('Free');
+    expect(responseBody.result.items[1].id).toEqual(3);
+    expect(responseBody.result.items[1].courseType.name).toEqual(
+      'Members Only'
+    );
+  });
+  it('should throw an error when finding users in the DB with an operator directly inside a top-level $and operator', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[$and][$like]=admin%25`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(400);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toEqual(
+      '[SQLQueryBuilderService][user]: Invalid nested operators: $and + $like'
+    );
+  });
+  it('should throw an error when finding users in the DB with a $not operator + an operator other than $between on a simple array', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][$gt][]=1&filters[id][$not][$gt][]=2`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(400);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toContain('$not $in operator already active.');
+  });
   // throw an error when finding users in the DB with an operator other than $or or $between on a simple array
   it('should throw an error when finding users in the DB with an operator other than $or or $between on a simple array', async () => {
     const response = await fetch(
@@ -1597,6 +2091,157 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(HttpStatus.BAD_REQUEST);
   });
+  it('should throw an error when searching for courses in the cache without filters and without findAll', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?dataServices[]=cache`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toEqual(
+      '[RedisRepositoryService course][Error]: Either filters or findAll is required when calling the find method.'
+    );
+  });
+  it('should throw an error when searching for courses in the cache with individualSearch, but without a primary key filter', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=cache&' +
+        'findAll=true&' +
+        'individualSearch=true&' +
+        `filters[name]=${encodeURIComponent('Cooking: Beginners')}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toEqual(
+      '[RedisRepositoryService course][Find Error]: The primary key field id is required when individualSearchEnabled is set to true.'
+    );
+  });
+  // the cache is empty until the courses are created in the next file, so the cases below return no items
+  it('should find no courses in the cache (findAll, wildcard search by a non-primary key field)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=cache&' +
+        'findAll=true&' +
+        'individualSearch=false&' +
+        `filters[name]=${encodeURIComponent('Cooking: Beginners')}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toEqual([]);
+  });
+  it('should find no courses in the cache (findAll, individualSearch, an array of ids that includes an empty value)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=cache&' +
+        'findAll=true&' +
+        'individualSearch=true&' +
+        'filters[id][]=&filters[id][]=1',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toEqual([]);
+  });
+  it("should find no courses in the cache (findAll, individualSearch, an id that doesn't exist and a non-primary key field)", async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=cache&' +
+        'findAll=true&' +
+        'individualSearch=true&' +
+        'filters[id]=999999&' +
+        `filters[name]=${encodeURIComponent('Cooking: Beginners')}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toEqual([]);
+  });
+  it("should throw an error when searching for courses in a data service that doesn't exist", async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?dataServices[]=nonExistent`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toContain(
+      'DataEntityService nonExistent does not exist for DomainEntityService'
+    );
+  });
+  it('should throw an error when searching for login logs in additional data services, since the login logs have none', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?dataServices[]=main&dataServices[]=cache`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toContain(
+      'No additional DataEntityServices exist for DomainEntityService'
+    );
+  });
+  it('should find users in the DB (pagination, a non-numeric page value is ignored)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?page=abc`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.page).toEqual(1);
+    expect(responseBody.result.items[0].id).toEqual(1);
+  });
   // TODO: all of the above tests except relations, but with the cache
   // log in as admin again, so that there are at least 2 login logs with different datetimes for the login logs cases
   it('should log the admin user in successfully again', async () => {
@@ -1774,6 +2419,32 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&` +
         `filters[datetime]=${encodeURIComponent(datetime)}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody).toHaveProperty('result');
+    expect(responseBody.result.items).toEqual(expectedItems);
+  });
+  it('should find login logs of the admin user (filters - simple, on multiple fields)', async () => {
+    const { datetime } = adminLoginLogs[adminLoginLogs.length - 1];
+    const expectedItems: TestUserLoginLog[] = [];
+    for (const i in adminLoginLogs) {
+      const item = adminLoginLogs[i];
+      if (item.datetime === datetime) {
+        expectedItems.push(item);
+      }
+    }
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&` +
+        `filters[datetime]=${encodeURIComponent(datetime)}&` +
+        `filters[userId]=${adminUserId}`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,

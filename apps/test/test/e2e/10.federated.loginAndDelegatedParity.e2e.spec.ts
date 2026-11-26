@@ -1,6 +1,3 @@
-/* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
-
 import { HttpStatus } from '@nestjs/common';
 
 import { HttpMethod } from '@node-c/core';
@@ -10,6 +7,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_COURSE_PLATFORM_FEDERATED,
+  BASE_URL_OKTA_MOCK,
+  BASE_URL_SSO,
   loginUser,
   requestCourses
 } from './common/e2e.common.js';
@@ -123,6 +122,52 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
     expect(responseBody).toHaveProperty('error');
     expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  it('should fail to complete a password login through the federated API, since the password login has no completion step', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/userLocal`,
+      {
+        body: JSON.stringify({
+          auth: { password: 'AdminPassword' },
+          filters: { email: 'admin@node-c.com' }
+        }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  it('should return the authorization code request URL of the SSO app when initiating an Okta login through the federated API', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/okta`,
+      {
+        body: JSON.stringify({ auth: {} }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.CREATED);
+    const responseBody = await response.json();
+    expect(responseBody).not.toHaveProperty('accessToken');
+    const url = new URL(responseBody.authorizationCodeRequestURL);
+    expect(`${url.origin}${url.pathname}`).toEqual(
+      `${BASE_URL_OKTA_MOCK}/oauth2/v1/authorize`
+    );
+    expect(url.searchParams.get('redirect_uri')).toEqual(
+      `${BASE_URL_SSO}/users/auth/okta`
+    );
+  });
+  it("should fail to complete an Okta login through the federated API's callback route with an unknown code and state", async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/okta?code=unknownCode&state=unknownState`
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody).toHaveProperty('error');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
   // return an empty 401 when calling a non-anonymous route of the federated API without an access token

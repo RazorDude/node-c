@@ -37,6 +37,11 @@ export class APICoursePlatformStandaloneUsersAuthenticateAuthDto extends Generic
   @IsOptional()
   @IsString()
   @IsNotEmpty()
+  redirectUri?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   scope?: string;
 }
 

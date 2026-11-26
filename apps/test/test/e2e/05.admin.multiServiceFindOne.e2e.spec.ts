@@ -1,5 +1,4 @@
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -108,5 +107,43 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - multi-service findOn
     expect(responseBody).toHaveProperty('resultsByService');
     expect(responseBody.resultsByService).toHaveProperty('cache');
     expect(responseBody.resultsByService.cache.id).toEqual(11);
+  });
+  it("should find a course in the DB and its counterpart in the cache, filtered by the DB result's fields (filterByFirstServiceResultFields)", async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/11?dataServices[]=main&dataServices[]=cache&` +
+        'optionsOverridesByService[cache][filterByFirstServiceResultFields][id]=id&' +
+        'optionsOverridesByService[cache][runOnNoFirstServiceResultOnly]=false',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.id).toEqual(11);
+    expect(responseBody).toHaveProperty('resultsByService');
+    expect(responseBody.resultsByService).toHaveProperty('cache');
+    expect(responseBody.resultsByService.cache.id).toEqual(11);
+  });
+  it('should not find a course in the DB and skip the cache, since its filters come from the DB result (filterByFirstServiceResultFields)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/999999?dataServices[]=main&dataServices[]=cache&` +
+        'optionsOverridesByService[cache][filterByFirstServiceResultFields][id]=id&' +
+        'optionsOverridesByService[cache][runOnNoFirstServiceResultOnly]=false',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result).toBeNull();
+    expect(responseBody.resultsByService ?? {}).not.toHaveProperty('cache');
   });
 });

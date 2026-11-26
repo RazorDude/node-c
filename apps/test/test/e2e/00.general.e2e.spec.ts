@@ -1,5 +1,6 @@
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
+
+import * as net from 'node:net';
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -7,7 +8,13 @@ import { HttpMethod } from '@node-c/core';
 
 import { describe, expect, it } from 'vitest';
 
-import { BASE_URL_SSO } from './common/e2e.common.js';
+import {
+  BASE_URL_SSO,
+  runStartupVariant,
+  sendRawHttpRequest
+} from './common/e2e.common.js';
+
+const SSO_PORT = 2081;
 
 // Course Platform (Delegated) only;
 // TODO: allowed relations fields parsing
@@ -171,5 +178,244 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(responseBody).toHaveProperty('error');
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  it('should fail to start when a data module has an unsupported RDB type', async () => {
+    const { exitCode, output } = await runStartupVariant(
+      'startWithUnsupportedRDBType',
+      {
+        DATA_UNSUPPORTED_DB_MODULE_TYPE: 'RDB',
+        DATA_UNSUPPORTED_DB_TYPE: 'oracle'
+      }
+    );
+    expect(exitCode).not.toEqual(0);
+    expect(output).toContain('Unsupported RDB type "oracle"');
+  });
+  // the Redis store variants are in apps/test/src/scripts/startWithRedisStoreVariant.ts - none of them can connect
+  it('should start when the Redis store fails to connect and failOnConnectionError is false', async () => {
+    const variantsEnv: Record<string, string>[] = [
+      {
+        DATA_REDIS_STORE_VARIANT_HOST: '127.0.0.1,127.0.0.2',
+        DATA_REDIS_STORE_VARIANT_PORT: '1',
+        REDIS_STORE_VARIANT: 'clusterContinue'
+      },
+      {
+        DATA_REDIS_STORE_VARIANT_HOST: '127.0.0.1',
+        DATA_REDIS_STORE_VARIANT_PORT: '1',
+        DATA_REDIS_STORE_VARIANT_SENTINEL_PASSWORD: 'sentinelPassword',
+        REDIS_STORE_VARIANT: 'sentinelContinue'
+      },
+      {
+        DATA_REDIS_STORE_VARIANT_HOST: '127.0.0.1',
+        DATA_REDIS_STORE_VARIANT_PASSWORD: 'password',
+        DATA_REDIS_STORE_VARIANT_PORT: '1',
+        REDIS_STORE_VARIANT: 'sentinelWithPasswordContinue'
+      },
+      { REDIS_STORE_VARIANT: 'standaloneContinue' }
+    ];
+    for (const i in variantsEnv) {
+      const { exitCode, output } = await runStartupVariant(
+        'startWithRedisStoreVariant',
+        { ...variantsEnv[i], DATA_REDIS_STORE_VARIANT_MODULE_TYPE: 'NOSQL' },
+        5000
+      );
+      expect(exitCode).toEqual(0);
+      expect(output).toContain('Error connecting to Redis');
+    }
+  }, 60000);
+  it('should fail to start when the Redis store fails to connect and failOnConnectionError is true', async () => {
+    const variantsEnv: Record<string, string>[] = [
+      {
+        DATA_REDIS_STORE_VARIANT_HOST: '127.0.0.1',
+        DATA_REDIS_STORE_VARIANT_PORT: '1',
+        REDIS_STORE_VARIANT: 'clusterFail'
+      },
+      {
+        DATA_REDIS_STORE_VARIANT_HOST: '127.0.0.1',
+        DATA_REDIS_STORE_VARIANT_PASSWORD: 'password',
+        DATA_REDIS_STORE_VARIANT_PORT: '1',
+        DATA_REDIS_STORE_VARIANT_USER: 'default',
+        REDIS_STORE_VARIANT: 'standaloneFail'
+      }
+    ];
+    for (const i in variantsEnv) {
+      const { exitCode } = await runStartupVariant(
+        'startWithRedisStoreVariant',
+        { ...variantsEnv[i], DATA_REDIS_STORE_VARIANT_MODULE_TYPE: 'NOSQL' },
+        5000
+      );
+      expect(exitCode).not.toEqual(0);
+    }
+  }, 60000);
+  // the data module variants are in apps/test/src/scripts/startWithDataModuleVariant.ts - the connection settings below
+  // have no DB server
+  it('should start when a data module fails to connect and failOnConnectionError is false, or when it makes no connection', async () => {
+    const variants = [
+      'clickHouseContinue',
+      'postgresQueryBuilder',
+      'typeORMContinue'
+    ];
+    for (const i in variants) {
+      const { exitCode } = await runStartupVariant(
+        'startWithDataModuleVariant',
+        {
+          DATA_MODULE_VARIANT: variants[i],
+          DATA_VARIANT_DATABASE_NAME: 'variant',
+          DATA_VARIANT_HOST: '127.0.0.1',
+          DATA_VARIANT_MODULE_TYPE: 'RDB',
+          DATA_VARIANT_PASSWORD: 'password',
+          DATA_VARIANT_PORT: '1',
+          DATA_VARIANT_USER: 'user'
+        },
+        10000
+      );
+      expect(exitCode).toEqual(0);
+    }
+  }, 60000);
+  it('should fail to start when a data module fails to connect and failOnConnectionError is true', async () => {
+    const variants = ['clickHouseFail', 'typeORMFail'];
+    for (const i in variants) {
+      const { exitCode, output } = await runStartupVariant(
+        'startWithDataModuleVariant',
+        {
+          DATA_MODULE_VARIANT: variants[i],
+          DATA_VARIANT_DATABASE_NAME: 'variant',
+          DATA_VARIANT_HOST: '127.0.0.1',
+          DATA_VARIANT_MODULE_TYPE: 'RDB',
+          DATA_VARIANT_PASSWORD: 'password',
+          DATA_VARIANT_PORT: '1',
+          DATA_VARIANT_USER: 'user'
+        },
+        10000
+      );
+      expect(exitCode).not.toEqual(0);
+      expect(output).toContain('ECONNREFUSED');
+    }
+  }, 60000);
+  // the app variants are in apps/test/src/scripts/startWithAppVariant.ts
+  it('should start the apps of the start options variants', async () => {
+    const expectedOutputByVariant: Record<string, string> = {
+      apiNoConfig: 'No API config found',
+      apiNoListener: 'No listener configuration found',
+      apiStringPort: 'Server listening at 127.0.0.1:2098',
+      standalone: 'Standalone created successfully'
+    };
+    for (const variant in expectedOutputByVariant) {
+      const { exitCode, output } = await runStartupVariant(
+        'startWithAppVariant',
+        {
+          API_VARIANT_API_HOSTNAME: '127.0.0.1',
+          API_VARIANT_API_MODULE_TYPE: 'HTTP',
+          API_VARIANT_API_PORT: '2098',
+          APP_VARIANT: variant
+        },
+        20000
+      );
+      expect(exitCode).toEqual(0);
+      expect(output).toContain(expectedOutputByVariant[variant]);
+    }
+  }, 90000);
+  it('should exit with an error when the test app is started while its ports are taken by the running apps', async () => {
+    const { exitCode, output } = await runStartupVariant(
+      '../main',
+      { NODE_ENV: 'endToEndTests' },
+      30000
+    );
+    expect(exitCode).toEqual(1);
+    expect(output).toContain('EADDRINUSE');
+  }, 60000);
+  it('should fail to issue an access token when an MFA type is provided, but no MFA service is configured for it (initiation step)', async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
+      body: JSON.stringify({
+        auth: { mfaType: 'local', password: 'AdminPassword' },
+        filters: { email: 'admin@node-c.com' }
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.POST
+    });
+    const responseBody = await response.json();
+    expect(response.status).toEqual(400);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  it('should fail to complete a login when an MFA type is provided, but no MFA service is configured for it (completion step)', async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
+      body: JSON.stringify({
+        auth: { mfaType: 'local', password: 'AdminPassword' },
+        filters: { email: 'admin@node-c.com' }
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.PATCH.toUpperCase()
+    });
+    const responseBody = await response.json();
+    expect(response.status).toEqual(400);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  it('should set the CORS origin header only for allowed origins', async () => {
+    const allowedOriginResponse = await fetch(BASE_URL_SSO, {
+      headers: { origin: 'localhost' }
+    });
+    expect(
+      allowedOriginResponse.headers.get('access-control-allow-origin')
+    ).toEqual('localhost');
+    const otherOriginResponse = await fetch(BASE_URL_SSO, {
+      headers: { origin: 'example.com' }
+    });
+    expect(
+      otherOriginResponse.headers.get('access-control-allow-origin')
+    ).toBeNull();
+  });
+  it('should respond to preflight requests with status 200 without requiring authorization', async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users`, {
+      headers: { origin: 'localhost' },
+      method: 'OPTIONS'
+    });
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(response.headers.get('access-control-allow-origin')).toEqual(
+      'localhost'
+    );
+    expect(response.headers.get('access-control-allow-methods')).toEqual(
+      'OPTIONS,GET,POST,PUT,PATCH,DELETE'
+    );
+  });
+  it('should respond with a JSON error with status 400 to a malformed request', async () => {
+    const responseData = await sendRawHttpRequest(SSO_PORT, 'BAD\r\n\r\n');
+    const [statusLine] = responseData.split('\r\n');
+    expect(statusLine).toEqual('HTTP/1.1 400 Bad Request');
+    const body = JSON.parse(responseData.split('\r\n\r\n')[1]);
+    expect(body).toEqual({
+      error: 'Bad Request',
+      message: 'HPE_INVALID_METHOD',
+      statusCode: 400
+    });
+  });
+  it('should respond with a JSON error with status 431 to a request with headers that are too large', async () => {
+    const responseData = await sendRawHttpRequest(
+      SSO_PORT,
+      `GET /users HTTP/1.1\r\nHost: localhost\r\nX-Large-Header: ${'a'.repeat(20000)}\r\n\r\n`
+    );
+    const [statusLine] = responseData.split('\r\n');
+    expect(statusLine).toEqual('HTTP/1.1 431 Request Header Fields Too Large');
+    const body = JSON.parse(responseData.split('\r\n\r\n')[1]);
+    expect(body).toEqual({
+      error: 'Request Header Fields Too Large',
+      message: 'HPE_HEADER_OVERFLOW',
+      statusCode: 431
+    });
+  });
+  it('should keep serving requests after a client resets the connection in the middle of a request', async () => {
+    await new Promise<void>((resolve) => {
+      const socket = net.connect(SSO_PORT, 'localhost', () => {
+        socket.write('GET /users HTTP/1.1\r\nHost: localhost\r\n');
+        setTimeout(() => {
+          socket.resetAndDestroy();
+          resolve();
+        }, 100);
+      });
+    });
+    const response = await fetch(BASE_URL_SSO);
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
 });

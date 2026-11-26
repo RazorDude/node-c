@@ -1,5 +1,4 @@
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -9,6 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestCourse,
+  TestCourseWithCourseType,
   TestUserLoginLog
 } from './common/e2e.common.definitions.js';
 import {
@@ -430,13 +430,16 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
   });
   // throw a forbidden error when user 0 tries to access a controller that none of their authorization points cover
   it('should throw a forbidden error when user 0 tries to access a controller that none of their authorization points cover', async () => {
-    const response = await fetch(`${BASE_URL_COURSE_PLATFORM_DELEGATED}/users`, {
-      headers: {
-        authorization: `Bearer ${user0AccessToken}`,
-        'content-type': 'application/json'
-      },
-      method: HttpMethod.GET
-    });
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
     expect(response.status).toEqual(HttpStatus.FORBIDDEN);
     const responseBody = await response.json();
     expect(responseBody).not.toHaveProperty('result');
@@ -503,6 +506,147 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     const adminResponseBody = await adminResponse.json();
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toEqual(adminResponseBody.result);
+  });
+  it('should find only the assigned courses as user 0 when the required static data is tested against boolean strings', async () => {
+    // "true" and "false" are also tested as booleans, which don't match the courseTypeId 1 of the free courses
+    // authorization point either, so the non-free courses authorization point applies
+    const booleanStrings = ['true', 'false'];
+    for (const i in booleanStrings) {
+      const booleanString = booleanStrings[i];
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId]=${booleanString}`,
+        {
+          headers: {
+            authorization: `Bearer ${user0AccessToken}`,
+            'content-type': 'application/json'
+          },
+          method: HttpMethod.GET
+        }
+      );
+      expect(response.status).toEqual(HttpStatus.OK);
+      const responseBody = await response.json();
+      const adminResponse = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId]=${booleanString}&filters[id][]=1&filters[id][]=4`,
+        {
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          method: HttpMethod.GET
+        }
+      );
+      const adminResponseBody = await adminResponse.json();
+      expect(responseBody).toHaveProperty('result');
+      expect(responseBody.result).toEqual(adminResponseBody.result);
+    }
+  });
+  it('should find only the assigned courses as user 0, without the forbidden filter by the name of the course type', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?include[]=courseType&filters[courseType.name]=Free`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    const responseWithoutFilter = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?include[]=courseType`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const responseWithoutFilterBody = await responseWithoutFilter.json();
+    expect(responseBody.result).toEqual(responseWithoutFilterBody.result);
+    // the assigned courses include course 4, which isn't free, so the filter would have changed the result
+    const nonFreeCourses: TestCourse[] = [];
+    const items: TestCourseWithCourseType[] = responseBody.result.items;
+    for (const i in items) {
+      const item = items[i];
+      if (item.courseType.name !== 'Free') {
+        nonFreeCourses.push(item);
+      }
+    }
+    expect(nonFreeCourses.length).toBeGreaterThan(0);
+  });
+  it("should get the same response as the admin when user 0 filters by an object value that doesn't match the required static data", async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId][x]=1`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const adminResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId][x]=1`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(adminResponse.status);
+    expect(await response.json()).toEqual(await adminResponse.json());
+  });
+  it('should throw a bad request error when user 0 sends the filters as an array of objects, the same as the admin', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[0][foo]=1`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const adminResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[0][foo]=1`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(await response.json()).toEqual(await adminResponse.json());
+  });
+  it('should throw a bad request error when user 0 sends the filters as an array of strings, the same as the admin', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[0]=x`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const adminResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[0]=x`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(await response.json()).toEqual(await adminResponse.json());
   });
   // find only the assigned courses as user 0 when an array of course ids, including non-assigned ones, is provided
   it('should find only the assigned courses as user 0 when an array of course ids, including non-assigned ones, is provided', async () => {

@@ -12,6 +12,7 @@ import * as FolderData from './controllers/oktaMock.controllers.js';
 @Module({})
 export class APIOktaMockModule extends BaseHTTPAPIModule {
   static readonly moduleOptions: HTTPAPIModuleOptions = {
+    controllers: [],
     folderData: FolderData,
     moduleClass: APIOktaMockModule,
     moduleName: Constants.API_OKTA_MOCK_MODULE_NAME

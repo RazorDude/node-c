@@ -40,6 +40,8 @@ export const appConfigCommon: AppConfigCommon = {
     },
     oktaMock: {
       anonymousAccessRoutes: {
+        // no methods, so it makes no route anonymous - it's here so that routes with parameters are checked
+        '/oauth2/v1/:endpoint': [],
         '/oauth2/v1/authorize': [HttpMethod.GET],
         '/oauth2/v1/token': [HttpMethod.POST]
       }
@@ -50,6 +52,7 @@ export const appConfigCommon: AppConfigCommon = {
       },
       apiSecretAlgorithm: 'sha256',
       anonymousAccessRoutes: {
+        '/users/auth/oauth2': [HttpMethod.GET, HttpMethod.POST],
         '/users/auth/okta': [
           // special allowance for testing the oauth2 callback directly, since we don't have a UI
           HttpMethod.GET,
@@ -89,7 +92,7 @@ export const appConfigCommon: AppConfigCommon = {
           }
         }
       },
-      checkAccessTokenExistenceLocally: true,
+      checkAccessTokenExistenceLocally: false,
       defaultUserIdentifierField: 'id',
       refreshTokenExpiryTimeInHours: 24
     },
@@ -115,6 +118,8 @@ export const appConfigCommon: AppConfigCommon = {
           }
         },
         userLocal: {
+          // the standalone API's own password logins have no external tokens, so this doesn't affect them
+          processExternalTokensOnVerify: true,
           secretKey: {
             secretKeyHMACAlgorithm: 'sha256'
           }
@@ -127,12 +132,20 @@ export const appConfigCommon: AppConfigCommon = {
     iam: {
       accessTokenExpiryTimeInMinutes: 1,
       authServiceSettings: {
+        oauth2: {
+          oauth2: {
+            codeChallengeMethod: 'S256',
+            defaultScope: 'openid profile email',
+            verifyTokensLocally: true
+          }
+        },
         okta: {
           oauth2: {
             codeChallengeMethod: 'S256',
             defaultScope: 'openid profile email groups offline_access',
             verifyTokensLocally: true
-          }
+          },
+          processExternalTokensOnVerify: true
         },
         passthrough: {},
         userLocal: {
@@ -161,10 +174,20 @@ export const appConfigCommon: AppConfigCommon = {
     cache: {
       defaultTTL: 3600,
       defaultIndividualSearchEnabled: true,
+      // the same values as the module's defaults, set per entity so that the per-entity settings are read as well
+      settingsPerEntity: {
+        course: { defaultIndividualSearchEnabled: true, ttl: 3600 }
+      },
       storeKey: Constants.DATA_CACHE_STORE_KEY,
       ttlPerEntity: { users: 60_000 },
       type: NoSQLType.Redis,
       useHashmap: false
+    },
+    cacheHashmap: {
+      defaultIndividualSearchEnabled: true,
+      defaultTTL: 3600,
+      storeKey: Constants.DATA_CACHE_HASHMAP_STORE_KEY,
+      type: NoSQLType.Redis
     },
     cacheAuth: {
       // clusterMode: true,

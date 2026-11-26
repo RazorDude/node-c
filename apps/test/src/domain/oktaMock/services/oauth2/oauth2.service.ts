@@ -42,6 +42,9 @@ export class DomainOktaMockOAuth2Service {
       codeChallenge,
       codeChallengeMethod,
       loginHint,
+      mockAudience,
+      mockExpiresInSeconds,
+      mockOmitTokens,
       nonce,
       redirectUri,
       responseType,
@@ -70,6 +73,9 @@ export class DomainOktaMockOAuth2Service {
     this.authorizationCodes.set(code, {
       codeChallenge,
       email: user.email,
+      mockAudience,
+      mockExpiresInSeconds,
+      mockOmitTokens,
       name: user.name,
       nonce,
       redirectUri,
@@ -107,15 +113,33 @@ export class DomainOktaMockOAuth2Service {
         'invalid_grant: The authorization code is invalid or has expired.'
       );
     }
-    const { email, name, nonce, scope } = codeData;
+    const {
+      email,
+      mockAudience,
+      mockExpiresInSeconds,
+      mockOmitTokens = [],
+      name,
+      nonce,
+      scope
+    } = codeData;
+    const expiresIn = mockExpiresInSeconds || accessTokenExpiresInSeconds;
     const issuedAt = Math.floor(
       Date.now() / Constants.MILLISECONDS_IN_A_SECOND
     );
-    const expiresAt = issuedAt + accessTokenExpiresInSeconds;
-    return {
-      access_token: this.signToken(
+    const expiresAt = issuedAt + expiresIn;
+    const omittedTokens: Record<string, boolean> = {};
+    for (const i in mockOmitTokens) {
+      omittedTokens[mockOmitTokens[i]] = true;
+    }
+    const result: DomainOktaMockOAuth2TokenResult = {
+      expires_in: expiresIn,
+      scope,
+      token_type: 'Bearer'
+    };
+    if (!omittedTokens.access_token) {
+      result.access_token = this.signToken(
         {
-          aud: accessTokenAudiences![0],
+          aud: mockAudience || accessTokenAudiences![0],
           cid: clientId,
           exp: expiresAt,
           iat: issuedAt,
@@ -124,9 +148,10 @@ export class DomainOktaMockOAuth2Service {
           sub: email
         },
         clientSecret
-      ),
-      expires_in: accessTokenExpiresInSeconds,
-      id_token: this.signToken(
+      );
+    }
+    if (!omittedTokens.id_token) {
+      result.id_token = this.signToken(
         {
           aud: clientId,
           email,
@@ -138,13 +163,14 @@ export class DomainOktaMockOAuth2Service {
           sub: email
         },
         clientSecret
-      ),
-      refresh_token: crypto
+      );
+    }
+    if (!omittedTokens.refresh_token) {
+      result.refresh_token = crypto
         .randomBytes(refreshTokenLengthInBytes)
-        .toString('hex'),
-      scope,
-      token_type: 'Bearer'
-    };
+        .toString('hex');
+    }
+    return result;
   }
 
   protected signToken(payload: GenericObject, secret: string): string {

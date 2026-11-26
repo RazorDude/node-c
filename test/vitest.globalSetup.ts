@@ -401,6 +401,21 @@ export async function setup(): Promise<void> {
       'userId bigint unsigned not null' +
       ') engine Log'
   });
+  await clickHouseClient.query({
+    query:
+      `create table ${clickHouseDBName}.entityAuditLogs (` +
+      'id UUID not null, ' +
+      'action String not null, ' +
+      'dataAfter JSON, ' +
+      'dataBefore JSON, ' +
+      'datetime DateTime not null, ' +
+      'deletedAt Nullable(DateTime), ' +
+      'entityName String not null, ' +
+      'entityPrimaryKeyValue String not null, ' +
+      'entityPrimaryKeysAdditionalData JSON, ' +
+      'userId Nullable(UInt64)' +
+      ') engine MergeTree order by datetime'
+  });
   await clickHouseClient.close();
   console.info(
     '[TestLogs]: Audit DB set up. Cleaning up valkey from data from previous runs (slave client)...'
@@ -466,7 +481,7 @@ export async function setup(): Promise<void> {
       reject();
     });
     appsProcess.on('message', (data) => {
-      const dataText = data.toString() || '';
+      const dataText = JSON.stringify(data);
       if (dataText.match(/Nest\sapplication\ssuccessfully\sstarted/)) {
         appPromiseFulfilled = true;
         resolve();

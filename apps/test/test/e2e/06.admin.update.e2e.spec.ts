@@ -1,5 +1,4 @@
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -7,9 +6,14 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { TestCourse } from './common/e2e.common.definitions.js';
+import {
+  TestCourse,
+  TestEntityAuditLog
+} from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
+  findCourseAuditLogs,
+  findUserByEmail,
   loginUser
 } from './common/e2e.common.js';
 
@@ -1470,4 +1474,348 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     );
   });
   // TODO: update courses in the cache - filter by id + other fields (all filtering options from find that are relevant to the cache)
+  it('should not update any courses in the cache if no items are found - and return empty data and original data if specified', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            name: 'This will not be saved'
+          },
+          dataServices: ['cache'],
+          filters: { id: 999999 },
+          returnData: true,
+          returnOriginalItems: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result).toEqual({
+      count: 0,
+      items: [],
+      originalItems: []
+    });
+  });
+  it('should update courses in the cache - filter by id only - and return updated data if specified', async () => {
+    const dataPreUpdate = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const dataPreUpdateBody = await dataPreUpdate.json();
+    const preItems: TestCourse[] = dataPreUpdateBody.result.items;
+    expect(preItems.length).toBeGreaterThan(0);
+    const courseToUpdate = preItems[0];
+    const newName = 'Test update course in the cache with returned data';
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            name: newName
+          },
+          dataServices: ['cache'],
+          filters: { id: courseToUpdate.id },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(courseToUpdate.id);
+    expect(responseBody.result.items[0].name).toEqual(newName);
+    expect(responseBody.result.items[0].courseTypeId).toEqual(
+      courseToUpdate.courseTypeId
+    );
+    expect(responseBody.result).not.toHaveProperty('originalItems');
+  });
+  it("should update courses in the DB - with options overrides for a data service that isn't used", async () => {
+    const newName = 'Test update course with unused options overrides';
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            name: newName
+          },
+          filters: { id: 1 },
+          optionsOverridesByService: {
+            cache: { returnData: true, runOnNoFirstServiceResultOnly: false }
+          },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(1);
+    expect(responseBody.result.items[0].name).toEqual(newName);
+  });
+  it('should update courses in the DB - filter by id + a null value', async () => {
+    const newName = 'Test update course with a null filter';
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            name: newName
+          },
+          filters: { categoryId: null, id: 1 },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(1);
+    expect(responseBody.result.items[0].categoryId).toBeNull();
+    expect(responseBody.result.items[0].name).toEqual(newName);
+  });
+  it('should update courses in the DB - filter by id + a $not operator with a null value', async () => {
+    const newName = 'Test update course with a $not null filter';
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            name: newName
+          },
+          filters: { categoryId: { $not: null }, id: 4 },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(4);
+    expect(responseBody.result.items[0].categoryId).not.toBeNull();
+    expect(responseBody.result.items[0].name).toEqual(newName);
+  });
+  it('should update courses in the DB - filter by id + values that are ignored (an empty array, an empty $or and an empty object)', async () => {
+    const newName = 'Test update course with ignored filters';
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            name: newName
+          },
+          // the id filter must stay - without it, the ignored filters would leave the query without conditions
+          filters: {
+            categoryId: {},
+            courseTypeId: [],
+            id: 1,
+            name: { $or: [] }
+          },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(1);
+    expect(responseBody.result.items[0].name).toEqual(newName);
+  });
+  it('should update a course in the hashmap cache - filter by id - and return updated data if specified', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: { name: 'Test update course in the hashmap cache' },
+          dataServices: ['cacheHashmap'],
+          filters: { id: 4 },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(4);
+    expect(responseBody.result.items[0].name).toEqual(
+      'Test update course in the hashmap cache'
+    );
+    const dataPostUpdate = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?dataServices[]=cacheHashmap&findAll=true&individualSearch=true&filters[id]=4`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const dataPostUpdateBody = await dataPostUpdate.json();
+    expect(dataPostUpdateBody.result.items[0].name).toEqual(
+      'Test update course in the hashmap cache'
+    );
+  });
+  it('should write an audit log entry for each course update request, with the update data and the filters', async () => {
+    const auditLogs = await findCourseAuditLogs(
+      adminAccessToken,
+      '1',
+      'update'
+    );
+    // the datetime has a precision of seconds, so the entries of the cases above are matched by their data, not order
+    const matchingAuditLogs: TestEntityAuditLog[] = [];
+    for (const i in auditLogs) {
+      const auditLog = auditLogs[i];
+      if (auditLog.dataAfter.name === 'Test update course with a null filter') {
+        matchingAuditLogs.push(auditLog);
+      }
+    }
+    expect(matchingAuditLogs).toHaveLength(1);
+    expect(matchingAuditLogs[0].dataAfter).toEqual({
+      name: 'Test update course with a null filter'
+    });
+    // ClickHouse's JSON type doesn't store null values, so the categoryId: null filter isn't in the entry
+    expect(matchingAuditLogs[0].entityPrimaryKeysAdditionalData).toEqual({
+      filters: { id: 1 }
+    });
+  });
+  it('should update users in the DB - filter by id - and return updated data if specified', async () => {
+    const userPreUpdate = await findUserByEmail(
+      adminAccessToken,
+      'user1@node-c.com'
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            firstName: `${userPreUpdate.firstName} updated`
+          },
+          filters: { id: userPreUpdate.id },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(userPreUpdate.id);
+    expect(responseBody.result.items[0].firstName).toEqual(
+      `${userPreUpdate.firstName} updated`
+    );
+    expect(responseBody.result.items[0].lastName).toEqual(
+      userPreUpdate.lastName
+    );
+    const userPostUpdate = await findUserByEmail(
+      adminAccessToken,
+      'user1@node-c.com'
+    );
+    expect(userPostUpdate.firstName).toEqual(
+      `${userPreUpdate.firstName} updated`
+    );
+  });
+  it("should throw an error when trying to update a user's password with one that doesn't meet the requirements", async () => {
+    const userPreUpdate = await findUserByEmail(
+      adminAccessToken,
+      'user1@node-c.com'
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            firstName: userPreUpdate.firstName,
+            plainTextPassword: 'weak'
+          },
+          filters: { id: userPreUpdate.id }
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(400);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toEqual(
+      'The password must contain at least 8 characters, 1 uppercase letter, 1 lowercase letter and 1 number.'
+    );
+  });
+  it("should throw an error when trying to update only the password of a user, since it can't be updated this way", async () => {
+    const userPreUpdate = await findUserByEmail(
+      adminAccessToken,
+      'user1@node-c.com'
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            password: 'NewPassword1'
+          },
+          filters: { id: userPreUpdate.id }
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(400);
+  });
 });

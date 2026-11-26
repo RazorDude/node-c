@@ -1,4 +1,10 @@
-export interface DomainOktaMockOAuth2AuthorizationCodeData {
+export interface DomainOktaMockOAuth2TokenOptions {
+  mockAudience?: string;
+  mockExpiresInSeconds?: number;
+  mockOmitTokens?: string[];
+}
+
+export interface DomainOktaMockOAuth2AuthorizationCodeData extends DomainOktaMockOAuth2TokenOptions {
   codeChallenge: string;
   email: string;
   name: string;
@@ -7,7 +13,7 @@ export interface DomainOktaMockOAuth2AuthorizationCodeData {
   scope: string;
 }
 
-export interface DomainOktaMockOAuth2AuthorizeData {
+export interface DomainOktaMockOAuth2AuthorizeData extends DomainOktaMockOAuth2TokenOptions {
   clientId: string;
   codeChallenge: string;
   codeChallengeMethod: string;
@@ -31,10 +37,10 @@ export interface DomainOktaMockOAuth2TokenData {
 
 // the response of Okta's token endpoint
 export interface DomainOktaMockOAuth2TokenResult {
-  access_token: string;
+  access_token?: string;
   expires_in: number;
-  id_token: string;
-  refresh_token: string;
+  id_token?: string;
+  refresh_token?: string;
   scope: string;
   token_type: 'Bearer';
 }

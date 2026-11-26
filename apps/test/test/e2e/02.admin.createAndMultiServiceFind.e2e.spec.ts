@@ -1,5 +1,4 @@
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -7,9 +6,13 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { TestCourse } from './common/e2e.common.definitions.js';
+import {
+  TestCourse,
+  TestRouteRequest
+} from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
+  findCourseAuditLogs,
   loginUser
 } from './common/e2e.common.js';
 
@@ -172,6 +175,95 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(dataPostCreateBody.result.items.length).toEqual(
       dataPreCreateBody.result.items.length + 1
     );
+  });
+  it('should write an audit log entry for the course created in the DB', async () => {
+    const dataPostCreate = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const createdCourse: TestCourse = (await dataPostCreate.json()).result
+      .items[0];
+    expect(createdCourse.name).toEqual('Test create course');
+    const auditLogs = await findCourseAuditLogs(
+      adminAccessToken,
+      String(createdCourse.id),
+      'create'
+    );
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0].entityName).toEqual('course');
+    expect(auditLogs[0].dataAfter.id).toEqual(createdCourse.id);
+    expect(auditLogs[0].dataAfter.name).toEqual(createdCourse.name);
+    expect(auditLogs[0].dataAfter.courseTypeId).toEqual(
+      createdCourse.courseTypeId
+    );
+  });
+  it('should find all audit log entries without filters', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/entityAuditLogs?findAll=true`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items.length).toBeGreaterThan(0);
+  });
+  it('should throw an error when trying to write audit log entries through the API, since the domain service only allows reading them', async () => {
+    const requests: TestRouteRequest[] = [
+      {
+        body: { data: [{ action: 'create' }] },
+        method: HttpMethod.POST,
+        methodName: 'bulkCreate',
+        path: '/entityAuditLogs/bulk'
+      },
+      {
+        body: { data: { action: 'create' } },
+        method: HttpMethod.POST,
+        methodName: 'create',
+        path: '/entityAuditLogs'
+      },
+      {
+        body: { data: { action: 'update' }, filters: { entityName: 'course' } },
+        method: HttpMethod.PATCH.toUpperCase(),
+        methodName: 'update',
+        path: '/entityAuditLogs'
+      },
+      {
+        body: { filters: { entityName: 'course' } },
+        method: HttpMethod.DELETE.toUpperCase(),
+        methodName: 'delete',
+        path: '/entityAuditLogs'
+      }
+    ];
+    for (const i in requests) {
+      const { body, method, methodName, path } = requests[i];
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}${path}`,
+        {
+          body: JSON.stringify(body),
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          method
+        }
+      );
+      expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+      const responseBody = await response.json();
+      expect(responseBody.error).toContain(
+        `Method ${methodName} not implemented`
+      );
+    }
   });
   // throw an error when attempting to create a course with a duplicate unique field
   it('should throw an error when attempting to create a course with a duplicate unique field', async () => {
@@ -786,5 +878,197 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
         expectedMainIds[i]
       );
     }
+  });
+  it('should find courses in the cache with findAll, sorted by multiple fields (ties in the first one)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=cache&findAll=true&' +
+        'orderBy[courseTypeId]=asc&orderBy[id]=desc',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const items: TestCourse[] = (await response.json()).result.items;
+    expect(items.length).toBeGreaterThan(2);
+    const expectedItems = [...items];
+    expectedItems.sort((a, b) => {
+      if (a.courseTypeId !== b.courseTypeId) {
+        return a.courseTypeId - b.courseTypeId;
+      }
+      return b.id - a.id;
+    });
+    expect(items).toEqual(expectedItems);
+  });
+  it('should find courses in the cache with findAll, sorted in descending order, with the direction in upper case', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=cache&findAll=true&orderBy[id]=DESC',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const items: TestCourse[] = (await response.json()).result.items;
+    expect(items.length).toBeGreaterThan(2);
+    for (let i = 1; i < items.length; i++) {
+      expect(items[i - 1].id).toBeGreaterThan(items[i].id);
+    }
+  });
+  it('should find courses in the cache with pagination and a non-primary key filter (wildcard search)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=cache&' +
+        'filters[courseTypeId]=1&' +
+        'individualSearch=false&' +
+        'page=1&perPage=1',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    // courses 1 and 2 have courseTypeId 1, so there is more than one page
+    expect(responseBody.result.perPage).toEqual(1);
+    expect(responseBody.result.more).toEqual(true);
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].courseTypeId).toEqual(1);
+  });
+  it('should find no courses in the DB and skip the cache, since its filters come from the DB results (filterByFirstServiceResultFields)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=main&dataServices[]=cache&' +
+        'filters[id]=999999&' +
+        'findAll=true&' +
+        'optionsOverridesByService[cache][filterByFirstServiceResultFields][id]=id&' +
+        'optionsOverridesByService[cache][runOnNoFirstServiceResultOnly]=false',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toEqual([]);
+    expect(responseBody.resultsByService ?? {}).not.toHaveProperty('cache');
+  });
+  it("should find courses in the DB and the cache with the cache's own filters, when the DB results don't have the source field (filterByFirstServiceResultFields)", async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=main&dataServices[]=cache&' +
+        'filters[id]=1&' +
+        'findAll=true&' +
+        'optionsOverridesByService[cache][filterByFirstServiceResultFields][nonExistentField]=id&' +
+        'optionsOverridesByService[cache][runOnNoFirstServiceResultOnly]=false',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(1);
+    expect(responseBody.resultsByService.cache.items).toHaveLength(1);
+    expect(responseBody.resultsByService.cache.items[0].id).toEqual(1);
+  });
+  it('should create a course in the hashmap cache directly', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            id: 4,
+            categoryId: 1,
+            courseTypeId: 3,
+            name: 'Cooking: A Day In Hell With Gordon Ramsey'
+          },
+          dataServices: ['cacheHashmap']
+        }),
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.CREATED);
+    const responseBody = await response.json();
+    expect(responseBody.result.id).toEqual(4);
+    expect(responseBody.result.courseTypeId).toEqual(3);
+  });
+  it('should find courses in the hashmap cache with findAll (wildcard search)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?dataServices[]=cacheHashmap&findAll=true&individualSearch=false`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(4);
+    expect(responseBody.result.items[0].name).toEqual(
+      'Cooking: A Day In Hell With Gordon Ramsey'
+    );
+  });
+  it('should find courses in the hashmap cache with findAll (individual search by id)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?dataServices[]=cacheHashmap&findAll=true&individualSearch=true&filters[id]=4`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(4);
+  });
+  it('should find courses in the hashmap cache with pagination and a non-primary key filter (wildcard search)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
+        'dataServices[]=cacheHashmap&' +
+        'filters[courseTypeId]=3&' +
+        'individualSearch=false&' +
+        'page=1&perPage=10',
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.more).toEqual(false);
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].id).toEqual(4);
   });
 });

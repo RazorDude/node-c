@@ -32,7 +32,10 @@
       }
     ],
     "eslint/no-param-reassign": ["error", { "props": false }],
-    "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_" }],
+    "eslint/no-unused-vars": [
+      "error",
+      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }
+    ],
     "eslint/no-use-before-define": "error",
     "eslint/require-await": "error",
     "eslint/sort-imports": [

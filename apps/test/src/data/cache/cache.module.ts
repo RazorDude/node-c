@@ -10,9 +10,11 @@ import * as FolderData from './entities/cache.entities.js';
 export class DataCacheModule extends RedisModule {
   static register(): DynamicModule {
     return RedisModule.register({
+      exports: [],
       folderData: FolderData,
       moduleClass: DataCacheModule,
-      moduleName: Constants.DATA_CACHE_MODULE_NAME
+      moduleName: Constants.DATA_CACHE_MODULE_NAME,
+      providers: []
     });
   }
 }

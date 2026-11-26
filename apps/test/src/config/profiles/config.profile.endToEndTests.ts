@@ -31,6 +31,14 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
   domain: {
     coursePlatformFederated: {
       authServiceSettings: {
+        okta: {
+          nodeC: {
+            baseUrl: 'http://localhost:2081'
+          },
+          oauth2: {
+            redirectUri: 'http://localhost:2081/users/auth/okta'
+          }
+        },
         userLocal: {
           nodeC: {
             baseUrl: 'http://localhost:2081'
@@ -40,6 +48,13 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
     },
     coursePlatformStandalone: {
       authServiceSettings: {
+        // no redirect URI and no allowed incoming redirect URIs, so that the Okta logins fail at the redirect URI checks
+        okta: {
+          oauth2: {
+            accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',
+            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize'
+          }
+        },
         passthroughConsumer: {
           nodeC: {
             baseUrl: 'http://localhost:2081'
@@ -49,8 +64,17 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
     },
     iam: {
       authServiceSettings: {
+        oauth2: {
+          oauth2: {
+            accessTokenAudiences: ['http://localhost:2091'],
+            accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',
+            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize',
+            issuerUri: 'http://localhost:2091',
+            redirectUri: 'http://localhost:2081/users/auth/oauth2'
+          }
+        },
         okta: {
-          // the Okta mock API (apps/test/src/api/oktaMock)
+          // connects to the Okta mock API (apps/test/src/api/oktaMock)
           oauth2: {
             accessTokenAudiences: ['http://localhost:2091'],
             accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',

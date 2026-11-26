@@ -6,6 +6,7 @@ import {
 
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDefined,
   IsNotEmpty,
   IsObject,
@@ -82,4 +83,8 @@ export class SSOUsersAuthenticateDto implements AuthenticateOptionsCustomFinal {
   @Type(() => SSOUsersAuthenticateFiltersDto)
   @ValidateNested()
   filters?: SSOUsersAuthenticateFiltersDto;
+
+  @IsOptional()
+  @IsBoolean()
+  rememberUser?: boolean;
 }

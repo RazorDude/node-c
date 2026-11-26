@@ -1,4 +1,6 @@
 export * from './authenticationManager/authenticationManager.service.js';
+export * from './authenticationOAuth2/authenticationOAuth2.definitions.js';
+export * from './authenticationOAuth2/authenticationOAuth2.service.js';
 export * from './authenticationOkta/authenticationOkta.definitions.js';
 export * from './authenticationOkta/authenticationOkta.service.js';
 export * from './authenticationPassthrough/authenticationPassthrough.definitions.js';

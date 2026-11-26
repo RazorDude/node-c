@@ -10,9 +10,11 @@ import * as FolderData from './services/iam.services.js';
 export class DomainIAMModule extends BaseDomainIAMModule {
   static register(): DynamicModule {
     return BaseDomainIAMModule.register({
+      exports: [],
       folderData: FolderData,
       moduleClass: DomainIAMModule,
-      moduleName: Constants.DOMAIN_IAM_MODULE_NAME
+      moduleName: Constants.DOMAIN_IAM_MODULE_NAME,
+      providers: []
     });
   }
 }

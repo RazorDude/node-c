@@ -1,6 +1,5 @@
 /* oxlint-disable vitest/no-disabled-tests -- Test file. */
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -8,8 +7,10 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { TestCourse } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
+  findCourseAuditLogs,
   loginUser
 } from './common/e2e.common.js';
 
@@ -692,4 +693,35 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.courseTypeId).toEqual(1);
   });
   // TODO: complex filters, such as $and, $or, $like when support for this is added for the cache
+  it('should find one audit log entry by id', async () => {
+    const coursesResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[name]=${encodeURIComponent('Test create course')}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const course: TestCourse = (await coursesResponse.json()).result.items[0];
+    const [auditLog] = await findCourseAuditLogs(
+      adminAccessToken,
+      String(course.id),
+      'create'
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/entityAuditLogs/item/${auditLog.id}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result).toEqual(auditLog);
+  });
 });

@@ -12,6 +12,7 @@ import { DataCacheAuthUserStepDataItemsEntityService } from '../../../../data/ca
 import { DataDBUsersDataEntityServiceData } from '../../../../data/db/entities/users/users.definitions.js';
 import { DataDBUser } from '../../../../data/db/entities/users/users.entity.js';
 
+import { DomainIAMAuthenticationOAuth2Service } from '../authenticationOAuth2/authenticationOAuth2.service.js';
 import { DomainIAMAuthenticationOktaService } from '../authenticationOkta/authenticationOkta.service.js';
 import { DomainIAMAuthenticationPassthroughService } from '../authenticationPassthrough/authenticationPassthrough.service.js';
 import { DomainIAMAuthenticationUserLocalService } from '../authenticationUserLocal/authenticationUserLocal.service.js';
@@ -27,6 +28,7 @@ export class DomainIAMAuthenticationManagerService extends IAMAuthenticationMana
 > {
   // oxlint-disable-next-line eslint/max-params -- DI.
   constructor(
+    protected authenticationOAuth2Service: DomainIAMAuthenticationOAuth2Service,
     protected authenticationOktaService: DomainIAMAuthenticationOktaService,
     protected authenticationPassthroughService: DomainIAMAuthenticationPassthroughService,
     protected authenticationUserLocalService: DomainIAMAuthenticationUserLocalService,
@@ -40,6 +42,8 @@ export class DomainIAMAuthenticationManagerService extends IAMAuthenticationMana
   ) {
     super(
       {
+        [Constants.DOMAIN_IAM_AUTH_OAUTH2_SERVICE_NAME]:
+          authenticationOAuth2Service,
         [Constants.DOMAIN_IAM_AUTH_OKTA_SERVICE_NAME]:
           authenticationOktaService,
         [Constants.DOMAIN_IAM_AUTH_PASSTHROUGH_SERVICE_NAME]:

@@ -1,6 +1,3 @@
-/* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
-
 import { HttpStatus } from '@nestjs/common';
 
 import { HttpMethod } from '@node-c/core';

@@ -1,5 +1,4 @@
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -14,6 +13,7 @@ import {
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   findAllUserLoginLogs,
+  findCourseAuditLogs,
   loginUser
 } from './common/e2e.common.js';
 
@@ -682,4 +682,157 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     }
   });
   // TODO: delete courses in the cache - filter by id + other fields (all filtering options from find that are relevant to the cache)
+  it('should not delete any courses in the DB if no items are found - and return empty original data if specified', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { id: 999999 },
+          returnOriginalItems: true
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result).toEqual({ count: 0, originalItems: [] });
+  });
+  it('should delete a course in the hashmap cache - filter by id', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          dataServices: ['cacheHashmap'],
+          filters: { id: 4 }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    const dataPostDelete = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?dataServices[]=cacheHashmap&findAll=true&individualSearch=false`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const dataPostDeleteBody = await dataPostDelete.json();
+    expect(dataPostDeleteBody.result.items).toEqual([]);
+  });
+  it('should write an audit log entry for each course delete request, with the deleted items count and the filters', async () => {
+    const auditLogs = await findCourseAuditLogs(
+      adminAccessToken,
+      '999999',
+      'delete'
+    );
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0].dataBefore).toEqual({ count: 0 });
+    expect(auditLogs[0].entityPrimaryKeysAdditionalData).toEqual({
+      filters: { id: 999999 }
+    });
+  });
+  it("should delete courses in the DB - with options overrides for a data service that isn't used", async () => {
+    const dataPreDelete = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const dataPreDeleteBody = await dataPreDelete.json();
+    const preItems: TestCourse[] = dataPreDeleteBody.result.items;
+    const courseToDelete = preItems[0];
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { id: courseToDelete.id },
+          optionsOverridesByService: {
+            cache: {
+              returnOriginalItems: true,
+              runOnNoFirstServiceResultOnly: false
+            }
+          }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.originalItems).toBeUndefined();
+    const dataPostDelete = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const dataPostDeleteBody = await dataPostDelete.json();
+    expect(dataPostDeleteBody.result.items).toEqual(preItems.slice(1));
+  });
+  it("should return an error with status 500 when the DB returns an error that isn't handled - a JSON operator on a text column", async () => {
+    const dataPreDelete = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const dataPreDeleteBody = await dataPreDelete.json();
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { name: { $contains: 'Cooking' } }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.INTERNAL_SERVER_ERROR);
+    const dataPostDelete = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const dataPostDeleteBody = await dataPostDelete.json();
+    expect(dataPostDeleteBody.result.items).toEqual(
+      dataPreDeleteBody.result.items
+    );
+  });
 });

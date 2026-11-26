@@ -25,6 +25,7 @@ import { DataAuditModule } from './data/audit/audit.module.js';
 import { DataCacheModule } from './data/cache/cache.module.js';
 import { DataCacheAuthModule } from './data/cacheAuth/cacheAuth.module.js';
 import { DataCacheFederatedModule } from './data/cacheFederated/cacheFederated.module.js';
+import { DataCacheHashmapModule } from './data/cacheHashmap/cacheHashmap.module.js';
 import { DataCacheStandaloneModule } from './data/cacheStandalone/cacheStandalone.module.js';
 import { DataDBModule } from './data/db/db.module.js';
 import { DataDBConfigsModule } from './data/dbConfigs/dbConfigs.module.js';
@@ -103,6 +104,7 @@ export class AppModuleBase {
             CACHE: 'cache', // _MODULE_TYPE - NOSQL
             CACHE_AUTH: 'cacheAuth', // _MODULE_TYPE - NOSQL
             CACHE_FEDERATED: 'cacheFederated', // _MODULE_TYPE - NOSQL
+            CACHE_HASHMAP: 'cacheHashmap', // _MODULE_TYPE - NOSQL
             CACHE_STANDALONE: 'cacheStandalone', // _MODULE_TYPE - NOSQL
             DB: 'db', // _MODULE_TYPE - RDB
             DB_CONFIGS: 'dbConfigs' // _MODULE_TYPE - RDB
@@ -147,6 +149,7 @@ export class AppModuleBase {
     DataAuditModule.register(),
     DataCacheAuthModule.register(),
     DataCacheFederatedModule.register(),
+    DataCacheHashmapModule.register(),
     DataCacheModule.register(),
     DataCacheStandaloneModule.register(),
     DataDBConfigsModule.register(),

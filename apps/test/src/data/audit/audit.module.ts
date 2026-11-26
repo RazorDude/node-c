@@ -9,9 +9,11 @@ import * as FolderData from './entities/audit.entities.js';
 export class DataAuditModule extends ClickHouseDBModule {
   static register(): DynamicModule {
     return ClickHouseDBModule.register({
+      exports: [],
       folderData: FolderData,
       moduleClass: DataAuditModule,
-      moduleName: Constants.DATA_AUDIT_MODULE_NAME
+      moduleName: Constants.DATA_AUDIT_MODULE_NAME,
+      providers: []
     });
   }
 }

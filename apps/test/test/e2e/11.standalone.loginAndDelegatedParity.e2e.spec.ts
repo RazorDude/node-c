@@ -1,5 +1,6 @@
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
-/* oxlint-disable eslint/no-console -- Test file. */
+
+import * as crypto from 'node:crypto';
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -10,8 +11,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_COURSE_PLATFORM_STANDALONE,
+  BASE_URL_SSO,
+  decodeTokenPayload,
   loginUser,
-  requestCourses
+  readEndToEndTestsEnv,
+  requestCourses,
+  signTestToken
 } from './common/e2e.common.js';
 
 // The standalone API logs users in itself, against the same users as the SSO app, and signs its own tokens with its
@@ -145,6 +150,140 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
       }
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return an error with status 401 when calling the standalone API with an access token that has an external token of the password login', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      {
+        data: {
+          externalToken: 'externalToken',
+          externalTokenAuthService: 'userLocal',
+          userId: 999910
+        },
+        exp: now + 60,
+        iat: now,
+        iss: decodeTokenPayload(adminStandaloneAccessToken).iss
+      },
+      envVars.DOMAIN_COURSE_PLATFORM_STANDALONE_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should fail to complete a password login through the standalone API, since the password login has no completion step', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/userLocal`,
+      {
+        body: JSON.stringify({
+          auth: { password: 'AdminPassword' },
+          filters: { email: 'admin@node-c.com' }
+        }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  it('should fail to initiate an Okta login through the standalone API, since it has no Okta redirect URI configured', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta`,
+      {
+        body: JSON.stringify({ auth: {} }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.POST
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('authorizationCodeRequestURL');
+  });
+  it('should fail to initiate an Okta login through the standalone API with a redirect URI, since it has no allowed incoming redirect URIs configured', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta`,
+      {
+        body: JSON.stringify({
+          auth: {
+            redirectUri: `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta`
+          }
+        }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.POST
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('authorizationCodeRequestURL');
+  });
+  it("should fail to complete an Okta login through the standalone API's callback route, since it has no Okta redirect URI configured", async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta?code=unknownCode&state=unknownState`
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  // the standalone API's passthrough consumer calls the SSO app with an API key - the cases below check how the SSO
+  // app rejects API keys that are missing, wrong or used for routes that aren't allowed for API keys
+  it('should return an error with status 403 when calling the SSO app with an empty API key', async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users`, {
+      headers: { authorization: 'ApiKey  signature' }
+    });
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+  });
+  it('should return an error with status 403 when calling the SSO app with a wrong API key', async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users`, {
+      headers: { authorization: 'ApiKey wrongKey signature' }
+    });
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+  });
+  it('should return an error with status 403 when calling the SSO app with an API key without a signature', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const response = await fetch(`${BASE_URL_SSO}/users`, {
+      headers: { authorization: `ApiKey ${envVars.API_SSO_API_KEY}` }
+    });
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+  });
+  it('should return an error with status 403 when calling the SSO app with an API key and a wrong signature', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const response = await fetch(`${BASE_URL_SSO}/users?page=1`, {
+      headers: { authorization: `ApiKey ${envVars.API_SSO_API_KEY} wrong` }
+    });
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+  });
+  it("should return an error with status 403 when calling a route that isn't allowed for API keys with a valid API key and signature (signed query)", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update('page=1')
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/users?page=1`, {
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`
+      }
+    });
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+  });
+  it("should return an error with status 403 when calling a route that isn't allowed for API keys with a valid API key and signature (signed path)", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update('/users')
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/users`, {
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`
+      }
+    });
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
   });
   // find all courses as the admin user - the same as in the delegated API
   it('should find all courses as the admin user, the same as the delegated API', async () => {

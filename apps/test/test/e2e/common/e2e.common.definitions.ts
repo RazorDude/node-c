@@ -1,3 +1,5 @@
+import { type GenericObject } from '@node-c/core';
+
 export interface TestCourse {
   categoryId: number | null;
   courseTypeId: number;
@@ -6,6 +8,37 @@ export interface TestCourse {
   id: number;
   name: string;
   updatedAt?: string;
+}
+
+export interface TestUserWithPermissions extends TestUser {
+  assignedRoles: { permissions: { resources: string[] | null }[] }[];
+}
+
+export interface TestCourseWithCourseType extends TestCourse {
+  courseType: { name: string };
+}
+
+export interface TestEntityAuditLog {
+  action: string;
+  dataAfter: GenericObject;
+  dataBefore: GenericObject;
+  datetime: string;
+  entityName: string;
+  entityPrimaryKeyValue: string;
+  entityPrimaryKeysAdditionalData: GenericObject;
+  id: string;
+}
+
+export interface TestRouteRequest {
+  body: object;
+  method: string;
+  methodName: string;
+  path: string;
+}
+
+export interface TestStartupVariantResult {
+  exitCode: number | null;
+  output: string;
 }
 
 // the decoded payload of a token issued by the IAM module

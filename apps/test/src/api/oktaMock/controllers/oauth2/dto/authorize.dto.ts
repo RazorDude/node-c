@@ -1,4 +1,9 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsNumberString,
+  IsOptional,
+  IsString
+} from 'class-validator';
 
 // the query of Okta's authorization endpoint
 export class APIOktaMockOAuth2AuthorizeDto {
@@ -18,6 +23,21 @@ export class APIOktaMockOAuth2AuthorizeDto {
   @IsOptional()
   @IsString()
   login_hint?: string;
+
+  // not a part of Okta's API - the e2e tests use these to change the token response of the authorization code
+  @IsOptional()
+  @IsString()
+  mock_audience?: string;
+
+  // in seconds
+  @IsOptional()
+  @IsNumberString()
+  mock_expires_in?: string;
+
+  // comma-separated - access_token, id_token and refresh_token
+  @IsOptional()
+  @IsString()
+  mock_omit_tokens?: string;
 
   @IsOptional()
   @IsString()
