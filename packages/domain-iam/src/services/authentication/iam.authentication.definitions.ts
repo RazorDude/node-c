@@ -13,6 +13,9 @@ export interface IAMAuthenticationCompleteData {
 export interface IAMAuthenticationCompleteOptions<Context> {
   context: Context;
   contextIdentifierField?: string;
+  initiateStepResult?:
+    | IAMAuthenticationCompleteResult
+    | IAMAuthenticationInitiateResult;
   mfaOptions?: unknown;
 }
 

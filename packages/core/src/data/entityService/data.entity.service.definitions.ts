@@ -112,6 +112,12 @@ export enum DataOrderByDirection {
   Desc = 'DESC'
 }
 
+export enum DataSaveOnConflict {
+  DoNothing = 'doNothing',
+  ThrowError = 'throwError',
+  Update = 'update'
+}
+
 export enum DataSelectOperator {
   And = '$and',
   Between = '$between',

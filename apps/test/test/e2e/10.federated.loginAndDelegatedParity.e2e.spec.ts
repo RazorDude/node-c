@@ -1,16 +1,23 @@
+/* oxlint-disable eslint/no-magic-numbers -- Test file. */
+
 import { HttpStatus } from '@nestjs/common';
 
 import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { TestRequest } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_COURSE_PLATFORM_FEDERATED,
   BASE_URL_OKTA_MOCK,
   BASE_URL_SSO,
+  authorizeWithOktaMock,
+  decodeTokenPayload,
   loginUser,
-  requestCourses
+  readEndToEndTestsEnv,
+  requestCourses,
+  signTestToken
 } from './common/e2e.common.js';
 
 // The federated API logs users in through the SSO app and uses the SSO app's tokens as its own. These tests cover
@@ -141,6 +148,59 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(responseBody).toHaveProperty('error');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
+  // the userLocal* consumers have deliberately incomplete or unusual configs (see the federated domain config)
+  it('should fail to log in through federated consumers with an incomplete config, a GET endpoint or an unreachable provider', async () => {
+    const requests: (TestRequest & { expectedStatus: number })[] = [
+      // the GET initiation endpoint gets the auth data in the query, which the provider's Okta callback rejects
+      {
+        expectedStatus: HttpStatus.BAD_REQUEST,
+        method: HttpMethod.POST,
+        path: '/users/auth/userLocalGet'
+      },
+      // no completion endpoint configured
+      {
+        expectedStatus: HttpStatus.BAD_REQUEST,
+        method: HttpMethod.PATCH,
+        path: '/users/auth/userLocalGet'
+      },
+      // no base URL configured
+      {
+        expectedStatus: HttpStatus.BAD_REQUEST,
+        method: HttpMethod.POST,
+        path: '/users/auth/userLocalNoBaseUrl'
+      },
+      // no initiation endpoint method configured
+      {
+        expectedStatus: HttpStatus.BAD_REQUEST,
+        method: HttpMethod.POST,
+        path: '/users/auth/userLocalUnreachable'
+      },
+      // the provider can't be reached, so the request fails with a connection error
+      {
+        expectedStatus: HttpStatus.INTERNAL_SERVER_ERROR,
+        method: HttpMethod.PATCH,
+        path: '/users/auth/userLocalUnreachable'
+      }
+    ];
+    for (const i in requests) {
+      const { expectedStatus, method, path } = requests[i];
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_FEDERATED}${path}`,
+        {
+          body: JSON.stringify({
+            auth: { password: 'AdminPassword' },
+            filters: { email: 'admin@node-c.com' }
+          }),
+          headers: { 'content-type': 'application/json' },
+          method: method.toUpperCase()
+        }
+      );
+      expect(response.status).toEqual(expectedStatus);
+      const responseBody = await response.json();
+      expect(responseBody).toHaveProperty('error');
+      expect(responseBody).not.toHaveProperty('accessToken');
+    }
+  });
   it('should return the authorization code request URL of the SSO app when initiating an Okta login through the federated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/okta`,
@@ -161,6 +221,23 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
       `${BASE_URL_SSO}/users/auth/okta`
     );
   });
+  it("should log user 0 in with Okta through the federated API's callback route, with the code and state from the Okta mock", async () => {
+    const callbackUrl = await authorizeWithOktaMock(
+      'user0@node-c.com',
+      'okta',
+      BASE_URL_COURSE_PLATFORM_FEDERATED
+    );
+    // the redirect URI is the SSO app's callback, so the code and state are passed to the federated API's one instead
+    expect(`${callbackUrl.origin}${callbackUrl.pathname}`).toEqual(
+      `${BASE_URL_SSO}/users/auth/okta`
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/okta${callbackUrl.search}`
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody).toHaveProperty('accessToken');
+  });
   it("should fail to complete an Okta login through the federated API's callback route with an unknown code and state", async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/okta?code=unknownCode&state=unknownState`
@@ -174,6 +251,34 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
   it('should return an error with status 401 when calling the federated API without an access token', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/courses`
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return an error with status 401 when calling the federated API with a valid access token without data', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminFederatedAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      { exp: now + 60, iat: now, iss },
+      envVars.DOMAIN_COURSE_PLATFORM_FEDERATED_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return an error with status 401 when calling the federated API with a valid access token without user data, since the local user search finds no user', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminFederatedAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      { data: { userId: 999920 }, exp: now + 60, iat: now, iss },
+      envVars.DOMAIN_COURSE_PLATFORM_FEDERATED_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });

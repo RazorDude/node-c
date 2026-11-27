@@ -170,7 +170,7 @@ Schema fields:
   - `generated` - generate the value on create: an incrementing counter for `integer` (stored under `increment<delimiter><storeKey><delimiter><column>`), a UUID v4 for `uuidv4`
   - `isCreationDate`, `isUpdateDate`, `isDeletionDate` - timestamps set automatically
   - `isInnerPrimary` - identifies items inside an `isArray` entity
-  - `validationProperties` - class-validator schema properties
+  - `validationProperties` - class-validator schema properties, checked when `validationSettings.isEnabled` is set (see [Redis / Valkey](./redis.md)). The supported types are `isDefined`, `nestedValidation`, `conditionalValidation` (with the condition function as its first constraint), `promiseValidation` and `whitelistValidation`, with their `always`, `each`, `groups` and string `message` options. Any other type, such as `isString`, fails at startup, since class-validator doesn't run it from a schema
 - `isArray` - each key holds an array of items (e.g. all of a user's tokens of one type)
 - `nestedObjectContainerPath` - the items are stored inside an object, at this path
 

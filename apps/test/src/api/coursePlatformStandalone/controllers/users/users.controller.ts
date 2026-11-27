@@ -54,7 +54,7 @@ export class APICoursePlatformStandaloneUsersEntityController extends RESTAPIEnt
       RESTAPIEntityController.getDefaultDtos<DataDBUser>(),
       logger,
       reflector,
-      ['find', 'findOne', 'update']
+      ['create', 'find', 'findOne', 'update']
     );
   }
 

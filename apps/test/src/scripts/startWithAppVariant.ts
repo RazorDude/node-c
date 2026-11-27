@@ -1,22 +1,36 @@
 import * as path from 'node:path';
 import process from 'node:process';
 
-import { type DynamicModule, Module } from '@nestjs/common';
+import {
+  Controller,
+  type DynamicModule,
+  Get,
+  Module,
+  type Provider
+} from '@nestjs/common';
 
-import { HTTPAPIModule } from '@node-c/api-http';
+import {
+  HTTPAPIModule,
+  Constants as NodeCAPIHTTPConstants
+} from '@node-c/api-http';
 import {
   type AppConfigCommon,
   ConfigProviderModule,
   type ConfigProviderModuleOptions,
+  ConfigProviderService,
   LoggerModule,
+  LoggerService,
   NodeCApp
 } from '@node-c/core';
+import {
+  IAMAuthorizationService,
+  IAMTokenManagerService
+} from '@node-c/domain-iam';
 
 import { StartWithAppVariantItem } from './startWithAppVariant.definitions.js';
 
 const apiModuleName = 'variantApi';
 
-// no hostname, so that the API module has a config, but no listener
 const appConfigCommon: AppConfigCommon = {
   api: { [apiModuleName]: {} },
   data: {},
@@ -27,12 +41,10 @@ const appConfigCommon: AppConfigCommon = {
     projectVersion: '1.0.0'
   }
 };
-// neither envName nor NODE_ENV is set, so the local environment is used
 const configProviderOptions: ConfigProviderModuleOptions = {
   appConfigs: { appConfigCommon }
 };
-// the hostname and port come from the API_VARIANT_API_* env vars, so the port is a string; the env file has modules of
-// all categories, and loadConfig throws for a category that isn't in envKeysParentNames
+// loadConfig throws for an env file category that isn't in envKeysParentNames
 const configProviderOptionsWithEnv: ConfigProviderModuleOptions = {
   ...configProviderOptions,
   envKeysParentNames: {
@@ -46,20 +58,80 @@ const configProviderOptionsWithEnv: ConfigProviderModuleOptions = {
 @Module({})
 class VariantAPIModule {}
 
-const getAppModule = (options: ConfigProviderModuleOptions): DynamicModule => ({
+// the middlewares are applied in HTTPAPIModule.configure, so the module class must extend it
+@Module({})
+class VariantAuthorizationAPIModule extends HTTPAPIModule {}
+
+// the middlewares only run for existing routes
+@Controller()
+class VariantController {
+  @Get()
+  get(): string {
+    return 'ok';
+  }
+}
+
+const getAppModule = (
+  options: ConfigProviderModuleOptions,
+  providers?: Provider[]
+): DynamicModule => ({
   imports: [
     ConfigProviderModule.register(options),
     LoggerModule.register(),
     HTTPAPIModule.register({
+      controllers: providers ? [VariantController] : undefined,
       folderData: {},
-      moduleClass: VariantAPIModule,
-      moduleName: apiModuleName
+      moduleClass: providers ? VariantAuthorizationAPIModule : VariantAPIModule,
+      moduleName: apiModuleName,
+      providers
     })
   ],
   module: VariantAPIModule
 });
 
+const authorizationServiceProvider: Provider = {
+  inject: [LoggerService],
+  provide: NodeCAPIHTTPConstants.API_MODULE_AUTHORIZATION_SERVICE,
+  useFactory: (logger: LoggerService) => new IAMAuthorizationService(logger)
+};
+const middlewareTokenManagerProvider: Provider = {
+  inject: [ConfigProviderService, LoggerService],
+  provide: NodeCAPIHTTPConstants.AUTHORIZATION_MIDDLEWARE_TOKEN_MANAGER_SERVICE,
+  useFactory: (configProvider: ConfigProviderService, logger: LoggerService) =>
+    new IAMTokenManagerService({}, configProvider, logger, apiModuleName)
+};
+const listeningStartOptions = {
+  apiModulesOptions: [{ apiModuleName, appModuleIndex: 0 }],
+  loadConfigOptions: configProviderOptionsWithEnv
+};
+
 const variants: Partial<Record<string, StartWithAppVariantItem>> = {
+  apiAuthorizationWithoutAuthenticationManager: {
+    appModule: getAppModule(configProviderOptionsWithEnv, [
+      authorizationServiceProvider,
+      middlewareTokenManagerProvider
+    ]),
+    selfRequestHeaders: { authorization: 'Bearer token' },
+    startOptions: listeningStartOptions
+  },
+  apiAuthorizationWithoutTokenManager: {
+    appModule: getAppModule(configProviderOptionsWithEnv, [
+      authorizationServiceProvider
+    ]),
+    selfRequestHeaders: {},
+    startOptions: listeningStartOptions
+  },
+  apiAuthorizationServiceWithoutMethods: {
+    appModule: getAppModule(configProviderOptionsWithEnv, [
+      {
+        provide: NodeCAPIHTTPConstants.API_MODULE_AUTHORIZATION_SERVICE,
+        useValue: {}
+      },
+      middlewareTokenManagerProvider
+    ]),
+    selfRequestHeaders: { authorization: 'Bearer token' },
+    startOptions: listeningStartOptions
+  },
   apiNoConfig: {
     appModule: getAppModule(configProviderOptions),
     startOptions: {
@@ -74,10 +146,7 @@ const variants: Partial<Record<string, StartWithAppVariantItem>> = {
   },
   apiStringPort: {
     appModule: getAppModule(configProviderOptionsWithEnv),
-    startOptions: {
-      apiModulesOptions: [{ apiModuleName, appModuleIndex: 0 }],
-      loadConfigOptions: configProviderOptionsWithEnv
-    }
+    startOptions: listeningStartOptions
   },
   standalone: {
     appModule: {
@@ -96,6 +165,13 @@ if (!variant) {
 }
 
 const apps = await NodeCApp.start([variant.appModule], variant.startOptions);
+if (variant.selfRequestHeaders) {
+  const response = await fetch(
+    `http://${process.env.API_VARIANT_API_HOSTNAME}:${process.env.API_VARIANT_API_PORT}/`,
+    { headers: variant.selfRequestHeaders }
+  );
+  process.stdout.write(`Self request status: ${response.status}\n`);
+}
 for (const i in apps) {
   await apps[i].close();
 }

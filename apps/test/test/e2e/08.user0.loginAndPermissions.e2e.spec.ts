@@ -9,7 +9,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   TestCourse,
   TestCourseWithCourseType,
-  TestUserLoginLog
+  TestUserLoginLog,
+  TestUserWithAssignedCourses
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
@@ -576,6 +577,25 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     }
     expect(nonFreeCourses.length).toBeGreaterThan(0);
   });
+  it('should find only the assigned courses as user 0, without the forbidden negated filter by the name of the course type', async () => {
+    const requestCoursesAsUser0 = async (query: string): Promise<unknown> => {
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?include[]=courseType${query}`,
+        {
+          headers: {
+            authorization: `Bearer ${user0AccessToken}`,
+            'content-type': 'application/json'
+          },
+          method: HttpMethod.GET
+        }
+      );
+      expect(response.status).toEqual(HttpStatus.OK);
+      return (await response.json()).result;
+    };
+    expect(
+      await requestCoursesAsUser0('&filters[$not][courseType.name]=Free')
+    ).toEqual(await requestCoursesAsUser0(''));
+  });
   it("should get the same response as the admin when user 0 filters by an object value that doesn't match the required static data", async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId][x]=1`,
@@ -707,6 +727,22 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     const adminResponseBody = await adminResponse.json();
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toEqual(adminResponseBody.result);
+  });
+  it('should find no course as user 0 for an id that does not exist, without failing on the forbidden output data of its relations', async () => {
+    // the findOne free course authorization point forbids result.courseType.createdAt, which runs through a null result here
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/999999?filters[courseTypeId]=1`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result).toBeNull();
   });
   // find free courses as user 0 with a non-allowed relation removed from the included relations
   it('should find free courses as user 0 with a non-allowed relation removed from the included relations', async () => {
@@ -962,5 +998,41 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(courseId);
     expect(responseBody.result).toEqual(adminResponseBody.result);
+  });
+  // course 1, which is assigned to user 0, is soft deleted in the delete suite
+  it('should not include the soft-deleted courses in the included assigned courses of a user', async () => {
+    const coursesResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const courses: TestCourse[] = (await coursesResponse.json()).result.items;
+    const existingCourseIds: Record<number, boolean> = {};
+    for (const i in courses) {
+      existingCourseIds[courses[i].id] = true;
+    }
+    expect(existingCourseIds[1]).toBeUndefined();
+    const usersResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=${user0Id}&include[]=assignedCourses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(usersResponse.status).toEqual(HttpStatus.OK);
+    const [user0]: TestUserWithAssignedCourses[] = (await usersResponse.json())
+      .result.items;
+    expect(user0.assignedCourses.length).toBeGreaterThan(0);
+    for (const i in user0.assignedCourses) {
+      expect(existingCourseIds[user0.assignedCourses[i].id]).toEqual(true);
+    }
   });
 });

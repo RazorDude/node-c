@@ -40,8 +40,10 @@ flowchart LR
 | `useHashmap` | See above. Default `true` |
 | `defaultTTL` | Item TTL in seconds (only without `useHashmap`) |
 | `defaultIndividualSearchEnabled` | Default for `individualSearch` |
-| `settingsPerEntity.<entityName>` | Per-entity overrides: `ttl`, `defaultIndividualSearchEnabled`, `validationSettings` |
-| `validationSettings` | `isEnabled`, `whitelistProperties`, `throwErrorOnExtraProperies` - validate items against the schema's `validationProperties` |
+| `settingsPerEntity.<entityName>` | Per-entity overrides: `ttl`, `defaultIndividualSearchEnabled`, `validationSettings`. An entity's `validationSettings` replaces the module's whole object, so it needs its own `isEnabled` |
+| `validationSettings.isEnabled` | Validate the items against the schema's `validationProperties` on create and update |
+| `validationSettings.whitelistProperties` | Remove the item fields that aren't columns of the schema before saving |
+| `validationSettings.throwErrorOnExtraProperies` | Reject items with fields that aren't columns of the schema |
 | `clusterMode` | Connect to a Redis cluster |
 | `sentinelMode`, `sentinelMasterName`, `sentinelRole`, `usePasswordForSentinelPassword` | Connect through Sentinel |
 | `failOnConnectionError` | Fail startup when the connection fails |

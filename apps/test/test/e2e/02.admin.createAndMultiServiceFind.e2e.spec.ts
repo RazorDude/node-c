@@ -427,6 +427,32 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       dataPreCreateBody.result.items.length + 1
     );
   });
+  it('should throw an error when creating a course in the cache directly with the id of an existing one', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            id: 4,
+            categoryId: 1,
+            courseTypeId: 3,
+            name: 'This will fail'
+          },
+          dataServices: ['cache']
+        }),
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      '[RedisRepositoryService course][Unique Error]: An entry already exists for key 4.'
+    );
+  });
   // search for courses in the cache and create using db data because its not in the cache (runOnFirstServiceResultOnly=true, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=true)
   it('should search for courses in the cache and create using db data because its not in the cache (runOnFirstServiceResultOnly=true, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=true)', async () => {
     const dataPreCreate = await fetch(
@@ -990,6 +1016,163 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(responseBody.resultsByService.cache.items).toHaveLength(1);
     expect(responseBody.resultsByService.cache.items[0].id).toEqual(1);
   });
+  // this has to run first in the hashmap cache, since its id is generated from an increment key that doesn't exist yet
+  it('should bulk create a course with a generated id in the hashmap cache, and delete it again', async () => {
+    const createResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/bulk`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: [{ courseTypeId: 1, name: 'Test bulk create hashmap course' }],
+          dataServices: ['cacheHashmap']
+        }),
+        method: HttpMethod.POST
+      }
+    );
+    expect(createResponse.status).toEqual(HttpStatus.CREATED);
+    const createResponseBody = await createResponse.json();
+    expect(createResponseBody.result).toHaveLength(1);
+    expect(createResponseBody.result[0].id).toEqual(1);
+    const deleteResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          dataServices: ['cacheHashmap'],
+          filters: { id: 1 }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect((await deleteResponse.json()).result.count).toEqual(1);
+  });
+  it('should create a course in the hashmap cache with an id sent as a string, and delete it again', async () => {
+    const createResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            id: '50',
+            courseTypeId: 1,
+            name: 'Test create hashmap course with a string id'
+          },
+          dataServices: ['cacheHashmap']
+        }),
+        method: HttpMethod.POST
+      }
+    );
+    expect(createResponse.status).toEqual(HttpStatus.CREATED);
+    const deleteResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          dataServices: ['cacheHashmap'],
+          filters: { id: 50 }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect((await deleteResponse.json()).result.count).toEqual(1);
+  });
+  // the cacheHashmap module validates the courses against the schema of apps/test/src/data/cacheHashmap/entities/courses
+  it('should throw validation errors when creating courses in the hashmap cache with invalid data or fields that are not columns', async () => {
+    const invalidCourses = [
+      {
+        data: {
+          courseType: 'Free',
+          courseTypeId: 1,
+          id: 5,
+          name: 'Test course'
+        },
+        expectedError: 'courseType'
+      },
+      {
+        data: { courseTypeId: 1, id: 5 },
+        expectedError: 'The name of the course is required.'
+      },
+      {
+        data: { categoryId: 1, courseTypeId: 1, id: 5, name: 'Test course' },
+        expectedError: "The properties categoryId aren't columns of the schema."
+      }
+    ];
+    for (const i in invalidCourses) {
+      const { data, expectedError } = invalidCourses[i];
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+        {
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({ data, dataServices: ['cacheHashmap'] }),
+          method: HttpMethod.POST
+        }
+      );
+      expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+      const responseBody = await response.json();
+      expect(responseBody.error).toContain('[Validation Error]');
+      expect(responseBody.error).toContain(expectedError);
+    }
+  });
+  it('should create a course with its course type in the hashmap cache, and delete it again', async () => {
+    const createResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            courseType: { id: 1, name: 'Free' },
+            courseTypeId: 1,
+            id: 5,
+            name: 'Test create hashmap course with a course type'
+          },
+          dataServices: ['cacheHashmap']
+        }),
+        method: HttpMethod.POST
+      }
+    );
+    expect(createResponse.status).toEqual(HttpStatus.CREATED);
+    const createResponseBody = await createResponse.json();
+    expect(createResponseBody.result.courseType).toEqual({
+      id: 1,
+      name: 'Free'
+    });
+    const deleteResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          dataServices: ['cacheHashmap'],
+          filters: { id: 5 }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect((await deleteResponse.json()).result.count).toEqual(1);
+  });
   it('should create a course in the hashmap cache directly', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
@@ -1001,7 +1184,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
         body: JSON.stringify({
           data: {
             id: 4,
-            categoryId: 1,
             courseTypeId: 3,
             name: 'Cooking: A Day In Hell With Gordon Ramsey'
           },

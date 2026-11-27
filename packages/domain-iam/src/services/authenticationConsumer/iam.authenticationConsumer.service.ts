@@ -50,6 +50,15 @@ export class IAMAuthenticationConsumerService<
     data: IAMAuthenticationConsumerCompleteData,
     options: IAMAuthenticationConsumerCompleteOptions<CompleteContext>
   ): Promise<IAMAuthenticationConsumerCompleteResult> {
+    // calling the provider's completion step again would authenticate the user without a password
+    const { initiateStepResult } = options;
+    if (
+      initiateStepResult &&
+      'accessToken' in initiateStepResult &&
+      initiateStepResult.accessToken
+    ) {
+      return initiateStepResult;
+    }
     const responseData =
       await this.runRequest<IAMAuthenticationConsumerCompleteResult>(
         AppConfigDomainIAMAuthenticationStep.Complete,

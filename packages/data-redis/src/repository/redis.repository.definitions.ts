@@ -1,4 +1,4 @@
-import type { GenericObject } from '@node-c/core';
+import { DataSaveOnConflict, type GenericObject } from '@node-c/core';
 
 import type { ValidationSchema } from 'class-validator';
 
@@ -80,8 +80,5 @@ export interface SaveOptions {
   validate?: boolean;
 }
 
-export enum SaveOptionsOnConflict {
-  DoNothing = 'doNothing',
-  ThrowError = 'throwError',
-  Update = 'update'
-}
+export const SaveOptionsOnConflict = DataSaveOnConflict;
+export type SaveOptionsOnConflict = DataSaveOnConflict;

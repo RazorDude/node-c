@@ -55,7 +55,11 @@ export class AppModuleBase {
             USER_LOCAL_CONSUMER_API_KEY:
               'authServiceSettings.userLocalConsumer.nodeC.apiKey',
             USER_LOCAL_CONSUMER_API_SECRET:
-              'authServiceSettings.userLocalConsumer.nodeC.apiSecret'
+              'authServiceSettings.userLocalConsumer.nodeC.apiSecret',
+            USER_LOCAL_GET_CONSUMER_API_KEY:
+              'authServiceSettings.userLocalGet.nodeC.apiKey',
+            USER_LOCAL_GET_CONSUMER_API_SECRET:
+              'authServiceSettings.userLocalGet.nodeC.apiSecret'
           },
           COURSE_PLATFORM_STANDALONE: {
             JWT_ACCESS_SECRET: 'jwtAccessSecret',
@@ -71,6 +75,10 @@ export class AppModuleBase {
               'authServiceSettings.userLocal.secretKey.hashingSecret'
           },
           IAM: {
+            OAUTH2_OAUTH2_CLIENT_ID:
+              'authServiceSettings.oauth2.oauth2.clientId',
+            OAUTH2_OAUTH2_CLIENT_SECRET:
+              'authServiceSettings.oauth2.oauth2.clientSecret',
             OAUTH2_OKTA_CLIENT_ID: 'authServiceSettings.okta.oauth2.clientId',
             OAUTH2_OKTA_CLIENT_SECRET:
               'authServiceSettings.okta.oauth2.clientSecret',

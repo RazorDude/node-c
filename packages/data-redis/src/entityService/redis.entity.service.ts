@@ -6,6 +6,7 @@ import {
   DataEntityService,
   DataFindResults,
   DataOrderByDirection,
+  DataSaveOnConflict,
   DataUpdateResult,
   GenericObject,
   LoggerService,
@@ -42,6 +43,9 @@ export class RedisEntityService<
   Entity extends object
 > extends DataEntityService<Entity> {
   declare protected settings: AppConfigCommonDataNoSQLEntityServiceSettings;
+  declare protected settingsPerEntity: Partial<
+    Record<string, AppConfigCommonDataNoSQLEntityServiceSettings>
+  >;
 
   constructor(
     protected configProvider: ConfigProviderService,
@@ -52,6 +56,13 @@ export class RedisEntityService<
     super(configProvider, repository.dataModuleName, logger);
   }
 
+  protected getSettings(): AppConfigCommonDataNoSQLEntityServiceSettings {
+    return {
+      ...this.settings,
+      ...this.settingsPerEntity[this.repository.entityName]
+    };
+  }
+
   async bulkCreate(
     data: Partial<Entity>[],
     options?: BulkCreateOptions,
@@ -60,7 +71,7 @@ export class RedisEntityService<
     const { store } = this;
     const actualOptions = options || {};
     const actualPrivateOptions = privateOptions || {};
-    const { forceTransaction, transactionId } = actualOptions;
+    const { forceTransaction, onConflict, transactionId } = actualOptions;
     if (!transactionId && forceTransaction) {
       const tId = store.createTransaction();
       const result = await this.bulkCreate(
@@ -75,6 +86,7 @@ export class RedisEntityService<
       actualPrivateOptions;
     return await this.save(data, {
       generatePrimaryKeys: true,
+      onConflict,
       processObjectAllowedFieldsEnabled: processInputAllowedFieldsEnabled,
       transactionId,
       ttl,
@@ -120,7 +132,7 @@ export class RedisEntityService<
     const { store } = this;
     const actualOptions = options || {};
     const actualPrivateOptions = privateOptions || {};
-    const { forceTransaction, transactionId } = actualOptions;
+    const { forceTransaction, onConflict, transactionId } = actualOptions;
     if (!transactionId && forceTransaction) {
       const tId = store.createTransaction();
       const result = await this.create(
@@ -137,6 +149,7 @@ export class RedisEntityService<
       Array.isArray(data) ? data[0] : data,
       {
         generatePrimaryKeys: false,
+        onConflict,
         processObjectAllowedFieldsEnabled: processInputAllowedFieldsEnabled,
         transactionId,
         ttl,
@@ -260,13 +273,15 @@ export class RedisEntityService<
               const bValue = b[fieldName];
               const orderDirection = orderBy[fieldName];
               if (aValue === bValue) {
+                continue;
+              }
+              if (
+                `${orderDirection}`.toUpperCase() === DataOrderByDirection.Desc
+              ) {
+                result = aValue < bValue ? 1 : -1;
                 break;
               }
-              if (orderDirection === DataOrderByDirection.Desc) {
-                result = aValue > bValue ? 1 : -1;
-                break;
-              }
-              result = aValue < bValue ? 1 : -1;
+              result = aValue > bValue ? 1 : -1;
               break;
             }
             return result;
@@ -318,11 +333,12 @@ export class RedisEntityService<
     Data extends Partial<Entity> | Partial<Entity>[],
     ReturnData = unknown
   >(data: Data, options: ServiceSaveOptions): Promise<ReturnData> {
-    const { repository, settings } = this;
-    const { validationSettings } = settings;
+    const { repository } = this;
+    const { validationSettings } = this.getSettings();
     const {
       delete: optDelete,
       generatePrimaryKeys,
+      onConflict,
       processObjectAllowedFieldsEnabled,
       transactionId,
       ttl,
@@ -344,6 +360,7 @@ export class RedisEntityService<
       });
     return (await repository.save(dataToSave as Entity, {
       generatePrimaryKeys,
+      onConflict,
       transactionId,
       ttl,
       validate:
@@ -402,9 +419,10 @@ export class RedisEntityService<
       return dataToReturn;
     }
     const updateResult = await this.save<Entity[], Entity[]>(
-      itemsToUpdate.map((item) => ld.merge(item, data)),
+      itemsToUpdate.map((item) => ld.merge({}, item, data)),
       {
         generatePrimaryKeys: false,
+        onConflict: DataSaveOnConflict.Update,
         processObjectAllowedFieldsEnabled: processInputAllowedFieldsEnabled,
         transactionId,
         ttl,

@@ -10,7 +10,7 @@ export interface DataDBUsersBaseSerachPrivateOptions {
 }
 
 export interface DataDBUsersCreateUserData {
-  assignedUserTypes: DataRelationItem<{ id: number }>[];
+  assignedRoles: DataRelationItem<{ id: number }>[];
   email: string;
   firstName: string;
   initialPassword: string;
@@ -36,7 +36,7 @@ export interface DataDBUsersUpdatePasswordData {
 }
 
 export interface DataDBUsersUpdateUserData {
-  assignedUserTypes?: DataRelationItem<{ id: number }>[];
+  assignedRoles?: DataRelationItem<{ id: number }>[];
   firstName?: string;
   hasTakenIntro?: boolean;
   lastName?: string;

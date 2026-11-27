@@ -5,7 +5,7 @@ export interface DomainOktaMockOAuth2TokenResponseOverrides {
 }
 
 export interface DomainOktaMockOAuth2AuthorizationCodeData {
-  codeChallenge: string;
+  codeChallenge?: string;
   email: string;
   name: string;
   nonce?: string;
@@ -15,8 +15,8 @@ export interface DomainOktaMockOAuth2AuthorizationCodeData {
 
 export interface DomainOktaMockOAuth2AuthorizeData {
   clientId: string;
-  codeChallenge: string;
-  codeChallengeMethod: string;
+  codeChallenge?: string;
+  codeChallengeMethod?: string;
   // the email of the user to log in - the mock has no login page
   loginHint?: string;
   nonce?: string;

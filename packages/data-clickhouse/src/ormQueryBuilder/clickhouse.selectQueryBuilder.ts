@@ -45,9 +45,12 @@ export class ClickHouseSelectQueryBuilder<
 
   protected addDeletedToWhereClause(): string {
     const { deletedColumn, whereClause, withDeletedEnabled } = this;
-    return withDeletedEnabled !== true && deletedColumn
+    if (withDeletedEnabled === true || !deletedColumn) {
+      return whereClause;
+    }
+    return whereClause
       ? `${whereClause.replace('where ', 'where (')}) and \`${deletedColumn}\` is null`
-      : whereClause;
+      : `where \`${deletedColumn}\` is null`;
   }
 
   addOrderBy(
@@ -113,11 +116,11 @@ export class ClickHouseSelectQueryBuilder<
         options: { name, tableName }
       }
     } = this;
-    const result = await this.manager.query<{ data?: Entity }>(
+    const result = await this.manager.query<{ data: Entity[] }>(
       `select * from \`${tableName}\` as \`${name}\` ${this.addDeletedToWhereClause()} ${orderByClause} limit 1`,
       this.queryParams
     );
-    return result.data || null;
+    return result.data[0] ?? null;
   }
 
   leftJoinAndSelect(..._args: unknown[]): ClickHouseSelectQueryBuilder<Entity> {

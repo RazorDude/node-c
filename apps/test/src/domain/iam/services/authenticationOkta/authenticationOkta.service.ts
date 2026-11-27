@@ -66,7 +66,7 @@ export class DomainIAMAuthenticationOktaService extends IAMAuthenticationOktaSer
     return {
       ...parentResult,
       accountStatusId: 1,
-      assignedUserTypes: [{ id: 2 }],
+      assignedRoles: [{ id: 2 }],
       initialPassword: this.generateUrlEncodedString(INITIAL_PASSWORD_LENGTH)
     } as unknown as DomainIAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsResult;
   }

@@ -724,4 +724,19 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     const responseBody = await response.json();
     expect(responseBody.result).toEqual(auditLog);
   });
+  it('should find no audit log entry for an id that does not exist', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/entityAuditLogs/item/00000000-0000-4000-8000-000000000000`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result).toBeNull();
+  });
 });

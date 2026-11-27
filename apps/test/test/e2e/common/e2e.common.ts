@@ -26,20 +26,19 @@ export const BASE_URL_COURSE_PLATFORM_STANDALONE = 'http://localhost:2051';
 export const BASE_URL_OKTA_MOCK = 'http://localhost:2091';
 export const BASE_URL_SSO = 'http://localhost:2081';
 
-// initiates an Okta login through the SSO app, logs the user in at the Okta mock, and returns the URL that the Okta
-// mock redirects to - the SSO app's callback, with the code and state (or an error) in the query
+// initiates an Okta login through the app at baseUrl (the SSO app by default), logs the user in at the Okta mock, and
+// returns the URL that the Okta mock redirects to - the configured callback, with the code and state (or an error) in
+// the query
 export async function authorizeWithOktaMock(
   loginHint: string,
-  authType = 'okta'
+  authType = 'okta',
+  baseUrl = BASE_URL_SSO
 ): Promise<URL> {
-  const initiateResponse = await fetch(
-    `${BASE_URL_SSO}/users/auth/${authType}`,
-    {
-      body: JSON.stringify({ auth: {} }),
-      headers: { 'content-type': 'application/json' },
-      method: HttpMethod.POST
-    }
-  );
+  const initiateResponse = await fetch(`${baseUrl}/users/auth/${authType}`, {
+    body: JSON.stringify({ auth: {} }),
+    headers: { 'content-type': 'application/json' },
+    method: HttpMethod.POST
+  });
   expect(initiateResponse.status).toEqual(HttpStatus.CREATED);
   const { authorizationCodeRequestURL } = await initiateResponse.json();
   const authorizeResponse = await fetch(

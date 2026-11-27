@@ -1,11 +1,12 @@
 import * as crypto from 'node:crypto';
 
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 
 import {
   ApplicationError,
   ConfigProviderService,
-  type GenericObject
+  type GenericObject,
+  base64UrlEncode
 } from '@node-c/core';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
@@ -36,6 +37,7 @@ export class DomainOktaMockOAuth2Service {
     Record<string, DomainOktaMockOAuth2TokenResponseOverrides>
   > = {
     'oktanoaccesstoken@node-c.com': { omittedTokens: ['access_token'] },
+    'oktanoidtoken@node-c.com': { omittedTokens: ['id_token'] },
     'oktanorefreshtoken@node-c.com': { omittedTokens: ['refresh_token'] },
     'oktaotheraudience@node-c.com': {
       accessTokenAudience: 'http://example.com'
@@ -70,7 +72,7 @@ export class DomainOktaMockOAuth2Service {
     if (
       responseType !== 'code' ||
       clientId !== oktaSettings.clientId ||
-      codeChallengeMethod !== 'S256' ||
+      (codeChallenge && codeChallengeMethod !== 'S256') ||
       !user
     ) {
       redirectUrl.searchParams.set('error', 'access_denied');
@@ -103,10 +105,12 @@ export class DomainOktaMockOAuth2Service {
     const codeData = this.authorizationCodes.get(code);
     // an authorization code can only be used once
     this.authorizationCodes.delete(code);
-    const expectedCodeChallenge = crypto
-      .createHash('sha256')
-      .update(data.codeVerifier || '')
-      .digest('base64url');
+    const expectedCodeChallenge = data.codeVerifier
+      ? crypto
+          .createHash('sha256')
+          .update(data.codeVerifier)
+          .digest('base64url')
+      : undefined;
     if (
       data.grantType !== 'authorization_code' ||
       data.clientId !== clientId ||
@@ -116,7 +120,8 @@ export class DomainOktaMockOAuth2Service {
       codeData.codeChallenge !== expectedCodeChallenge
     ) {
       throw new ApplicationError(
-        'invalid_grant: The authorization code is invalid or has expired.'
+        'invalid_grant: The authorization code is invalid or has expired.',
+        { errorCode: HttpStatus.BAD_REQUEST }
       );
     }
     const { email, name, nonce, scope } = codeData;
@@ -177,10 +182,10 @@ export class DomainOktaMockOAuth2Service {
   }
 
   protected signToken(payload: GenericObject, secret: string): string {
-    const header = Buffer.from(
+    const header = base64UrlEncode(
       JSON.stringify({ alg: 'HS256', typ: 'JWT' })
-    ).toString('base64url');
-    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    );
+    const body = base64UrlEncode(JSON.stringify(payload));
     const signature = crypto
       .createHmac('sha256', secret)
       .update(`${header}.${body}`)

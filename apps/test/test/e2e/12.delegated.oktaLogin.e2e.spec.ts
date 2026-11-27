@@ -281,6 +281,16 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseBody).toHaveProperty('error');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
+  it("should fail to complete an Okta login of a user who exists only in Okta when Okta doesn't return an id token, since the user can't be created without its data", async () => {
+    const callbackWithoutIdTokenUrl = await authorizeWithOktaMock(
+      'oktanoidtoken@node-c.com'
+    );
+    const response = await fetch(callbackWithoutIdTokenUrl);
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
   it('should log a user in with Okta when Okta returns no refresh token', async () => {
     const callbackWithoutRefreshTokenUrl = await authorizeWithOktaMock(
       'oktanorefreshtoken@node-c.com'
@@ -314,7 +324,95 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
       { headers: { authorization: `Bearer ${validAccessToken}` } }
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    const accessTokenWithoutExternalToken = signTestToken(
+      {
+        data: { userId: accessTokenPayload.data.userId },
+        exp: now + 60,
+        iat: now,
+        iss: accessTokenPayload.iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const responseWithoutExternalToken = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${accessTokenWithoutExternalToken}`
+        }
+      }
+    );
+    expect(responseWithoutExternalToken.status).toEqual(
+      HttpStatus.UNAUTHORIZED
+    );
   }, 15000);
+  it("should accept Okta's access token in an access token with its expiry in milliseconds, and reject it when it has another issuer", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { data, iss } = decodeTokenPayload(user0OktaAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const getAccessToken = (externalTokenPayload: object): string =>
+      signTestToken(
+        {
+          data: {
+            externalToken: signTestToken(
+              {
+                aud: BASE_URL_OKTA_MOCK,
+                iat: now,
+                sub: 'user0@node-c.com',
+                ...externalTokenPayload
+              },
+              'unverified'
+            ),
+            externalTokenAuthService: 'okta',
+            userId: data.userId
+          },
+          exp: now + 60,
+          iat: now,
+          iss
+        },
+        envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+      );
+    const responseWithExpiryInMilliseconds = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${getAccessToken({ exp: (now + 60) * 10_000, iss: BASE_URL_OKTA_MOCK })}`
+        }
+      }
+    );
+    expect(responseWithExpiryInMilliseconds.status).toEqual(HttpStatus.OK);
+    const responseWithOtherIssuer = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${getAccessToken({ exp: now + 60, iss: 'http://example.com' })}`
+        }
+      }
+    );
+    expect(responseWithOtherIssuer.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it("should return an error with status 401 when an access token has an external token of an auth service that the token manager doesn't have", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { data, iss } = decodeTokenPayload(user0OktaAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      {
+        data: {
+          externalToken: 'externalToken',
+          externalTokenAuthService: 'oauth2',
+          userId: data.userId
+        },
+        exp: now + 60,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
   it('should log user 0 in with the generic OAuth2 login, which uses the Okta mock as its provider', async () => {
     const oauth2CallbackUrl = await authorizeWithOktaMock(
       'user0@node-c.com',
@@ -410,6 +508,16 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     const responseBody = await response.json();
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('authorizationCodeRequestURL');
+  });
+  it("should return an error with status 403 when the admin calls the SSO app's users routes, since the admin's permissions are for the course platform module", async () => {
+    const adminAccessToken = await loginUser(
+      'admin@node-c.com',
+      'AdminPassword'
+    );
+    const response = await fetch(`${BASE_URL_SSO}/users`, {
+      headers: { authorization: `Bearer ${adminAccessToken}` }
+    });
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
   });
   it("should return an error with status 401 when calling a route of the Okta mock that isn't anonymous", async () => {
     // the first one matches the anonymous route with a parameter, which has no methods allowed

@@ -332,7 +332,8 @@ export class RedisStoreService {
         // TODO: remove repeating code
         // oxlint-disable-next-line typescript/no-unnecessary-condition -- As God intended.
         while (true) {
-          const [newCursor, newKeys] = await client.hscan(
+          // HSCAN returns the fields and their values in one list - field, value, field, value...
+          const [newCursor, fieldsAndValues] = await client.hscan(
             storeKey,
             cursor,
             'MATCH',
@@ -343,18 +344,16 @@ export class RedisStoreService {
             ])
           );
           cursor = Number.parseInt(newCursor, 10);
-          if (getValues) {
-            // TODO: remove repeating code
-            for (const i in newKeys) {
-              const key = newKeys[i];
-              const value = await client.hget(storeKey, key);
-              if (value === null) {
-                continue;
-              }
-              values.push({ field: key, value });
+          // TODO: remove repeating code
+          for (let i = 0; i < fieldsAndValues.length; i += 2) {
+            if (getValues) {
+              values.push({
+                field: fieldsAndValues[i],
+                value: fieldsAndValues[i + 1]
+              });
+              continue;
             }
-          } else {
-            keys = keys.concat(newKeys!);
+            keys.push(fieldsAndValues[i]);
           }
           if (cursor === 0) {
             break;
@@ -395,7 +394,8 @@ export class RedisStoreService {
       }
       // TODO: remove repeating code
       if (useHashmap) {
-        const [newCursor, newKeys] = await client.hscan(
+        // HSCAN returns the fields and their values in one list - field, value, field, value...
+        const [newCursor, fieldsAndValues] = await client.hscan(
           storeKey,
           optCursor || 0,
           'MATCH',
@@ -405,17 +405,15 @@ export class RedisStoreService {
         );
         cursor = Number.parseInt(newCursor, 10);
         // TODO: remove repeating code
-        if (getValues) {
-          for (const i in newKeys) {
-            const key = newKeys[i];
-            const value = await client.get(key);
-            if (value === null) {
-              continue;
-            }
-            values.push({ field: key, value });
+        for (let i = 0; i < fieldsAndValues.length; i += 2) {
+          if (getValues) {
+            values.push({
+              field: fieldsAndValues[i],
+              value: fieldsAndValues[i + 1]
+            });
+            continue;
           }
-        } else {
-          keys = keys.concat(newKeys!);
+          keys.push(fieldsAndValues[i]);
         }
       } else {
         const [newCursor, newKeys] = await client.scan(
@@ -519,7 +517,8 @@ export class RedisStoreService {
         await client.expire(fullKey, actualTTL, 'NX');
       }
     }
-    if (result !== 'OK' && result !== 1) {
+    // HSET returns the number of added fields, which is 0 when an existing field is overwritten
+    if (useHashmap ? typeof result !== 'number' : result !== 'OK') {
       throw new ApplicationError(
         `[RedisStoreService][Error]: Value not set for handle "${handle}". Result: ${String(result)}`
       );

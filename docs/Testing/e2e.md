@@ -1,6 +1,6 @@
 # End-to-end Tests
 
-The e2e suite runs real HTTP requests against the reference app (`apps/test`) with all of its storages: MySQL (main and configs databases), ClickHouse (audit) and Valkey (cache and auth cache).
+The e2e suite runs real HTTP requests against the reference app (`apps/test`) with all of its storages: MySQL (main and configs databases), ClickHouse (audit: the user login logs and the course audit log) and Redis/Valkey (the caches, including the `cacheHashmap` module, which stores its entries in a Redis hashmap).
 
 ## Running
 
@@ -9,6 +9,8 @@ The e2e suite runs real HTTP requests against the reference app (`apps/test`) wi
 npm run test
 npm run test:report-coverage # text + HTML report in coverage/report
 ```
+
+`npm run test:report-coverage` exits with an error when statements, branches, functions or lines are below 90%.
 
 The config is [test/vitest.config.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.config.ts) and the setup is [test/vitest.globalSetup.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.globalSetup.ts).
 
@@ -54,9 +56,10 @@ apps/test/test/e2e/
   common/
     e2e.common.ts              - BASE_URL_COURSE_PLATFORM_DELEGATED, BASE_URL_COURSE_PLATFORM_FEDERATED,
                                  BASE_URL_COURSE_PLATFORM_STANDALONE, BASE_URL_OKTA_MOCK, BASE_URL_SSO, loginUser,
-                                 findUserByEmail, findAllUserLoginLogs, requestCourses, decodeTokenPayload,
-                                 authorizeWithOktaMock
-    e2e.common.definitions.ts  - TestCourse, TestTokenPayload, TestUser, TestUserLoginLog
+                                 findUserByEmail, findAllUserLoginLogs, findCourseAuditLogs, requestCourses,
+                                 decodeTokenPayload, authorizeWithOktaMock, readEndToEndTestsEnv, signTestToken,
+                                 runStartupVariant, sendRawHttpRequest
+    e2e.common.definitions.ts  - TestCourse, TestTokenPayload, TestUser, TestUserLoginLog, TestRequest, ...
 ```
 
 - Only files matching `[0-9][0-9].*.e2e.spec.ts` are included.
@@ -87,9 +90,21 @@ The permissions are in the seeds in `apps/test/src/data/db/seeds/common` - see [
 - Put shared types in `common/e2e.common.definitions.ts`.
 
 > [!TIP]
-> The suite is a good map of what the framework does: filters, relations, multi-service reads, permissions, local logins and Okta logins all have tests in the numbered spec files. The token refresh flow isn't covered yet.
+> The suite is a good map of what the framework does: filters, relations, multi-service reads, permissions, local logins, Okta logins and token renewal all have tests in the numbered spec files.
 
-The Okta logins use the `oktaMock` API of the reference app (`apps/test/src/api/oktaMock`, port 2091) instead of Okta. It has no login page - the user is picked by the `login_hint` query param, and its tokens are signed with the client secret. Its users (`admin@node-c.com` and `user0@node-c.com`) are in its own SQLite database, seeded by `apps/test/src/data/oktaMock/seeds/common/1795510000001-initialData.ts`, and its token settings are in `config.domain.oktaMock`.
+The Okta logins use the `oktaMock` API of the reference app (`apps/test/src/api/oktaMock`, port 2091) instead of Okta. It has no login page - the user is picked by the `login_hint` query param, and its tokens are signed with the client secret. Its users are in its own SQLite database: `admin@node-c.com` and `user0@node-c.com` are seeded by `apps/test/src/data/oktaMock/seeds/common/1795510000001-initialData.ts`, and the users that exist only in Okta by the seeds after it. The token responses of some of those users are changed by `DomainOktaMockOAuth2Service.tokenResponseOverrides` (no access, refresh or id token, another audience, a 2-second lifetime). Its token settings are in `config.domain.oktaMock`.
+
+### Forged tokens
+
+`signTestToken(payload, secret)` signs an HS256 token, so that the expiry and the content of a token can be chosen freely - for example an expired access token with a valid refresh token, or a token with an external token that has another issuer. The secrets come from `apps/test/envFiles/.endToEndTests.env` through `readEndToEndTestsEnv()`. Use user ids that don't belong to any user when the tokens of the seeded users have to stay untouched.
+
+### Startup variants
+
+`runStartupVariant(scriptName, env, timeout)` runs one of the scripts in `apps/test/src/scripts` (built to `apps/test/dist/scripts`) as a separate process and returns its exit code and output. The scripts start the framework with configs that the running apps can't have: data modules and Redis stores without a server, unsupported database types, apps without an API config or listener, and API modules with incomplete authorization services. The cases are in `00.general.e2e.spec.ts`.
+
+- The process gets `NODE_V8_COVERAGE` from `runStartupVariant`, so its coverage is part of the report. V8 writes the coverage only when the process exits on its own - a script that has to be killed (for example one that keeps reconnecting) writes none.
+- Each script picks its variant from an env var (`APP_VARIANT`, `DATA_MODULE_VARIANT`, `REDIS_STORE_VARIANT`) and throws for an unknown one.
+- The connection settings come from env vars as well, since they can't be set in the scripts' common configs.
 
 ---
 

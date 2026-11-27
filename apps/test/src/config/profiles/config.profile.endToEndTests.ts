@@ -43,6 +43,16 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
           nodeC: {
             baseUrl: 'http://localhost:2081'
           }
+        },
+        userLocalGet: {
+          nodeC: {
+            baseUrl: 'http://localhost:2081'
+          }
+        },
+        userLocalUnreachable: {
+          nodeC: {
+            baseUrl: 'http://127.0.0.1:1'
+          }
         }
       }
     },
@@ -68,6 +78,9 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
           oauth2: {
             accessTokenAudiences: ['http://localhost:2091'],
             accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',
+            allowedIncomingRedirectUris: [
+              'http://localhost:2081/users/auth/oauth2'
+            ],
             authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize',
             issuerUri: 'http://localhost:2091',
             redirectUri: 'http://localhost:2081/users/auth/oauth2'
@@ -86,7 +99,6 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
           }
         },
         okta: {
-          // connects to the Okta mock API (apps/test/src/api/oktaMock)
           oauth2: {
             accessTokenAudiences: ['http://localhost:2091'],
             accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',

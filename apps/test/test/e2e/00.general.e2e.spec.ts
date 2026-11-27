@@ -179,6 +179,16 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
+  it('should fail to issue an access token with an auth type that has no auth service', async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/notConfigured`, {
+      body: JSON.stringify({ auth: {} }),
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.POST
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('Authentication failed.');
+  });
   it('should fail to start when a data module has an unsupported RDB type', async () => {
     const { exitCode, output } = await runStartupVariant(
       'startWithUnsupportedRDBType',
@@ -189,7 +199,26 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     );
     expect(exitCode).not.toEqual(0);
     expect(output).toContain('Unsupported RDB type "oracle"');
-  });
+  }, 60000);
+  it('should fail to start the startup variant scripts without a variant', async () => {
+    const scripts = [
+      { name: 'startWithAppVariant', variantEnvKey: 'APP_VARIANT' },
+      {
+        name: 'startWithDataModuleVariant',
+        variantEnvKey: 'DATA_MODULE_VARIANT'
+      },
+      {
+        name: 'startWithRedisStoreVariant',
+        variantEnvKey: 'REDIS_STORE_VARIANT'
+      }
+    ];
+    for (const i in scripts) {
+      const { name, variantEnvKey } = scripts[i];
+      const { exitCode, output } = await runStartupVariant(name, {}, 5000);
+      expect(exitCode).not.toEqual(0);
+      expect(output).toContain(`Unknown ${variantEnvKey}`);
+    }
+  }, 60000);
   // the Redis store variants are in apps/test/src/scripts/startWithRedisStoreVariant.ts - none of them can connect
   it('should start when the Redis store fails to connect and failOnConnectionError is false', async () => {
     const variantsEnv: Record<string, string>[] = [
@@ -293,7 +322,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
   }, 60000);
   // the app variants are in apps/test/src/scripts/startWithAppVariant.ts
   it('should start the apps of the start options variants', async () => {
+    // the apiAuthorization* variants request their own API once, with incomplete authorization services
     const expectedOutputByVariant: Record<string, string> = {
+      apiAuthorizationServiceWithoutMethods: 'Self request status: 500',
+      apiAuthorizationWithoutAuthenticationManager: 'Self request status: 401',
+      apiAuthorizationWithoutTokenManager: 'Self request status: 401',
       apiNoConfig: 'No API config found',
       apiNoListener: 'No listener configuration found',
       apiStringPort: 'Server listening at 127.0.0.1:2098',
@@ -313,7 +346,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       expect(exitCode).toEqual(0);
       expect(output).toContain(expectedOutputByVariant[variant]);
     }
-  }, 90000);
+  }, 150000);
   it('should exit with an error when the test app is started while its ports are taken by the running apps', async () => {
     const { exitCode, output } = await runStartupVariant(
       '../main',
@@ -390,6 +423,16 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       message: 'HPE_INVALID_METHOD',
       statusCode: 400
     });
+  });
+  it('should respond with an error with status 400 to a request with a malformed JSON body', async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
+      body: '{"auth":',
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.POST
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.statusCode).toEqual(HttpStatus.BAD_REQUEST);
   });
   it('should respond with a JSON error with status 431 to a request with headers that are too large', async () => {
     const responseData = await sendRawHttpRequest(

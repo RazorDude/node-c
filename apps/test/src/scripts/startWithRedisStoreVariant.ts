@@ -13,9 +13,8 @@ import {
   LoggerModule,
   NoSQLType
 } from '@node-c/core';
-import { RedisStoreModule } from '@node-c/data-redis';
+import { RedisModule } from '@node-c/data-redis';
 
-// the connection settings can't be set in the common config, so they come from the DATA_REDIS_STORE_VARIANT_* env vars
 const dataModuleName = 'redisStoreVariant';
 const storeKey = 'store-redis-store-variant';
 
@@ -72,6 +71,9 @@ const appConfigProfileEndToEndTests: AppConfigProfile = {
   general: { environment: AppEnvironment.Test }
 };
 
+@Module({})
+class DataRedisStoreVariantModule {}
+
 @Module({
   imports: [
     ConfigProviderModule.register({
@@ -85,7 +87,11 @@ const appConfigProfileEndToEndTests: AppConfigProfile = {
       envName: AppEnvironment.Test
     }),
     LoggerModule.register(),
-    RedisStoreModule.register({ dataModuleName })
+    RedisModule.register({
+      folderData: {},
+      moduleClass: DataRedisStoreVariantModule,
+      moduleName: dataModuleName
+    })
   ]
 })
 class AppModuleRedisStoreVariant {}

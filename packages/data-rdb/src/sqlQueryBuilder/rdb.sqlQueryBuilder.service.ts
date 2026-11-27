@@ -116,10 +116,13 @@ export class SQLQueryBuilderService {
           if (ld.get(withDeletedPerRelation || {}, relationProperty)) {
             oqb.leftJoinAndSelect(relationProperty, include[relationProperty]);
           } else {
+            // the include keys are in the format parentAlias.relationName (e.g. course__lessons.lessonType), so the
+            // relation path is the key without the root alias (e.g. lessons.lessonType)
+            const relationPath = relationProperty.replace(/__/gu, '.');
             const relationDeletedColumnName = this.getDeletedAtColumnForEntity({
               currentEntityName,
               entityManager,
-              entityPath: include[relationProperty]
+              entityPath: relationPath.substring(relationPath.indexOf('.') + 1)
             });
             if (relationDeletedColumnName) {
               oqb.leftJoinAndSelect(
@@ -696,7 +699,9 @@ export class SQLQueryBuilderService {
           );
         }
       }
-      const actualFieldName = isGroup ? fieldAliases[key] || key : key;
+      // relation keys keep their path, so that parseFilters resolves the relation and the column alias from it
+      const actualFieldName =
+        isGroup && !regExps.dot.test(key) ? fieldAliases[key] || key : key;
       const fieldParameterName = `${key}_${parsedValueCount}`;
       const innerValue = filtersObject[key];
       const isFieldKey =

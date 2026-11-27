@@ -701,6 +701,45 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const responseBody = await response.json();
     expect(responseBody.result).toEqual({ count: 0, originalItems: [] });
   });
+  it('should not delete any courses in the DB when filtering by an empty list of relation ids and a name that no course has', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { 'courseType.id': [], name: 'No such course' }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(0);
+  });
+  it('should throw an error when trying to delete courses in the hashmap cache with filters that are not columns of the course', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          dataServices: ['cacheHashmap'],
+          filters: { notAColumn: 1 }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      'At least one filter field for deleting data is required.'
+    );
+  });
   it('should delete a course in the hashmap cache - filter by id', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,

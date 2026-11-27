@@ -10,6 +10,14 @@ export interface TestCourse {
   updatedAt?: string;
 }
 
+export interface TestUserWithAssignedCourses extends TestUser {
+  assignedCourses: TestCourse[];
+}
+
+export interface TestUserWithRoles extends TestUser {
+  assignedRoles: { id: number }[];
+}
+
 export interface TestUserWithPermissions extends TestUser {
   assignedRoles: { permissions: { resources: string[] | null }[] }[];
 }

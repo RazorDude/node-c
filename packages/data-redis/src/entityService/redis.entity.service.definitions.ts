@@ -9,11 +9,13 @@ import {
   DataFindOnePrivateOptionsBase,
   DataFindOptions,
   DataFindPrivateOptionsBase,
+  DataSaveOnConflict,
   DataUpdateOptions,
   DataUpdatePrivateOptions
 } from '@node-c/core';
 
 export interface BaseCreateOptions extends BaseOptions {
+  onConflict?: DataSaveOnConflict;
   ttl?: number;
 }
 
@@ -78,6 +80,7 @@ export interface FindPrivateOptions extends Omit<
 export interface ServiceSaveOptions {
   delete?: boolean;
   generatePrimaryKeys: boolean;
+  onConflict?: DataSaveOnConflict;
   processObjectAllowedFieldsEnabled?: boolean;
   transactionId?: string;
   ttl?: number;

@@ -5,6 +5,7 @@ import {
   ConfigProviderService,
   DataDefaultData,
   DataEntityService,
+  DataSaveOnConflict,
   DomainEntityServiceDefaultData,
   GenericObject,
   LoggerService,
@@ -165,6 +166,7 @@ export class IAMAuthenticationManagerService<
         stepConfig = authServiceBehaviorConfig[step];
         const finalStepData = await this.executeStep(options, {
           authService,
+          initiateStepResult: stepResult,
           name: step,
           stepConfig: ld.omit(stepConfig, 'cache')
         });
@@ -387,7 +389,12 @@ export class IAMAuthenticationManagerService<
       filters: userFilters,
       mainFilterField
     } = data;
-    const { authService, stepConfig, name: stepName } = options;
+    const {
+      authService,
+      initiateStepResult,
+      stepConfig,
+      name: stepName
+    } = options;
     const {
       cache: cacheSettings,
       findUser,
@@ -433,6 +440,12 @@ export class IAMAuthenticationManagerService<
       stepInputData.options = {
         context: userFilters,
         contextIdentifierField: mainFilterField
+      };
+    }
+    if (initiateStepResult) {
+      stepInputData.options = {
+        ...(stepInputData.options || {}),
+        initiateStepResult
       };
     }
     // 2. Restore the cache, if configured.
@@ -484,7 +497,7 @@ export class IAMAuthenticationManagerService<
     // 3. Run the step method itself.
     let stepResult = await authService[stepName as 'complete' | 'initiate'](
       stepInputData.data as IAMAuthenticationCompleteData,
-      stepInputData.options as IAMAuthenticationCompleteOptions<User>
+      (stepInputData.options || {}) as IAMAuthenticationCompleteOptions<User>
     );
     // 4. Process the step result
     if (
@@ -633,13 +646,16 @@ export class IAMAuthenticationManagerService<
         }
         cacheData[inputName] = cacheInput[inputName];
       }
-      await dataUsersAuthCacheService.create({
-        ...cacheData,
-        [cacheSettings.settings.cacheFieldName]: getNested(
-          cacheInput,
-          cacheSettings.settings.inputFieldName
-        ).unifiedValue
-      });
+      await dataUsersAuthCacheService.create(
+        {
+          ...cacheData,
+          [cacheSettings.settings.cacheFieldName]: getNested(
+            cacheInput,
+            cacheSettings.settings.inputFieldName
+          ).unifiedValue
+        },
+        { onConflict: DataSaveOnConflict.Update }
+      );
     }
     return { stepResult, user, userFilterField, userFilterValue };
   }

@@ -1,9 +1,15 @@
 import { Injectable } from '@nestjs/common';
 
-import { ConfigProviderService, LoggerService } from '@node-c/core';
+import {
+  ConfigProviderService,
+  type DataDeleteResult,
+  LoggerService
+} from '@node-c/core';
 import {
   CreateOptions,
   CreatePrivateOptions,
+  DeleteOptions,
+  DeletePrivateOptions,
   RedisEntityService,
   RedisRepositoryService,
   RedisStoreService
@@ -33,5 +39,12 @@ export class DataCacheHashmapCoursesEntityService extends RedisEntityService<Dat
       { ...options, forceTransaction: true },
       privateOptions
     );
+  }
+
+  delete(
+    options: DeleteOptions,
+    privateOptions?: DeletePrivateOptions
+  ): Promise<DataDeleteResult<DataCacheHashmapCourse>> {
+    return super.delete({ ...options, forceTransaction: true }, privateOptions);
   }
 }

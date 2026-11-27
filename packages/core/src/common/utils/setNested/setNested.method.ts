@@ -44,6 +44,9 @@ export function setNested(
         nestedFieldPath += `.${fieldNames[j]}`;
       }
       currentParent.forEach((item) => {
+        if (typeof item !== 'object' || item === null) {
+          return;
+        }
         const result = setNested(item, nestedFieldPath, value);
         if (result && !atLeastOnItemSet) {
           atLeastOnItemSet = true;

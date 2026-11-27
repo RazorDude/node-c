@@ -103,24 +103,25 @@ export class DataDBUsersService extends TypeORMDBEntityService<
       this,
       {
         ...ld.omit(data, [
-          'assignedUserTypes',
+          'assignedRoles',
           'password'
         ] as unknown as (keyof DataDBUsersUpdateUserData)[])
       },
-      options
+      options,
+      { processFiltersAllowedFieldsEnabled: true }
     );
-    if (updateResult.items?.length === 1 && data.assignedUserTypes?.length) {
+    if (updateResult.items?.length === 1 && data.assignedRoles?.length) {
       await this.processManyToMany(
         {
           counterpartColumns: [
-            { sourceColumnName: 'id', targetColumnName: 'userTypeId' }
+            { sourceColumnName: 'id', targetColumnName: 'roleId' }
           ],
           currentEntityColumns: [
             { sourceColumnName: 'id', targetColumnName: 'userId' }
           ],
           currentEntityItems: updateResult.items,
-          items: data.assignedUserTypes,
-          tableName: 'userTypeAssignedUsers'
+          items: data.assignedRoles,
+          tableName: 'userAssignedRoles'
         },
         { transactionManager }
       );

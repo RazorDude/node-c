@@ -13,8 +13,13 @@ import {
 } from '@node-c/core';
 
 import {
+  Allow,
+  IsDefined,
+  ValidateIf,
+  ValidateNested,
+  ValidatePromise,
+  type ValidationOptions,
   type ValidationSchema,
-  registerSchema,
   validate
 } from 'class-validator';
 import ld from 'lodash';
@@ -41,7 +46,7 @@ export class RedisRepositoryService<Entity> {
   protected defaultIndividualSearchEnabled: boolean;
   protected experimentalDeletionEnabled = false;
   protected storeDelimiter: string;
-  protected validationSchemaProperties: ValidationSchema['properties'];
+  protected validationClass: new () => object;
   protected validationSettings: AppConfigCommonDataNoSQLValidationSettings;
 
   public get columnNames(): string[] {
@@ -55,6 +60,9 @@ export class RedisRepositoryService<Entity> {
   }
   public get dataModuleName(): string {
     return this._dataModuleName;
+  }
+  public get entityName(): string {
+    return this.schema.name;
   }
   public get primaryKeys(): string[] {
     return this._primaryKeys;
@@ -77,7 +85,8 @@ export class RedisRepositoryService<Entity> {
       defaultIndividualSearchEnabled,
       defaultTTL,
       storeDelimiter,
-      settingsPerEntity
+      settingsPerEntity,
+      validationSettings
     } = configProvider.config.data[_dataModuleName] as AppConfigDataNoSQL;
     const { columns, name: entityName } = schema;
     const columnNames: string[] = [];
@@ -85,7 +94,8 @@ export class RedisRepositoryService<Entity> {
     const innerPrimaryKeysMap: GenericObject<boolean> = {};
     const primaryKeys: string[] = [];
     const primaryKeysMap: GenericObject<boolean> = {};
-    const validationSchemaProperties: ValidationSchema['properties'] = {};
+    // registerSchema's metadata is global and breaks the validation of every decorated class, such as the DTOs
+    const validationClass = { [entityName]: class {} }[entityName];
     for (const columnName in columns) {
       const { isInnerPrimary, primary, primaryOrder, validationProperties } =
         columns[columnName];
@@ -102,9 +112,13 @@ export class RedisRepositoryService<Entity> {
         innerPrimaryKeys.push(columnName);
         innerPrimaryKeysMap[columnName] = true;
       }
-      if (validationProperties) {
-        validationSchemaProperties[columnName] = validationProperties;
-      }
+      validationProperties?.forEach((validationItem) => {
+        RedisRepositoryService.getValidationDecorator(
+          entityName,
+          columnName,
+          validationItem
+        )(validationClass.prototype, columnName);
+      });
     }
     this._columnNames = columnNames;
     this._innerPrimaryKeys = innerPrimaryKeys;
@@ -126,11 +140,47 @@ export class RedisRepositoryService<Entity> {
       this.defaultIndividualSearchEnabled = defaultIndividualSearchEnabled;
     }
     this.storeDelimiter = storeDelimiter || Constants.DEFAULT_STORE_DELIMITER;
-    this.validationSchemaProperties = validationSchemaProperties;
-    registerSchema({
-      name: entityName,
-      properties: validationSchemaProperties
-    });
+    this.validationClass = validationClass;
+    this.validationSettings =
+      settingsPerEntity?.[entityName]?.validationSettings ||
+      validationSettings ||
+      {};
+  }
+
+  // class-validator silently skips the other schema types, such as isString
+  protected static getValidationDecorator(
+    entityName: string,
+    columnName: string,
+    validationItem: ValidationSchema['properties'][string][number]
+  ): PropertyDecorator {
+    const { always, constraints, each, groups, message, type } = validationItem;
+    const options: ValidationOptions = {
+      always,
+      each,
+      groups,
+      ...(typeof message === 'string' ? { message } : {})
+    };
+    const condition = constraints?.[0];
+    if (type === 'conditionalValidation' && typeof condition === 'function') {
+      return ValidateIf(condition, options);
+    }
+    if (type === 'isDefined') {
+      return IsDefined(options);
+    }
+    if (type === 'nestedValidation') {
+      return ValidateNested(options);
+    }
+    if (type === 'promiseValidation') {
+      return ValidatePromise(options);
+    }
+    if (type === 'whitelistValidation') {
+      return Allow(options);
+    }
+    throw new ApplicationError(
+      `At schema "${entityName}", column "${columnName}": unsupported validation type "${type}". The supported types ` +
+        'are conditionalValidation (with the condition function as its first constraint), isDefined, ' +
+        'nestedValidation, promiseValidation and whitelistValidation.'
+    );
   }
 
   async find<ResultItem extends Entity | string = Entity>(
@@ -557,16 +607,45 @@ export class RedisRepositoryService<Entity> {
       );
     }
     if (optValidate) {
-      // TODO: this will fail if data is an array
-      const validationErrors = await validate(
-        entityName,
-        preparedData as GenericObject<unknown>
-      );
-      if (validationErrors.length > 0) {
-        throw new ApplicationError(
-          `[RedisRepositoryService ${entityName}][Validation Error]: ${validationErrors.join('\n')}`
+      const { throwErrorOnExtraProperies, whitelistProperties } =
+        this.validationSettings;
+      const itemsToValidate = Array.isArray(preparedData)
+        ? preparedData
+        : [preparedData];
+      const validatedItems: GenericObject[] = [];
+      for (const itemToValidate of itemsToValidate) {
+        // class-validator's whitelisting would also reject the fields of the nested objects
+        const extraProperties = Object.keys(itemToValidate).filter(
+          (key) => !columnNames.includes(key)
         );
+        if (throwErrorOnExtraProperies && extraProperties.length > 0) {
+          throw new ApplicationError(
+            `[RedisRepositoryService ${entityName}][Validation Error]: The properties ${extraProperties.join(', ')} aren't columns of the schema.`
+          );
+        }
+        const instance = Object.assign(
+          new this.validationClass(),
+          whitelistProperties
+            ? ld.omit(itemToValidate, extraProperties)
+            : itemToValidate
+        );
+        const validationErrors = await validate(instance, {
+          // the nested plain objects have no validation metadata of their own
+          forbidUnknownValues: false
+        });
+        if (validationErrors.length > 0) {
+          const validationErrorMessages = validationErrors.map((error) =>
+            error.toString(false, false, '', true)
+          );
+          throw new ApplicationError(
+            `[RedisRepositoryService ${entityName}][Validation Error]: ${validationErrorMessages.join('\n')}`
+          );
+        }
+        validatedItems.push({ ...instance });
       }
+      preparedData = Array.isArray(preparedData)
+        ? validatedItems
+        : validatedItems[0];
     }
     // TODO: make cases other than SaveOptionsOnConflict.DoNothing work with isArray
     if (
@@ -575,7 +654,8 @@ export class RedisRepositoryService<Entity> {
         isArray) &&
       allPKValuesExist
     ) {
-      const hasValue = await store.get<string | undefined>(storeEntityKey, {
+      const fullStoreEntityKey = `${entityStoreKey}${storeDelimiter}${storeEntityKey}`;
+      const hasValue = await store.get<string | undefined>(fullStoreEntityKey, {
         withValues: false
       });
       if (hasValue) {
@@ -589,7 +669,7 @@ export class RedisRepositoryService<Entity> {
         }
         const existingData = await store.get<
           GenericObject<unknown> | GenericObject<unknown>[]
-        >(storeEntityKey, {
+        >(fullStoreEntityKey, {
           parseToJSON: true
         });
         if (

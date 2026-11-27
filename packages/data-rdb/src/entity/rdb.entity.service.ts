@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 
 import {
+  AppConfigCommonDataEntityServiceSettings,
   ApplicationError,
   ConfigProviderService,
   DataDefaultData,
@@ -49,6 +50,9 @@ import {
   UpdatePrivateOptions
 } from './rdb.entity.service.definitions.js';
 
+// the relations are walked up to this depth, since the related entities can refer back to the entity
+const RELATION_COLUMN_ALIASES_MAX_DEPTH = 3;
+
 // TODO: support for the "select" options in find and findOne (a.k.a. which fields to return)
 // TODO: enforce the above to be always set to the primary key for the count method
 // TODO: support update of multiple items in the update method
@@ -61,6 +65,7 @@ export class RDBEntityService<
   protected columnAliases: Record<string, string>;
   protected columNames: string[];
   protected deletedColumnName?: string;
+  protected fieldAliases?: Record<string, string>;
   protected primaryKeys: string[];
 
   static handledErrorCodes = new Set([
@@ -109,6 +114,37 @@ export class RDBEntityService<
     this.primaryKeys = primaryKeys;
     // TODO: find out how to get the primary keys data for the related items
     // console.log('====>', this.repository.metadata?.deleteDateColumn);
+  }
+
+  protected addRelationColumnAliases(
+    fieldAliases: Record<string, string>,
+    metadata: RDBRepository<Entity>['metadata'],
+    pathPrefix: string,
+    depth: number
+  ): void {
+    const relations = metadata.relations || [];
+    for (const i in relations) {
+      const relation = relations[i];
+      const relatedMetadata = this.repository.manager.getRepository(
+        relation.type
+      ).metadata;
+      const relationPath = `${pathPrefix}${relation.propertyName}`;
+      const columns = relatedMetadata.columns || [];
+      for (const j in columns) {
+        const { databaseName, propertyName } = columns[j];
+        if (databaseName !== propertyName) {
+          fieldAliases[`${relationPath}.${propertyName}`] = databaseName;
+        }
+      }
+      if (depth < RELATION_COLUMN_ALIASES_MAX_DEPTH) {
+        this.addRelationColumnAliases(
+          fieldAliases,
+          relatedMetadata,
+          `${relationPath}.`,
+          depth + 1
+        );
+      }
+    }
   }
 
   protected buildPrimaryKeyWhereClause(data: Entity[]): {
@@ -220,7 +256,7 @@ export class RDBEntityService<
       entityName,
       parsedFilters,
       {
-        fieldAliases: this.columnAliases
+        fieldAliases: this.getFieldAliases()
       }
     );
     const include = this.qb.parseRelations(
@@ -320,7 +356,7 @@ export class RDBEntityService<
       tableName,
       parsedFilters,
       {
-        fieldAliases: this.columnAliases
+        fieldAliases: this.getFieldAliases()
       }
     );
     const includeKeys = Object.keys(include);
@@ -422,7 +458,7 @@ export class RDBEntityService<
         entityName,
         processedFilters,
         {
-          fieldAliases: this.columnAliases
+          fieldAliases: this.getFieldAliases()
         }
       );
       where = { ...parsedFiltersData.where };
@@ -520,7 +556,7 @@ export class RDBEntityService<
       entityName,
       parsedFilters,
       {
-        fieldAliases: this.columnAliases,
+        fieldAliases: this.getFieldAliases(),
         operator: selectOperator as DataSelectOperator
       }
     );
@@ -562,6 +598,29 @@ export class RDBEntityService<
       return (target as { options?: { name?: string } }).options?.name;
     }
     return undefined;
+  }
+
+  // the entity's column aliases, together with the aliases of its relations' columns, whose keys are the relation paths
+  // (e.g. courseType.name); built on the first use, since the related entities' metadata isn't complete before that
+  protected getFieldAliases(): Record<string, string> {
+    if (!this.fieldAliases) {
+      const fieldAliases = { ...this.columnAliases };
+      this.addRelationColumnAliases(
+        fieldAliases,
+        this.repository.metadata,
+        '',
+        1
+      );
+      this.fieldAliases = fieldAliases;
+    }
+    return this.fieldAliases;
+  }
+
+  protected getSettings(): AppConfigCommonDataEntityServiceSettings {
+    return {
+      ...this.settings,
+      ...this.settingsPerEntity[this.repository.metadata.name]
+    };
   }
 
   protected getRepository(
@@ -870,7 +929,7 @@ export class RDBEntityService<
       tableName,
       processedFilters,
       {
-        fieldAliases: this.columnAliases
+        fieldAliases: this.getFieldAliases()
       }
     );
     const includeKeys = Object.keys(include);

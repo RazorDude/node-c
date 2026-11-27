@@ -14,18 +14,28 @@ import {
   LoggerModule,
   RDBType
 } from '@node-c/core';
-import { ClickHouseConnectionModule } from '@node-c/data-clickhouse';
+import { ClickHouseDBModule } from '@node-c/data-clickhouse';
 import { SQLQueryBuilderModule } from '@node-c/data-rdb';
 import { TypeORMDBModule } from '@node-c/data-typeorm';
 
 import { StartWithDataModuleVariantItem } from './startWithDataModuleVariant.definitions.js';
 
-// the connection settings can't be set in the common config, so they come from the DATA_VARIANT_* env vars
 const connectionName = 'variant_connection';
 const dataModuleName = 'variant';
 
 @Module({})
+class DataClickHouseVariantModule {}
+
+@Module({})
 class DataTypeORMVariantModule {}
+
+const clickHouseImports: ModuleMetadata['imports'] = [
+  ClickHouseDBModule.register({
+    folderData: {},
+    moduleClass: DataClickHouseVariantModule,
+    moduleName: dataModuleName
+  })
+];
 
 const clickHouseConfig: AppConfigCommonDataClickHouse = {
   application: 'node-c-test-app-data-module-variant',
@@ -39,13 +49,10 @@ const typeORMConfig: AppConfigCommonDataRDB = {
   type: RDBType.MySQL
 };
 const variants: Partial<Record<string, StartWithDataModuleVariantItem>> = {
-  clickHouseContinue: {
-    config: clickHouseConfig,
-    imports: [ClickHouseConnectionModule.register({ dataModuleName })]
-  },
+  clickHouseContinue: { config: clickHouseConfig, imports: clickHouseImports },
   clickHouseFail: {
     config: { type: RDBType.ClickHouse },
-    imports: [ClickHouseConnectionModule.register({ dataModuleName })]
+    imports: clickHouseImports
   },
   postgresQueryBuilder: {
     config: { type: RDBType.PG },

@@ -255,7 +255,14 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
               }
               await domainTokensEntityService.delete(
                 {
-                  filters: { token: refreshToken }
+                  filters: {
+                    [identifierDataField]: ld.get(
+                      content.data,
+                      identifierDataField
+                    ),
+                    token: refreshToken,
+                    type: TokenType.Refresh
+                  }
                 },
                 { requirePrimaryKeys: true }
               );
@@ -282,6 +289,8 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
             } else {
               errorMessageToLog =
                 '[IAMTokenManagerService.verifyAccessToken]: Missing external refresh token.';
+              renewEnabled = false;
+              throwError = true;
             }
           }
         }
@@ -302,7 +311,11 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
             ) {
               await domainTokensEntityService.delete(
                 {
-                  filters: { [identifierDataField]: identifierValue, token }
+                  filters: {
+                    [identifierDataField]: identifierValue,
+                    token,
+                    type: TokenType.Access
+                  }
                 },
                 { requirePrimaryKeys: true }
               );
@@ -401,7 +414,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
         const refreshTokenData: TokenManagerCreateData<GenericObject<unknown>> =
           {
             ...refreshTokenContent?.data,
-            type: TokenType.Access
+            type: TokenType.Refresh
           };
         if (refreshToken && accessTokenDataRefreshTokenField) {
           tokenData[accessTokenDataRefreshTokenField] = refreshToken;
@@ -459,6 +472,15 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
         newRefreshToken = refreshTokenResult.token;
         // renew the internal idToken
         if (idTokenContent?.data) {
+          // the primary key fields of the token store (the identifier field and the type) must be saved with the token
+          const idTokenContentOnlyFields = ['accessToken'];
+          const idTokenFieldNames = Object.keys(idTokenContent.data);
+          for (const i in idTokenFieldNames) {
+            const fieldName = idTokenFieldNames[i];
+            if (fieldName !== identifierDataField && fieldName !== 'type') {
+              idTokenContentOnlyFields.push(fieldName);
+            }
+          }
           const { result: newIdTokenResult } = await this.create(
             {
               ...idTokenContent.data,
@@ -471,10 +493,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
               identifierDataField,
               persist: true,
               purgeOldFromData: true,
-              tokenContentOnlyFields: [
-                ...Object.keys(idTokenContent.data),
-                'accessToken'
-              ]
+              tokenContentOnlyFields: idTokenContentOnlyFields
             }
           );
           newIdToken = newIdTokenResult.token;

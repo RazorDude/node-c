@@ -58,8 +58,16 @@ export class HTTPAccessControlInterceptor<
     const { logger, moduleRef, reflector } = this;
     const contextClass = context.getClass();
     const contextHandler = context.getHandler();
+    let accessControlModuleName: string | undefined;
+    try {
+      accessControlModuleName = moduleRef.get(
+        NodeCDomainIAMConstants.ACCESS_CONTROL_MODULE_NAME
+      );
+    } catch {
+      // moduleRef.get throws when the API module doesn't provide its own access control module name
+    }
     const moduleName =
-      moduleRef.get(NodeCDomainIAMConstants.ACCESS_CONTROL_MODULE_NAME) ||
+      accessControlModuleName ||
       moduleRef.get(NodeCCoreConstants.API_MODULE_NAME);
     if (!moduleName) {
       logger.error(
@@ -87,7 +95,13 @@ export class HTTPAccessControlInterceptor<
           resourceContextData?.context) ||
         contextClass.name
     };
-    const user = locals.user!; // we'll always have this, otherwise the system has not been configured properly
+    const { user } = locals;
+    if (!user) {
+      logger.error(
+        `[${moduleName}][HTTPAccessControlInterceptor]: No user data for ${contextClass.name}.${contextHandler.name}.`
+      );
+      throw new HttpException('Unauthorized', HttpStatus.UNAUTHORIZED);
+    }
     const {
       errorCode,
       hasAccess,

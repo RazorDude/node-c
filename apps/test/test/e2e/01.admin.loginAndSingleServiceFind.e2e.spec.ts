@@ -357,6 +357,36 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(newAccessTokenPayload.exp).toBeGreaterThan(now);
     expect(authorizationHeaderParts[1]).not.toEqual(accessToken);
     expect(authorizationHeaderParts[2]).not.toEqual(refreshToken);
+    // the user has no user data in the token store, so the request itself isn't authorized
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should renew the tokens of a user with a stored id token and authorize the request', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { data, iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const refreshToken = signTestToken(
+      { data: { userId: data.userId }, exp: now + 3600, iat: now, iss },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const accessToken = signTestToken(
+      { data: { ...data, refreshToken }, exp: now - 60, iat: now - 120, iss },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const authorizationHeaderParts = (
+      response.headers.get('authorization') || ''
+    ).split(' ');
+    expect(authorizationHeaderParts.length).toEqual(3);
+    expect(decodeTokenPayload(authorizationHeaderParts[1]).data.userId).toEqual(
+      data.userId
+    );
+    expect(decodeTokenPayload(authorizationHeaderParts[1]).exp).toBeGreaterThan(
+      now
+    );
   });
   // throw a not found error when calling a default route that is not enabled in the controller
   it('should throw a not found error when calling a default route that is not enabled in the controller', async () => {
@@ -1649,6 +1679,25 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     }
   });
   // find courses in the DB (included relations)
+  it('should count the courses in the DB that match the filters, the same as finding all of them', async () => {
+    const headers = {
+      authorization: `Bearer ${adminAccessToken}`,
+      'content-type': 'application/json'
+    };
+    const countResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/count?filters[courseTypeId]=1`,
+      { headers, method: HttpMethod.GET }
+    );
+    expect(countResponse.status).toEqual(HttpStatus.OK);
+    const findResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId]=1&findAll=true`,
+      { headers, method: HttpMethod.GET }
+    );
+    const findResponseBody = await findResponse.json();
+    expect(await countResponse.json()).toEqual(
+      findResponseBody.result.items.length
+    );
+  });
   it('should find courses in the DB (included relations)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?include[]=courseType&include[]=lessons.lessonType`,
@@ -1771,6 +1820,21 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
+  });
+  it('should throw an error on an attempt to find courses in the DB with an included relation that the course does not have', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?include[]=notARelation`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(responseBody).toHaveProperty('error');
   });
   // TODO: throw error with filter on aliased field - shallow, include not added
   // find courses in the DB (included relations with filters on relations - deep, include added also)

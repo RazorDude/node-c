@@ -27,7 +27,7 @@ export class APICoursePlatformStandaloneUserLoginLogsEntityController extends RE
       RESTAPIEntityController.getDefaultDtos<DataAuditUserLoginLog>(),
       logger,
       reflector,
-      ['delete', 'find']
+      ['delete', 'find', 'findOne']
     );
   }
 }

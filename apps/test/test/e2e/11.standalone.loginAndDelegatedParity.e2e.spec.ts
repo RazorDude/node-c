@@ -12,6 +12,7 @@ import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_COURSE_PLATFORM_STANDALONE,
   BASE_URL_SSO,
+  authorizeWithOktaMock,
   decodeTokenPayload,
   loginUser,
   readEndToEndTestsEnv,
@@ -216,6 +217,21 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
+  it("should fail to complete an Okta login through the standalone API, since its config has no audiences for Okta's access token", async () => {
+    const callbackUrl = await authorizeWithOktaMock(
+      'user0@node-c.com',
+      'okta',
+      BASE_URL_COURSE_PLATFORM_STANDALONE
+    );
+    expect(`${callbackUrl.origin}${callbackUrl.pathname}`).toEqual(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta`
+    );
+    const response = await fetch(callbackUrl);
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
   // the standalone API's passthrough consumer calls the SSO app with an API key - the cases below check how the SSO
   // app rejects API keys that are missing, wrong or used for routes that aren't allowed for API keys
   it('should return an error with status 403 when calling the SSO app with an empty API key', async () => {
@@ -269,6 +285,75 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
       }
     });
     expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+  });
+  it('should fail to log a user in through the passthrough initiation step of the SSO app, since it skips the completion step and finds no user', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const body = JSON.stringify({
+      auth: {},
+      filters: { email: 'user3@node-c.com' }
+    });
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update(body)
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/passthrough`, {
+      body,
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`,
+        'content-type': 'application/json'
+      },
+      method: HttpMethod.POST
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('Authentication failed.');
+  });
+  it('should accept the signature of a plain text body in an API key request to the SSO app, and reject the body itself', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const body = 'plain text';
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update(body)
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/passthrough`, {
+      body,
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`,
+        'content-type': 'text/plain'
+      },
+      method: HttpMethod.POST
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+  });
+  it('should log a user in through the passthrough completion step of the SSO app with the lifetimes of the external tokens', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const body = JSON.stringify({
+      auth: {
+        externalAccessToken: 'externalAccessToken',
+        externalAccessTokenExpiresIn: 120,
+        externalRefreshToken: 'externalRefreshToken',
+        externalRefreshTokenExpiresIn: 7200
+      },
+      filters: { email: 'user3@node-c.com' }
+    });
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update(body)
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/passthrough`, {
+      body,
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`,
+        'content-type': 'application/json'
+      },
+      method: HttpMethod.PATCH.toUpperCase()
+    });
+    expect(response.status).toEqual(HttpStatus.OK);
+    const { accessToken, refreshToken } = await response.json();
+    const accessTokenPayload = decodeTokenPayload(accessToken);
+    const refreshTokenPayload = decodeTokenPayload(refreshToken);
+    expect(accessTokenPayload.exp - accessTokenPayload.iat).toEqual(120);
+    expect(refreshTokenPayload.exp - refreshTokenPayload.iat).toEqual(7200);
   });
   // find all courses as the admin user - the same as in the delegated API
   it('should find all courses as the admin user, the same as the delegated API', async () => {
@@ -404,6 +489,45 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(delegatedResponse.body.result.name).toEqual(
       'Test standalone course'
     );
+  });
+  it('should throw an error when trying to find one login log through the standalone API, since the domain service only allows deleting and finding them', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/userLoginLogs/item/1`,
+      {
+        headers: {
+          authorization: `Bearer ${adminStandaloneAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toContain('Method findOne not implemented');
+  });
+  it('should fail to create a user through the standalone API with a password that is too weak', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users`,
+      {
+        body: JSON.stringify({
+          data: {
+            accountStatusId: 1,
+            email: 'weakpassword@node-c.com',
+            firstName: 'Weak',
+            lastName: 'Password',
+            plainTextPassword: 'weak'
+          }
+        }),
+        headers: {
+          authorization: `Bearer ${adminStandaloneAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toContain('The password must contain');
   });
   // update the created course through the standalone API - the change is visible in the delegated API
   it('should update a course through the standalone API, visible in the delegated API', async () => {

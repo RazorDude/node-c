@@ -45,6 +45,9 @@ export interface IAMAuthenticationManagerExecuteStepOptions<
   User extends object
 > {
   authService: IAMAuthenticationService<User, User>;
+  initiateStepResult?:
+    | IAMAuthenticationCompleteResult
+    | IAMAuthenticationInitiateResult;
   name: AppConfigDomainIAMAuthenticationStep;
   stepConfig:
     | AppConfigCommonDomainIAMAuthServiceConfigCompleteSettings

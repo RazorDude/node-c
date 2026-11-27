@@ -6,13 +6,16 @@ export class APIOktaMockOAuth2AuthorizeDto {
   @IsNotEmpty()
   client_id: string;
 
+  // PKCE is optional for confidential clients, which authenticate with the client secret
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  code_challenge: string;
+  code_challenge?: string;
 
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  code_challenge_method: string;
+  code_challenge_method?: string;
 
   // the email of the user to log in - the mock has no login page
   @IsOptional()

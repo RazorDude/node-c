@@ -3,6 +3,12 @@ export * from './authenticationOktaConsumer/authenticationOktaConsumer.definitio
 export * from './authenticationOktaConsumer/authenticationOktaConsumer.service.js';
 export * from './authenticationUserLocalConsumer/authenticationUserLocalConsumer.definitions.js';
 export * from './authenticationUserLocalConsumer/authenticationUserLocalConsumer.service.js';
+export * from './authenticationUserLocalGetConsumer/authenticationUserLocalGetConsumer.definitions.js';
+export * from './authenticationUserLocalGetConsumer/authenticationUserLocalGetConsumer.service.js';
+export * from './authenticationUserLocalNoBaseUrlConsumer/authenticationUserLocalNoBaseUrlConsumer.definitions.js';
+export * from './authenticationUserLocalNoBaseUrlConsumer/authenticationUserLocalNoBaseUrlConsumer.service.js';
+export * from './authenticationUserLocalUnreachableConsumer/authenticationUserLocalUnreachableConsumer.definitions.js';
+export * from './authenticationUserLocalUnreachableConsumer/authenticationUserLocalUnreachableConsumer.service.js';
 export * from './authorization/authorization.service.js';
 export * from './courses/courses.service.js';
 export * from './tokenManager/tokenManager.service.js';

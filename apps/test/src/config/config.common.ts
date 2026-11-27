@@ -17,6 +17,7 @@ export const appConfigCommon: AppConfigCommon = {
       localSearchForUsersEnabledOnAuthorization: false
     },
     coursePlatformFederated: {
+      localSearchForUsersEnabledOnAuthorization: true,
       anonymousAccessRoutes: {
         '/users/auth/okta': [
           // special allowance for testing the oauth2 callback directly, since we don't have a UI
@@ -24,7 +25,10 @@ export const appConfigCommon: AppConfigCommon = {
           // only the initiate step here is needed, since the complete step is via the GET above
           HttpMethod.POST
         ],
-        '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.POST]
+        '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.POST],
+        '/users/auth/userLocalGet': [HttpMethod.PATCH, HttpMethod.POST],
+        '/users/auth/userLocalNoBaseUrl': [HttpMethod.POST],
+        '/users/auth/userLocalUnreachable': [HttpMethod.PATCH, HttpMethod.POST]
       }
     },
     coursePlatformStandalone: {
@@ -52,6 +56,7 @@ export const appConfigCommon: AppConfigCommon = {
       },
       apiSecretAlgorithm: 'sha256',
       anonymousAccessRoutes: {
+        '/users/auth/notConfigured': [HttpMethod.POST],
         '/users/auth/oauth2': [HttpMethod.GET, HttpMethod.POST],
         '/users/auth/oauth2NoRedirect': [
           HttpMethod.GET,
@@ -74,7 +79,6 @@ export const appConfigCommon: AppConfigCommon = {
   },
   domain: {
     coursePlatformFederated: {
-      accessTokenExpiryTimeInMinutes: 1,
       authServiceSettings: {
         okta: {
           nodeC: {
@@ -96,12 +100,43 @@ export const appConfigCommon: AppConfigCommon = {
             initiateEndpointMethod: HttpMethod.POST,
             refreshExternalAccessTokenEndpoint: '/users/auth/userLocal',
             refreshExternalAccessTokenEndpointMethod: HttpMethod.PUT
+          },
+          steps: {
+            complete: {
+              cache: {
+                settings: {
+                  cacheFieldName: 'state',
+                  inputFieldName: 'data.state'
+                },
+                use: { data: { use: true } }
+              }
+            },
+            initiate: {}
+          }
+        },
+        userLocalGet: {
+          nodeC: {
+            apiSecretHashingAlgorithm: 'sha256',
+            initiateEndpoint: '/users/auth/okta',
+            initiateEndpointMethod: HttpMethod.GET
+          }
+        },
+        userLocalNoBaseUrl: {
+          nodeC: {
+            initiateEndpoint: '/users/auth/userLocal',
+            initiateEndpointMethod: HttpMethod.POST
+          }
+        },
+        userLocalUnreachable: {
+          nodeC: {
+            completeEndpoint: '/users/auth/userLocal',
+            completeEndpointMethod: HttpMethod.PATCH,
+            initiateEndpoint: '/users/auth/userLocal'
           }
         }
       },
       checkAccessTokenExistenceLocally: false,
-      defaultUserIdentifierField: 'id',
-      refreshTokenExpiryTimeInHours: 24
+      defaultUserIdentifierField: 'id'
     },
     coursePlatformStandalone: {
       accessTokenExpiryTimeInMinutes: 1,
@@ -125,7 +160,6 @@ export const appConfigCommon: AppConfigCommon = {
           }
         },
         userLocal: {
-          // the standalone API's own password logins have no external tokens, so this doesn't affect them
           processExternalTokensOnVerify: true,
           secretKey: {
             secretKeyHMACAlgorithm: 'sha256'
@@ -144,6 +178,35 @@ export const appConfigCommon: AppConfigCommon = {
             codeChallengeMethod: 'S256',
             defaultScope: 'openid profile email',
             verifyTokensLocally: true
+          },
+          processExternalTokensOnVerify: true,
+          steps: {
+            complete: {
+              cache: {
+                settings: {
+                  cacheFieldName: 'state',
+                  inputFieldName: 'data.state'
+                },
+                use: {
+                  options: { overwrite: false, use: true },
+                  result: { use: false }
+                }
+              },
+              // the Okta mock's access tokens have the user's email in "sub", not in the default "username"
+              findUserInAuthResultBy: {
+                resultFieldName: 'accessTokenPayload.sub',
+                userFieldName: 'email'
+              }
+            },
+            initiate: {
+              cache: {
+                populate: { result: true },
+                settings: {
+                  cacheFieldName: 'state',
+                  inputFieldName: 'result.state'
+                }
+              }
+            }
           }
         },
         oauth2NoRedirect: {
@@ -161,9 +224,24 @@ export const appConfigCommon: AppConfigCommon = {
             defaultScope: 'openid profile email groups offline_access',
             verifyTokensLocally: true
           },
-          processExternalTokensOnVerify: true
+          processExternalTokensOnVerify: true,
+          steps: {
+            complete: {},
+            initiate: {
+              stepResultPublicFields: ['authorizationCodeRequestURL', 'valid']
+            }
+          }
         },
-        passthrough: {},
+        passthrough: {
+          steps: {
+            complete: {
+              authReturnsTokens: true,
+              findUserBeforeAuth: false,
+              useReturnedTokens: true
+            },
+            initiate: { skipCompleteStepAllowedOnNoMFA: true }
+          }
+        },
         userLocal: {
           secretKey: {
             secretKeyHMACAlgorithm: 'sha256'
@@ -190,7 +268,6 @@ export const appConfigCommon: AppConfigCommon = {
     cache: {
       defaultTTL: 3600,
       defaultIndividualSearchEnabled: true,
-      // the same values as the module's defaults, set per entity so that the per-entity settings are read as well
       settingsPerEntity: {
         course: { defaultIndividualSearchEnabled: true, ttl: 3600 }
       },
@@ -200,10 +277,13 @@ export const appConfigCommon: AppConfigCommon = {
       useHashmap: false
     },
     cacheHashmap: {
-      defaultIndividualSearchEnabled: true,
       defaultTTL: 3600,
+      settingsPerEntity: {
+        course: { processFiltersAllowedFieldsEnabled: true }
+      },
       storeKey: Constants.DATA_CACHE_HASHMAP_STORE_KEY,
-      type: NoSQLType.Redis
+      type: NoSQLType.Redis,
+      validationSettings: { isEnabled: true, throwErrorOnExtraProperies: true }
     },
     cacheAuth: {
       // clusterMode: true,
@@ -235,6 +315,9 @@ export const appConfigCommon: AppConfigCommon = {
     db: {
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,
       // failOnConnectionError: false,
+      settingsPerEntity: {
+        course: { processInputAllowedFieldsEnabled: true }
+      },
       type: RDBType.MySQL
     },
     dbConfigs: {

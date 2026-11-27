@@ -8,7 +8,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestCourse,
-  TestEntityAuditLog
+  TestEntityAuditLog,
+  TestUserWithRoles
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
@@ -1724,6 +1725,181 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(matchingAuditLogs[0].entityPrimaryKeysAdditionalData).toEqual({
       filters: { id: 1 }
     });
+  });
+  it('should update courses in the cache - filter by id only - and return both the updated and the original data if specified', async () => {
+    const dataPreUpdate = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const preItems: TestCourse[] = (await dataPreUpdate.json()).result.items;
+    expect(preItems.length).toBeGreaterThan(0);
+    const courseToUpdate = preItems[0];
+    const newName = 'Test update course in the cache with original data';
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: { name: newName },
+          dataServices: ['cache'],
+          filters: { id: courseToUpdate.id },
+          returnData: true,
+          returnOriginalItems: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].name).toEqual(newName);
+    expect(responseBody.result.originalItems).toHaveLength(1);
+    expect(responseBody.result.originalItems[0].name).toEqual(
+      courseToUpdate.name
+    );
+  });
+  it('should update courses in the DB without the input fields that are not columns of the course', async () => {
+    const newName = 'Test update course with an unknown field';
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: { name: newName, unknownField: 'unknown' },
+          filters: { id: 1 },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toHaveLength(1);
+    expect(responseBody.result.items[0].name).toEqual(newName);
+    expect(responseBody.result.items[0]).not.toHaveProperty('unknownField');
+  });
+  it('should update no courses in the DB when filtering by a name that no course has, and log the update without a primary key', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: { name: 'Test update course that does not exist' },
+          filters: { name: 'No such course' },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toHaveLength(0);
+  });
+  it('should assign two roles to a user and remove them again, through the many-to-many relation of the user update', async () => {
+    const user = await findUserByEmail(adminAccessToken, 'user1@node-c.com');
+    const getAssignedRoleIds = async (): Promise<number[]> => {
+      const usersResponse = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=${user.id}&include[]=assignedRoles`,
+        {
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          method: HttpMethod.GET
+        }
+      );
+      const [userWithRoles]: TestUserWithRoles[] = (await usersResponse.json())
+        .result.items;
+      const roleIds: number[] = [];
+      for (const i in userWithRoles.assignedRoles) {
+        roleIds.push(userWithRoles.assignedRoles[i].id);
+      }
+      return roleIds.sort((a, b) => a - b);
+    };
+    const roleIdsPreUpdate = await getAssignedRoleIds();
+    expect(roleIdsPreUpdate).not.toContain(1);
+    expect(roleIdsPreUpdate).not.toContain(3);
+    const assignResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            assignedRoles: [{ id: 1 }, { id: 3 }],
+            firstName: user.firstName
+          },
+          filters: { id: user.id },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(assignResponse.status).toEqual(HttpStatus.OK);
+    expect(await getAssignedRoleIds()).toEqual(
+      [...roleIdsPreUpdate, 1, 3].sort((a, b) => a - b)
+    );
+    const removeResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: {
+            assignedRoles: [
+              { deleted: true, id: 1 },
+              { deleted: true, id: 3 }
+            ],
+            firstName: user.firstName
+          },
+          filters: { id: user.id },
+          returnData: true
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(removeResponse.status).toEqual(HttpStatus.OK);
+    expect(await getAssignedRoleIds()).toEqual(roleIdsPreUpdate);
+  });
+  it('should throw an error when trying to update users in the DB with a filter on a field of a relation, since only the columns of the user are allowed', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          data: { firstName: 'Test update user by role' },
+          filters: { 'assignedRoles.id': 1 }
+        }),
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      'At least one filter field for update is required.'
+    );
   });
   it('should update users in the DB - filter by id - and return updated data if specified', async () => {
     const userPreUpdate = await findUserByEmail(

@@ -16,8 +16,18 @@ export const DataCacheHashmapCourseSchema: EntitySchema = {
   ...defaultSchema,
   columns: {
     ...defaultSchema.columns,
+    courseType: {
+      type: EntitySchemaColumnType.Object,
+      validationProperties: [{ type: 'nestedValidation' }]
+    },
+    courseTypeId: {
+      type: EntitySchemaColumnType.Integer
+    },
     name: {
-      type: EntitySchemaColumnType.String
+      type: EntitySchemaColumnType.String,
+      validationProperties: [
+        { message: 'The name of the course is required.', type: 'isDefined' }
+      ]
     }
   }
 };

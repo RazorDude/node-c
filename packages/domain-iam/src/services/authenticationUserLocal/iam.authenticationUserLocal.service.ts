@@ -55,35 +55,39 @@ export class IAMAuthenticationUserLocalService<
       moduleName
     ] as AppConfigDomainIAM;
     const { mfaData, mfaType } = data;
-    const { context, mfaOptions } = options;
+    const { context, initiateStepResult, mfaOptions } = options;
     const userIdentifierField =
       options.contextIdentifierField || defaultUserIdentifierField;
     const userIdentifierValue =
       context[userIdentifierField as keyof CompleteContext];
-    let mfaUsed = false;
-    let mfaValid = false;
-    if (mfaType) {
-      const mfaService = mfaServices?.[mfaType];
-      if (!mfaService) {
-        logger.error(
-          `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - MFA service ${mfaType} not configured.`
-        );
-        throw new ApplicationError('Authentication failed.');
+    // the password is checked in the initiation step, so on its own the completion step is only valid as the MFA step
+    if (!mfaType) {
+      if (initiateStepResult) {
+        return { mfaUsed: false, mfaValid: false, valid: true };
       }
-      if (!mfaData) {
-        logger.error(
-          `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - no MFA data provided.`
-        );
-        throw new ApplicationError('Authentication failed.');
-      }
-      const mfaResult = await mfaService.complete(mfaData, {
-        ...(mfaOptions || {}),
-        context
-      });
-      mfaUsed = true;
-      mfaValid = mfaResult.valid;
+      logger.error(
+        `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - no MFA type provided for the completion step.`
+      );
+      throw new ApplicationError('Authentication failed.');
     }
-    return { mfaUsed, mfaValid, valid: true };
+    const mfaService = mfaServices?.[mfaType];
+    if (!mfaService) {
+      logger.error(
+        `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - MFA service ${mfaType} not configured.`
+      );
+      throw new ApplicationError('Authentication failed.');
+    }
+    if (!mfaData) {
+      logger.error(
+        `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - no MFA data provided.`
+      );
+      throw new ApplicationError('Authentication failed.');
+    }
+    const mfaResult = await mfaService.complete(mfaData, {
+      ...(mfaOptions || {}),
+      context
+    });
+    return { mfaUsed: true, mfaValid: mfaResult.valid, valid: true };
   }
 
   getUserAuthenticationConfig(): IAMAuthenticationUserLocalGetUserAuthenticationConfigResult {

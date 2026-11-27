@@ -1,4 +1,4 @@
-import { Controller, Injectable } from '@nestjs/common';
+import { Controller, Get, Injectable, Query } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
 import { AccessControlContext } from '@node-c/api-http';
@@ -40,5 +40,14 @@ export class APICoursePlatformDelegatedCoursesEntityController extends RESTAPIEn
       logger,
       reflector
     );
+  }
+
+  @Get('count')
+  async count(@Query() query: FindDto): Promise<number> {
+    const { result } = await this.domainEntityService.find({
+      ...query,
+      findAll: true
+    });
+    return result.items.length;
   }
 }

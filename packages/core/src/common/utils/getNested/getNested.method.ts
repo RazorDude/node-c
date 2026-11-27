@@ -35,6 +35,8 @@ export function getNested<ReturnData = unknown>(
   let currentPath = '';
   for (let i = 0; i < fieldDataLength; i++) {
     let innerElementName = fieldData[i];
+    // the paths keep the escape signs, so that setNested treats an escaped element as a single key as well
+    let pathElementName = innerElementName;
     // logic for handling Sequelize-style $foo.bar$ - should be treated as a single element
     if (innerElementName.charAt(0) === '$') {
       let closingBracketFound = false;
@@ -57,6 +59,7 @@ export function getNested<ReturnData = unknown>(
           innerElementName += `.${fieldData[j]}`;
         }
         i = closingBracketIndex;
+        pathElementName = innerElementName;
         if (removeNestedFieldEscapeSign) {
           innerElementName = innerElementName
             .replace(regExps.leadingDollar, '')
@@ -65,9 +68,14 @@ export function getNested<ReturnData = unknown>(
       }
     }
     const nextElement = (currentElement as GenericObject)[innerElementName];
-    currentPath += `${currentPath.length > 0 ? '.' : ''}${innerElementName}`;
+    currentPath += `${currentPath.length > 0 ? '.' : ''}${pathElementName}`;
     if (typeof nextElement === 'undefined') {
       paths.push(currentPath);
+      break;
+    }
+    // a null has no fields to read, so the rest of the path points to a missing value
+    if (nextElement === null && i < fieldDataLength - 1) {
+      paths.push(`${currentPath}.${fieldData.slice(i + 1).join('.')}`);
       break;
     }
     // if the next element is an array, prepare to return an array of the inner items

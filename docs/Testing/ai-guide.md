@@ -20,4 +20,11 @@ Checklists for working on the e2e suite. See [End-to-end tests](./e2e.md) for th
 
 ## Coverage
 
-`npm run test` collects V8 coverage from the running apps into `coverage/results-data`. `npm run test:report-coverage` prints the text report and writes the HTML one to `coverage/report`. Migrations, seeds and a few generated or CLI files are excluded.
+`npm run test` collects V8 coverage from the running apps and the startup variant scripts into `coverage/results-data`. `npm run test:report-coverage` prints the text report, writes the HTML one to `coverage/report` and exits with an error when any category is below 90%. Migrations, seeds and a few generated or CLI files are excluded.
+
+When adding code to the framework, add the e2e cases that reach it in the same change:
+
+1. A path that needs a config the running apps can't have (a missing setting, a broken auth service config) gets a test-app service or route with that config, like the `oauth2No*` services of the SSO app and the `userLocal*` consumers of the federated API.
+2. A path that only runs at startup, or without a server, gets a variant in one of the `apps/test/src/scripts` scripts and a case in `00.general.e2e.spec.ts`. The script must exit on its own, or no coverage is written.
+3. A path that depends on a token's expiry or content gets a forged token (`signTestToken`).
+4. Find the uncovered branches in the HTML report: `missing-if-branch` and `cbranch-no` mark them.
