@@ -2,6 +2,7 @@
 *.env
 *.tsbuildinfo
 .claude
+!.claude/CLAUDE.md
 .vscode
 assets
 coverage

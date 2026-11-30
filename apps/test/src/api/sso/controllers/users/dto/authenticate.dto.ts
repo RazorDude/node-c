@@ -9,6 +9,7 @@ import {
   IsBoolean,
   IsDefined,
   IsNotEmpty,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
@@ -37,6 +38,26 @@ export class SSOUsersAuthenticateAuthDto extends GenericObjectClass {
   @IsString()
   @IsNotEmpty()
   codeVerifier?: string;
+
+  @IsOptional()
+  @IsString()
+  externalAccessToken?: string;
+
+  @IsNumber()
+  @IsOptional()
+  externalAccessTokenExpiresIn?: number;
+
+  @IsOptional()
+  @IsString()
+  externalIdToken?: string;
+
+  @IsOptional()
+  @IsString()
+  externalRefreshToken?: string;
+
+  @IsNumber()
+  @IsOptional()
+  externalRefreshTokenExpiresIn?: number;
 
   @IsOptional()
   @IsString()

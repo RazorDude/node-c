@@ -91,6 +91,8 @@ Key things to keep in mind:
   -`connectionName` - the unique name of the connection, generated automatically.
   - `failOnConnectionError` - default `true`. When `false`, a failed connection is logged and retried every minute
   - `typeormExtraOptions` - additional options for the typeorm constructor.
+  - `relationColumnAliasesDepth` - how many levels of relations are walked for the aliased columns of the related entities (columns whose database name differs from their property name), so that filters like `courseType.name` use the database column. Default `5`; `0` walks none.
+  - `settingsPerEntity.<entityName>` - the entity service settings of each entity, such as `processFiltersAllowedFieldsEnabled` and `processInputAllowedFieldsEnabled`.
 - The credentials come from the environment, rather than the config file (see [Configuration](../Fundamentals/configuration.md)).
 
 ### Datasource files and migrations

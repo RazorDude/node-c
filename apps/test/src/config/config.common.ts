@@ -279,11 +279,17 @@ export const appConfigCommon: AppConfigCommon = {
     cacheHashmap: {
       defaultTTL: 3600,
       settingsPerEntity: {
-        course: { processFiltersAllowedFieldsEnabled: true }
+        course: {
+          processFiltersAllowedFieldsEnabled: true,
+          validationSettings: {
+            forbidUnknownValues: false,
+            isEnabled: true,
+            throwErrorOnExtraProperies: true
+          }
+        }
       },
       storeKey: Constants.DATA_CACHE_HASHMAP_STORE_KEY,
-      type: NoSQLType.Redis,
-      validationSettings: { isEnabled: true, throwErrorOnExtraProperies: true }
+      type: NoSQLType.Redis
     },
     cacheAuth: {
       // clusterMode: true,
@@ -315,6 +321,7 @@ export const appConfigCommon: AppConfigCommon = {
     db: {
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,
       // failOnConnectionError: false,
+      relationColumnAliasesDepth: 3,
       settingsPerEntity: {
         course: { processInputAllowedFieldsEnabled: true }
       },

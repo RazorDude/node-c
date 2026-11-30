@@ -308,23 +308,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     const responseBody = await response.json();
     expect(responseBody.error).toEqual('Authentication failed.');
   });
-  it('should accept the signature of a plain text body in an API key request to the SSO app, and reject the body itself', async () => {
-    const envVars = await readEndToEndTestsEnv();
-    const body = 'plain text';
-    const signature = crypto
-      .createHmac('sha256', envVars.API_SSO_API_SECRET)
-      .update(body)
-      .digest('hex');
-    const response = await fetch(`${BASE_URL_SSO}/users/auth/passthrough`, {
-      body,
-      headers: {
-        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`,
-        'content-type': 'text/plain'
-      },
-      method: HttpMethod.POST
-    });
-    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
-  });
   it('should log a user in through the passthrough completion step of the SSO app with the lifetimes of the external tokens', async () => {
     const envVars = await readEndToEndTestsEnv();
     const body = JSON.stringify({

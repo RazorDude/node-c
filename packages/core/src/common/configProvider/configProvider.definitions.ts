@@ -285,6 +285,7 @@ export interface AppConfigCommonDataNoSQLEntityServiceSettings extends AppConfig
 }
 
 export interface AppConfigCommonDataNoSQLValidationSettings {
+  forbidUnknownValues?: boolean;
   throwErrorOnExtraProperies?: boolean;
   isEnabled?: boolean;
   whitelistProperties?: boolean;
@@ -292,6 +293,7 @@ export interface AppConfigCommonDataNoSQLValidationSettings {
 
 export interface AppConfigCommonDataRDB extends AppConfigCommonData {
   connectionName: string;
+  relationColumnAliasesDepth?: number;
   type: RDBType;
 }
 

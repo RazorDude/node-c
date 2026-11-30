@@ -34,25 +34,20 @@ export abstract class DataEntityService<
   Data extends DataDefaultData<Entity> = DataDefaultData<Entity>
 > {
   protected settings: AppConfigCommonDataEntityServiceSettings;
-  protected settingsPerEntity: Partial<
-    Record<string, AppConfigCommonDataEntityServiceSettings>
-  >;
 
   constructor(
     protected configProvider: ConfigProviderService,
     protected dataModuleName: string,
-    protected logger: LoggerService
+    protected logger: LoggerService,
+    protected entityName: string
   ) {
-    const dataModuleConfig = configProvider.config.data[
+    const { settingsPerEntity } = configProvider.config.data[
       dataModuleName
     ] as AppConfigCommonData;
-    this.settings = dataModuleConfig;
-    this.settingsPerEntity = dataModuleConfig.settingsPerEntity || {};
-  }
-
-  // the subclasses add the settings of their entity from settingsPerEntity, since the entity isn't known here
-  protected getSettings(): AppConfigCommonDataEntityServiceSettings {
-    return this.settings;
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    if (!this.settings) {
+      this.settings = settingsPerEntity?.[entityName] || {};
+    }
   }
 
   public bulkCreate(
@@ -126,7 +121,7 @@ export abstract class DataEntityService<
     data: DataObject | DataObject[],
     options: ProcessObjectAllowedFieldsOptions
   ): Promise<DataObject | DataObject[]> {
-    const settings = this.getSettings();
+    const { settings } = this;
     const { allowedFields, isEnabled, objectType } = options;
     if (
       isEnabled === false ||

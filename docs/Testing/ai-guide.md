@@ -25,6 +25,6 @@ Checklists for working on the e2e suite. See [End-to-end tests](./e2e.md) for th
 When adding code to the framework, add the e2e cases that reach it in the same change:
 
 1. A path that needs a config the running apps can't have (a missing setting, a broken auth service config) gets a test-app service or route with that config, like the `oauth2No*` services of the SSO app and the `userLocal*` consumers of the federated API.
-2. A path that only runs at startup, or without a server, gets a variant in one of the `apps/test/src/scripts` scripts and a case in `00.general.e2e.spec.ts`. The script must exit on its own, or no coverage is written.
+2. A path that only runs at startup, or without a server, gets a variant in one of the `apps/test/test/e2e/scripts` scripts and a case in `00.general.e2e.spec.ts`. The script must exit on its own, or no coverage is written.
 3. A path that depends on a token's expiry or content gets a forged token (`signTestToken`).
 4. Find the uncovered branches in the HTML report: `missing-if-branch` and `cbranch-no` mark them.

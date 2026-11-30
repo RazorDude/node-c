@@ -178,7 +178,7 @@ export function runStartupVariant(
       [
         path.resolve(
           import.meta.dirname,
-          `../../../dist/scripts/${scriptName}.js`
+          `../../../dist/e2eScripts/${scriptName}.js`
         )
       ],
       {

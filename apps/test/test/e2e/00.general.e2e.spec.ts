@@ -219,7 +219,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       expect(output).toContain(`Unknown ${variantEnvKey}`);
     }
   }, 60000);
-  // the Redis store variants are in apps/test/src/scripts/startWithRedisStoreVariant.ts - none of them can connect
+  // the Redis store variants are in apps/test/test/e2e/scripts/startWithRedisStoreVariant.ts - none of them can connect
   it('should start when the Redis store fails to connect and failOnConnectionError is false', async () => {
     const variantsEnv: Record<string, string>[] = [
       {
@@ -275,7 +275,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       expect(exitCode).not.toEqual(0);
     }
   }, 60000);
-  // the data module variants are in apps/test/src/scripts/startWithDataModuleVariant.ts - the connection settings below
+  // the data module variants are in apps/test/test/e2e/scripts/startWithDataModuleVariant.ts - the connection settings below
   // have no DB server
   it('should start when a data module fails to connect and failOnConnectionError is false, or when it makes no connection', async () => {
     const variants = [
@@ -320,7 +320,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       expect(output).toContain('ECONNREFUSED');
     }
   }, 60000);
-  // the app variants are in apps/test/src/scripts/startWithAppVariant.ts
+  // the app variants are in apps/test/test/e2e/scripts/startWithAppVariant.ts
   it('should start the apps of the start options variants', async () => {
     // the apiAuthorization* variants request their own API once, with incomplete authorization services
     const expectedOutputByVariant: Record<string, string> = {

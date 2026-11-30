@@ -6,7 +6,6 @@ import { LoggerService } from '../../common/logger/logger.service.js';
 import {
   DataDefaultData,
   DataFindResults,
-  DataSaveOnConflict,
   DataSelectOperator
 } from '../../data/entityService/data.entity.service.definitions.js';
 import { DataEntityService } from '../../data/entityService/data.entity.service.js';
@@ -235,10 +234,9 @@ export class DomainEntityService<
       // undefined when the service isn't one of the additional services
       const dataFromAdditionalService = resultsByService[serviceName];
       if (dataFromAdditionalService?.items.length) {
-        // the first service may already have some of the items, so they're updated rather than created
         const bulkCreateResult = await firstService.bulkCreate(
           dataFromAdditionalService.items,
-          { onConflict: DataSaveOnConflict.Update, ...saveOptions }
+          saveOptions
         );
         if (useResultsForFirstServiceReturnData && !hasFirstServiceResult) {
           result = dataFromAdditionalService;
@@ -302,10 +300,7 @@ export class DomainEntityService<
         saveAdditionalResultsInFirstService;
       const dataFromAdditionalService = resultsByService[serviceName];
       if (dataFromAdditionalService) {
-        await firstService.create(dataFromAdditionalService, {
-          onConflict: DataSaveOnConflict.Update,
-          ...saveOptions
-        });
+        await firstService.create(dataFromAdditionalService, saveOptions);
         if (useResultsForFirstServiceReturnData && !hasFirstServiceResult) {
           result = dataFromAdditionalService;
         }

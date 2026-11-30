@@ -73,9 +73,8 @@ export function getNested<ReturnData = unknown>(
       paths.push(currentPath);
       break;
     }
-    // a null has no fields to read, so the rest of the path points to a missing value
     if (nextElement === null && i < fieldDataLength - 1) {
-      paths.push(`${currentPath}.${fieldData.slice(i + 1).join('.')}`);
+      paths.push(field);
       break;
     }
     // if the next element is an array, prepare to return an array of the inner items

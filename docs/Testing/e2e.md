@@ -100,7 +100,7 @@ The Okta logins use the `oktaMock` API of the reference app (`apps/test/src/api/
 
 ### Startup variants
 
-`runStartupVariant(scriptName, env, timeout)` runs one of the scripts in `apps/test/src/scripts` (built to `apps/test/dist/scripts`) as a separate process and returns its exit code and output. The scripts start the framework with configs that the running apps can't have: data modules and Redis stores without a server, unsupported database types, apps without an API config or listener, and API modules with incomplete authorization services. The cases are in `00.general.e2e.spec.ts`.
+`runStartupVariant(scriptName, env, timeout)` runs one of the scripts in `apps/test/test/e2e/scripts` (built to `apps/test/dist/e2eScripts` by `tsconfig.scripts.json`) as a separate process and returns its exit code and output. The scripts start the framework with configs that the running apps can't have: data modules and Redis stores without a server, unsupported database types, apps without an API config or listener, and API modules with incomplete authorization services. The cases are in `00.general.e2e.spec.ts`.
 
 - The process gets `NODE_V8_COVERAGE` from `runStartupVariant`, so its coverage is part of the report. V8 writes the coverage only when the process exits on its own - a script that has to be killed (for example one that keeps reconnecting) writes none.
 - Each script picks its variant from an env var (`APP_VARIANT`, `DATA_MODULE_VARIANT`, `REDIS_STORE_VARIANT`) and throws for an unknown one.

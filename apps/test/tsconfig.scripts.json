@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "incremental": false,
+    "outDir": "./dist/e2eScripts",
+    "rootDir": "./test/e2e/scripts"
+  },
+  "include": ["./test/e2e/scripts"],
+  "exclude": ["./node_modules", "./dist", "./dist-tests"]
+}

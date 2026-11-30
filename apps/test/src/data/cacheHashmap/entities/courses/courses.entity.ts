@@ -1,4 +1,8 @@
-import { type EntitySchema, EntitySchemaColumnType } from '@node-c/data-redis';
+import {
+  type EntitySchema,
+  EntitySchemaColumnType,
+  EntitySchemaColumnValidationType
+} from '@node-c/data-redis';
 
 import {
   type RedisEntity,
@@ -18,7 +22,9 @@ export const DataCacheHashmapCourseSchema: EntitySchema = {
     ...defaultSchema.columns,
     courseType: {
       type: EntitySchemaColumnType.Object,
-      validationProperties: [{ type: 'nestedValidation' }]
+      validationProperties: [
+        { type: EntitySchemaColumnValidationType.NestedValidation }
+      ]
     },
     courseTypeId: {
       type: EntitySchemaColumnType.Integer
@@ -26,7 +32,10 @@ export const DataCacheHashmapCourseSchema: EntitySchema = {
     name: {
       type: EntitySchemaColumnType.String,
       validationProperties: [
-        { message: 'The name of the course is required.', type: 'isDefined' }
+        {
+          message: 'The name of the course is required.',
+          type: EntitySchemaColumnValidationType.IsDefined
+        }
       ]
     }
   }

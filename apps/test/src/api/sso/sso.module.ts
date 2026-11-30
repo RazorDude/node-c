@@ -1,4 +1,4 @@
-import { type MiddlewareConsumer, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 
 import {
   HTTPAPIModule as BaseHTTPAPIModule,
@@ -6,11 +6,10 @@ import {
   Constants as NodeCConstants
 } from '@node-c/api-http';
 
-import express from 'express';
-
 import { Constants } from '../../common/definitions/common.constants.js';
 import { DomainIAMAuthenticationManagerService } from '../../domain/iam/services/authenticationManager/authenticationManager.service.js';
 import { DomainIAMAuthorizationService } from '../../domain/iam/services/authorization/authorization.service.js';
+import { DomainIAMTokenManagerService } from '../../domain/iam/services/tokenManager/tokenManager.service.js';
 import * as FolderData from './controllers/sso.controllers.js';
 
 @Module({})
@@ -31,13 +30,8 @@ export class APISSOModule extends BaseHTTPAPIModule {
       },
       {
         provide: NodeCConstants.AUTHORIZATION_MIDDLEWARE_TOKEN_MANAGER_SERVICE,
-        useExisting: Constants.DOMAIN_IAM_TOKEN_MANAGER_SERVICE_INJECTION_TOKEN
+        useExisting: DomainIAMTokenManagerService
       }
     ]
   };
-
-  configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(express.text()).forRoutes('*');
-    super.configure(consumer);
-  }
 }

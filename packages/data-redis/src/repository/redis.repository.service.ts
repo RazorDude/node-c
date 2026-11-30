@@ -19,7 +19,6 @@ import {
   ValidateNested,
   ValidatePromise,
   type ValidationOptions,
-  type ValidationSchema,
   validate
 } from 'class-validator';
 import ld from 'lodash';
@@ -28,7 +27,19 @@ import { v4 as uuid } from 'uuid';
 import { Constants } from '../common/definitions/common.constants.js';
 import { RedisStoreService } from '../store/redis.store.service.js';
 
-import * as RedisRepositoryDefinitions from './redis.repository.definitions.js';
+import {
+  type EntitySchema,
+  EntitySchemaColumnType,
+  EntitySchemaColumnValidationProperty,
+  EntitySchemaColumnValidationType,
+  FilterItemOptions,
+  GetValuesFromResultsOptions,
+  PrepareOptions,
+  RepositoryFindOptions,
+  RepositoryFindPrivateOptions,
+  SaveOptions,
+  SaveOptionsOnConflict
+} from './redis.repository.definitions.js';
 
 const DEFAULT_PER_PAGE_COUNT = 100;
 
@@ -78,7 +89,7 @@ export class RedisRepositoryService<Entity> {
     protected _dataModuleName: string,
     protected logger: LoggerService,
     @Inject(Constants.REDIS_REPOSITORY_SCHEMA)
-    protected schema: RedisRepositoryDefinitions.EntitySchema,
+    protected schema: EntitySchema,
     protected store: RedisStoreService
   ) {
     const {
@@ -89,6 +100,7 @@ export class RedisRepositoryService<Entity> {
       validationSettings
     } = configProvider.config.data[_dataModuleName] as AppConfigDataNoSQL;
     const { columns, name: entityName } = schema;
+    const settingsForEntity = settingsPerEntity?.[entityName] || {};
     const columnNames: string[] = [];
     const innerPrimaryKeys: string[] = [];
     const innerPrimaryKeysMap: GenericObject<boolean> = {};
@@ -97,8 +109,9 @@ export class RedisRepositoryService<Entity> {
     // registerSchema's metadata is global and breaks the validation of every decorated class, such as the DTOs
     const validationClass = { [entityName]: class {} }[entityName];
     for (const columnName in columns) {
-      const { isInnerPrimary, primary, primaryOrder, validationProperties } =
-        columns[columnName];
+      const columnOptions = columns[columnName];
+      const { isInnerPrimary, primary, primaryOrder } = columnOptions;
+      const validationProperties = columnOptions.validationProperties || [];
       columnNames.push(columnName);
       if (primary) {
         if (typeof primaryOrder === 'undefined') {
@@ -112,13 +125,13 @@ export class RedisRepositoryService<Entity> {
         innerPrimaryKeys.push(columnName);
         innerPrimaryKeysMap[columnName] = true;
       }
-      validationProperties?.forEach((validationItem) => {
+      for (const validationItem of validationProperties) {
         RedisRepositoryService.getValidationDecorator(
           entityName,
           columnName,
           validationItem
         )(validationClass.prototype, columnName);
-      });
+      }
     }
     this._columnNames = columnNames;
     this._innerPrimaryKeys = innerPrimaryKeys;
@@ -128,9 +141,9 @@ export class RedisRepositoryService<Entity> {
         columns[columnName0].primaryOrder! - columns[columnName1].primaryOrder!
     );
     this._primaryKeysMap = primaryKeysMap;
-    this.defaultTTL = settingsPerEntity?.[entityName]?.ttl || defaultTTL;
+    this.defaultTTL = settingsForEntity.ttl || defaultTTL;
     const entityDefaultIndividualSearchEnabled =
-      settingsPerEntity?.[entityName]?.defaultIndividualSearchEnabled;
+      settingsForEntity.defaultIndividualSearchEnabled;
     if (typeof entityDefaultIndividualSearchEnabled !== 'undefined') {
       this.defaultIndividualSearchEnabled =
         entityDefaultIndividualSearchEnabled;
@@ -142,16 +155,13 @@ export class RedisRepositoryService<Entity> {
     this.storeDelimiter = storeDelimiter || Constants.DEFAULT_STORE_DELIMITER;
     this.validationClass = validationClass;
     this.validationSettings =
-      settingsPerEntity?.[entityName]?.validationSettings ||
-      validationSettings ||
-      {};
+      settingsForEntity.validationSettings || validationSettings || {};
   }
 
-  // class-validator silently skips the other schema types, such as isString
   protected static getValidationDecorator(
     entityName: string,
     columnName: string,
-    validationItem: ValidationSchema['properties'][string][number]
+    validationItem: EntitySchemaColumnValidationProperty
   ): PropertyDecorator {
     const { always, constraints, each, groups, message, type } = validationItem;
     const options: ValidationOptions = {
@@ -161,31 +171,36 @@ export class RedisRepositoryService<Entity> {
       ...(typeof message === 'string' ? { message } : {})
     };
     const condition = constraints?.[0];
-    if (type === 'conditionalValidation' && typeof condition === 'function') {
+    if (type === EntitySchemaColumnValidationType.ConditionalValidation) {
+      if (typeof condition !== 'function') {
+        throw new ApplicationError(
+          `At schema "${entityName}", column "${columnName}": the first constraint of a conditional validation must be its condition function.`
+        );
+      }
       return ValidateIf(condition, options);
     }
-    if (type === 'isDefined') {
+    if (type === EntitySchemaColumnValidationType.IsDefined) {
       return IsDefined(options);
     }
-    if (type === 'nestedValidation') {
+    if (type === EntitySchemaColumnValidationType.NestedValidation) {
       return ValidateNested(options);
     }
-    if (type === 'promiseValidation') {
+    if (type === EntitySchemaColumnValidationType.PromiseValidation) {
       return ValidatePromise(options);
     }
-    if (type === 'whitelistValidation') {
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    if (type === EntitySchemaColumnValidationType.WhitelistValidation) {
       return Allow(options);
     }
     throw new ApplicationError(
-      `At schema "${entityName}", column "${columnName}": unsupported validation type "${type}". The supported types ` +
-        'are conditionalValidation (with the condition function as its first constraint), isDefined, ' +
-        'nestedValidation, promiseValidation and whitelistValidation.'
+      // oxlint-disable-next-line typescript/restrict-template-expressions
+      `At schema "${entityName}", column "${columnName}": invalid validation type ${type}.`
     );
   }
 
   async find<ResultItem extends Entity | string = Entity>(
-    options: RedisRepositoryDefinitions.RepositoryFindOptions,
-    privateOptions?: RedisRepositoryDefinitions.RepositoryFindPrivateOptions
+    options: RepositoryFindOptions,
+    privateOptions?: RepositoryFindPrivateOptions
   ): Promise<{ items: ResultItem[]; more: boolean }> {
     const { primaryKeys, schema, store, storeDelimiter } = this;
     const { name: entityName, storeKey: entityStoreKey } = schema;
@@ -404,7 +419,7 @@ export class RedisRepositoryService<Entity> {
   protected filterItem<Item>(
     item: Item,
     filters: GenericObject<unknown>,
-    options?: RedisRepositoryDefinitions.FilterItemOptions
+    options?: FilterItemOptions
   ): boolean {
     if (typeof item === 'undefined' || item === null) {
       return false;
@@ -446,7 +461,7 @@ export class RedisRepositoryService<Entity> {
   // here into a big for-loop
   protected getValuesFromResults<ResultItem>(
     inputData: ResultItem[],
-    options?: RedisRepositoryDefinitions.GetValuesFromResultsOptions
+    options?: GetValuesFromResultsOptions
   ): { indexes: number[]; resultItems: ResultItem[] } {
     const { primaryKeysMap, schema } = this;
     const { isArray, nestedObjectContainerPath } = schema;
@@ -498,7 +513,7 @@ export class RedisRepositoryService<Entity> {
 
   protected async prepare(
     data: Entity | Entity[],
-    options?: RedisRepositoryDefinitions.PrepareOptions
+    options?: PrepareOptions
   ): Promise<{ data: Entity | Entity[]; storeEntityKey: string }> {
     const { columnNames, primaryKeys, schema, store, storeDelimiter } = this;
     const {
@@ -507,7 +522,7 @@ export class RedisRepositoryService<Entity> {
       name: entityName,
       storeKey: entityStoreKey
     } = schema;
-    const opt = options || ({} as RedisRepositoryDefinitions.PrepareOptions);
+    const opt = options || ({} as PrepareOptions);
     const {
       generatePrimaryKeys,
       onConflict: optOnConflict,
@@ -515,8 +530,7 @@ export class RedisRepositoryService<Entity> {
     } = opt;
     // a string, since an invalid value can come from the options - it's handled below
     const onConflict: string =
-      optOnConflict ||
-      RedisRepositoryDefinitions.SaveOptionsOnConflict.ThrowError;
+      optOnConflict || SaveOptionsOnConflict.ThrowError;
     let allPKValuesExist = true;
     let preparedData = ld.cloneDeep(data) as GenericObject | GenericObject[];
     let storeEntityKey = '';
@@ -538,9 +552,7 @@ export class RedisRepositoryService<Entity> {
         if (valueExists) {
           storeEntityKey += `${value}${storeDelimiter}`;
           // update the current max value in the index
-          if (
-            type === RedisRepositoryDefinitions.EntitySchemaColumnType.Integer
-          ) {
+          if (type === EntitySchemaColumnType.Integer) {
             const incrementKey = `increment${storeDelimiter}${entityStoreKey}${storeDelimiter}${columnName}`;
             const currentMaxValue =
               (await store.get<number>(incrementKey, {
@@ -562,9 +574,7 @@ export class RedisRepositoryService<Entity> {
               'or isArray is set to true.'
           );
         }
-        if (
-          type === RedisRepositoryDefinitions.EntitySchemaColumnType.Integer
-        ) {
+        if (type === EntitySchemaColumnType.Integer) {
           const incrementKey = `increment${storeDelimiter}${entityStoreKey}${storeDelimiter}${columnName}`;
           let currentMaxValue =
             (await store.get<number>(incrementKey, {
@@ -577,7 +587,7 @@ export class RedisRepositoryService<Entity> {
           storeEntityKey += `${currentMaxValue}${storeDelimiter}`;
           continue;
         }
-        if (type === RedisRepositoryDefinitions.EntitySchemaColumnType.UUIDV4) {
+        if (type === EntitySchemaColumnType.UUIDV4) {
           let newValue = uuid();
           if (storeDelimiter === '-') {
             newValue = newValue.replace(/-/gu, '_');
@@ -607,17 +617,23 @@ export class RedisRepositoryService<Entity> {
       );
     }
     if (optValidate) {
-      const { throwErrorOnExtraProperies, whitelistProperties } =
-        this.validationSettings;
+      const {
+        forbidUnknownValues,
+        throwErrorOnExtraProperies,
+        whitelistProperties
+      } = this.validationSettings;
       const itemsToValidate = Array.isArray(preparedData)
         ? preparedData
         : [preparedData];
       const validatedItems: GenericObject[] = [];
       for (const itemToValidate of itemsToValidate) {
         // class-validator's whitelisting would also reject the fields of the nested objects
-        const extraProperties = Object.keys(itemToValidate).filter(
-          (key) => !columnNames.includes(key)
-        );
+        const extraProperties: string[] = [];
+        for (const key in itemToValidate) {
+          if (!Object.hasOwn(columns, key)) {
+            extraProperties.push(key);
+          }
+        }
         if (throwErrorOnExtraProperies && extraProperties.length > 0) {
           throw new ApplicationError(
             `[RedisRepositoryService ${entityName}][Validation Error]: The properties ${extraProperties.join(', ')} aren't columns of the schema.`
@@ -630,15 +646,20 @@ export class RedisRepositoryService<Entity> {
             : itemToValidate
         );
         const validationErrors = await validate(instance, {
-          // the nested plain objects have no validation metadata of their own
-          forbidUnknownValues: false
+          forbidUnknownValues
         });
         if (validationErrors.length > 0) {
-          const validationErrorMessages = validationErrors.map((error) =>
-            error.toString(false, false, '', true)
-          );
+          let validationErrorMessages = '';
+          for (const validationError of validationErrors) {
+            validationErrorMessages += validationError.toString(
+              false,
+              false,
+              '',
+              true
+            );
+          }
           throw new ApplicationError(
-            `[RedisRepositoryService ${entityName}][Validation Error]: ${validationErrorMessages.join('\n')}`
+            `[RedisRepositoryService ${entityName}][Validation Error]: ${validationErrorMessages}`
           );
         }
         validatedItems.push({ ...instance });
@@ -649,9 +670,7 @@ export class RedisRepositoryService<Entity> {
     }
     // TODO: make cases other than SaveOptionsOnConflict.DoNothing work with isArray
     if (
-      (onConflict !==
-        RedisRepositoryDefinitions.SaveOptionsOnConflict.DoNothing ||
-        isArray) &&
+      (onConflict !== SaveOptionsOnConflict.DoNothing || isArray) &&
       allPKValuesExist
     ) {
       const fullStoreEntityKey = `${entityStoreKey}${storeDelimiter}${storeEntityKey}`;
@@ -659,10 +678,7 @@ export class RedisRepositoryService<Entity> {
         withValues: false
       });
       if (hasValue) {
-        if (
-          onConflict ===
-          RedisRepositoryDefinitions.SaveOptionsOnConflict.ThrowError
-        ) {
+        if (onConflict === SaveOptionsOnConflict.ThrowError) {
           throw new ApplicationError(
             `[RedisRepositoryService ${entityName}][Unique Error]: An entry already exists for key ${storeEntityKey}.`
           );
@@ -672,16 +688,10 @@ export class RedisRepositoryService<Entity> {
         >(fullStoreEntityKey, {
           parseToJSON: true
         });
-        if (
-          onConflict === RedisRepositoryDefinitions.SaveOptionsOnConflict.Update
-        ) {
+        if (onConflict === SaveOptionsOnConflict.Update) {
           // TODO: make this work using getValuesFromResults
           preparedData = ld.merge(existingData, preparedData);
-        } else if (
-          onConflict ===
-            RedisRepositoryDefinitions.SaveOptionsOnConflict.DoNothing &&
-          isArray
-        ) {
+        } else if (onConflict === SaveOptionsOnConflict.DoNothing && isArray) {
           if (Array.isArray(existingData) && existingData.length > 0) {
             const innerFilters: GenericObject = {};
             columnNames.forEach((fieldName) => {
@@ -736,7 +746,7 @@ export class RedisRepositoryService<Entity> {
 
   async save<ResultItem extends Entity | string = Entity>(
     data: Entity | Entity[],
-    options?: RedisRepositoryDefinitions.SaveOptions
+    options?: SaveOptions
   ): Promise<ResultItem[]> {
     const {
       defaultTTL,
@@ -759,12 +769,12 @@ export class RedisRepositoryService<Entity> {
       transactionId,
       ttl,
       validate: performValidation
-    } = options || ({} as RedisRepositoryDefinitions.SaveOptions);
+    } = options || ({} as SaveOptions);
     const actualData = Array.isArray(data) ? data : [data];
     if (optDelete) {
-      const prepareOptions: RedisRepositoryDefinitions.PrepareOptions = {
+      const prepareOptions: PrepareOptions = {
         generatePrimaryKeys: false,
-        onConflict: RedisRepositoryDefinitions.SaveOptionsOnConflict.DoNothing,
+        onConflict: SaveOptionsOnConflict.DoNothing,
         validate: false
       };
       const deleteKeys: string[] = [];
@@ -863,7 +873,7 @@ export class RedisRepositoryService<Entity> {
     }
     // TODO: create and update in arrays and nestedObjects
     // TODO: differenatiate between create and update based on generatePrimaryKeys
-    const prepareOptions: RedisRepositoryDefinitions.PrepareOptions = {
+    const prepareOptions: PrepareOptions = {
       generatePrimaryKeys,
       onConflict,
       validate: performValidation

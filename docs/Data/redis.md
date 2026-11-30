@@ -40,10 +40,11 @@ flowchart LR
 | `useHashmap` | See above. Default `true` |
 | `defaultTTL` | Item TTL in seconds (only without `useHashmap`) |
 | `defaultIndividualSearchEnabled` | Default for `individualSearch` |
-| `settingsPerEntity.<entityName>` | Per-entity overrides: `ttl`, `defaultIndividualSearchEnabled`, `validationSettings`. An entity's `validationSettings` replaces the module's whole object, so it needs its own `isEnabled` |
-| `validationSettings.isEnabled` | Validate the items against the schema's `validationProperties` on create and update |
-| `validationSettings.whitelistProperties` | Remove the item fields that aren't columns of the schema before saving |
-| `validationSettings.throwErrorOnExtraProperies` | Reject items with fields that aren't columns of the schema |
+| `settingsPerEntity.<entityName>` | Per-entity settings: `ttl` and `defaultIndividualSearchEnabled` (overriding the module's values), `validationSettings` and the allowed-fields settings |
+| `settingsPerEntity.<entityName>.validationSettings.isEnabled` | Validate the items against the schema's `validationProperties` on create and update |
+| `settingsPerEntity.<entityName>.validationSettings.whitelistProperties` | Remove the item fields that aren't columns of the schema before saving |
+| `settingsPerEntity.<entityName>.validationSettings.throwErrorOnExtraProperies` | Reject items with fields that aren't columns of the schema |
+| `settingsPerEntity.<entityName>.validationSettings.forbidUnknownValues` | class-validator's `forbidUnknownValues`. Set it to `false` for columns with `nestedValidation`, since nested plain objects have no validation metadata |
 | `clusterMode` | Connect to a Redis cluster |
 | `sentinelMode`, `sentinelMasterName`, `sentinelRole`, `usePasswordForSentinelPassword` | Connect through Sentinel |
 | `failOnConnectionError` | Fail startup when the connection fails |

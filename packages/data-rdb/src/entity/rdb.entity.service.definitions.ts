@@ -53,6 +53,11 @@ export interface ProcessManyToManyColumnSettingsItem {
   targetColumnName?: string;
 }
 
+export interface RDBEntityServiceRelationItem {
+  propertyName: string;
+  type: unknown;
+}
+
 export interface ProcessRelationsDataOptions<Entity> {
   currentEntityItem: Entity;
   transactionManager?: RDBEntityManager;

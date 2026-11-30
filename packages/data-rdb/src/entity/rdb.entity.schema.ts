@@ -11,6 +11,7 @@ export interface RDBEntitySchema {
         | { deleteDate?: boolean; name?: string; primary?: boolean }
         | undefined;
     };
+    name: string;
     relations?: {
       [relationName: string]:
         | {

@@ -740,6 +740,27 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       'At least one filter field for deleting data is required.'
     );
   });
+  it('should delete the courses created in the hashmap cache with a generated id, a string id and a course type', async () => {
+    const courseIds = [1, 50, 5];
+    for (const courseId of courseIds) {
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+        {
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({
+            dataServices: ['cacheHashmap'],
+            filters: { id: courseId }
+          }),
+          method: HttpMethod.DELETE.toUpperCase()
+        }
+      );
+      expect(response.status).toEqual(HttpStatus.OK);
+      expect((await response.json()).result.count).toEqual(1);
+    }
+  });
   it('should delete a course in the hashmap cache - filter by id', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,

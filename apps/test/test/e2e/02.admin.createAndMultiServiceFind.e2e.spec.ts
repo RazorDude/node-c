@@ -526,8 +526,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       expect(idsToFind[id]).toEqual(true);
     }
   });
-  // search for courses in the cache and their counterparts in the DB (runOnFirstServiceResultOnly=false, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=false, filterByFirstServiceResultFields set to id)
-  it('should search for courses in the cache and their counterparts in the DB (runOnFirstServiceResultOnly=false, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=false, filterByFirstServiceResultFields set to id)', async () => {
+  it('should throw an error when saving the DB counterparts of courses that are already in the cache (runOnFirstServiceResultOnly=false, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=false, filterByFirstServiceResultFields set to id)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
         'dataServices[]=cache&dataServices[]=main&' +
@@ -546,32 +545,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
         method: HttpMethod.GET
       }
     );
-    // we expect multiple new items to be created
-    expect(response.status).toEqual(HttpStatus.OK);
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
     const responseBody = await response.json();
-    expect(responseBody).toHaveProperty('result');
-    expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items).toHaveLength(3);
-    const resultIdsToFind: Record<number, boolean> = {
-      1: false,
-      2: false,
-      4: false
-    };
-    responseBody.result.items.forEach((item: { id: number }) => {
-      if (resultIdsToFind[item.id] === false) {
-        resultIdsToFind[item.id] = true;
-      }
-    });
-    for (const id in resultIdsToFind) {
-      expect(resultIdsToFind[id]).toEqual(true);
-    }
-    expect(responseBody).toHaveProperty('resultsByService');
-    expect(responseBody.resultsByService).toHaveProperty('main');
-    expect(responseBody.resultsByService.main).toHaveProperty('items');
-    expect(responseBody.resultsByService.main.items).toHaveLength(3);
-    expect(responseBody.resultsByService.main.items[0].id).toEqual(4);
-    expect(responseBody.resultsByService.main.items[1].id).toEqual(2);
-    expect(responseBody.resultsByService.main.items[2].id).toEqual(1);
+    expect(responseBody.error).toEqual(
+      '[RedisRepositoryService course][Unique Error]: An entry already exists for key 4.'
+    );
     const responseCheck = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?dataServices[]=cache&findAll=true`,
       {
@@ -598,8 +576,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       expect(idsToFind[id]).toEqual(true);
     }
   });
-  // search for courses in the cache and create using the db data all of the entries found in the DB (runOnFirstServiceResultOnly=false, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=false, filterByFirstServiceResultFields not set)
-  it('should search for courses in the cache and create using the db data all of the entries found in the DB (runOnFirstServiceResultOnly=false, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=false, filterByFirstServiceResultFields not set)', async () => {
+  it('should search for courses in the cache and create using the db data all of the entries found in the DB that are not in the cache (runOnFirstServiceResultOnly=false, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=false, filterByFirstServiceResultFields not set)', async () => {
     const dataPreCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
       {
@@ -614,8 +591,12 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
         'dataServices[]=cache&dataServices[]=main&' +
+        'filters[id][]=1&filters[id][]=2&filters[id][]=3&filters[id][]=4&filters[id][]=6&' +
         'findAll=true&' +
         'individualSearch=false&' +
+        'optionsOverridesByService[main][filters][id][$not][]=1&' +
+        'optionsOverridesByService[main][filters][id][$not][]=2&' +
+        'optionsOverridesByService[main][filters][id][$not][]=4&' +
         'optionsOverridesByService[main][orderBy][id]=desc&' +
         'optionsOverridesByService[main][runOnNoFirstServiceResultOnly]=false&' +
         'saveAdditionalResultsInFirstService[serviceName]=main&' +
@@ -628,36 +609,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
         method: HttpMethod.GET
       }
     );
-    // we expect multiple new items to be created
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
-    expect(responseBody).toHaveProperty('result');
-    expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items).toHaveLength(5);
-    const resultIdsToFind: Record<number, boolean> = {
-      1: false,
-      2: false,
-      3: false,
-      4: false,
-      6: false
-    };
-    responseBody.result.items.forEach((item: { id: number }) => {
-      if (resultIdsToFind[item.id] === false) {
-        resultIdsToFind[item.id] = true;
-      }
-    });
-    for (const id in resultIdsToFind) {
-      expect(resultIdsToFind[id]).toEqual(true);
-    }
-    expect(responseBody).toHaveProperty('resultsByService');
-    expect(responseBody.resultsByService).toHaveProperty('main');
-    expect(responseBody.resultsByService.main).toHaveProperty('items');
-    expect(responseBody.resultsByService.main.items).toHaveLength(5);
+    expect(responseBody.resultsByService.main.items).toHaveLength(2);
     expect(responseBody.resultsByService.main.items[0].id).toEqual(6);
-    expect(responseBody.resultsByService.main.items[1].id).toEqual(4);
-    expect(responseBody.resultsByService.main.items[2].id).toEqual(3);
-    expect(responseBody.resultsByService.main.items[3].id).toEqual(2);
-    expect(responseBody.resultsByService.main.items[4].id).toEqual(1);
+    expect(responseBody.resultsByService.main.items[1].id).toEqual(3);
     const responseCheck = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?dataServices[]=cache&findAll=true`,
       {
@@ -1016,8 +972,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(responseBody.resultsByService.cache.items).toHaveLength(1);
     expect(responseBody.resultsByService.cache.items[0].id).toEqual(1);
   });
-  // this has to run first in the hashmap cache, since its id is generated from an increment key that doesn't exist yet
-  it('should bulk create a course with a generated id in the hashmap cache, and delete it again', async () => {
+  // this has to run first in the hashmap cache, since the increment key of its generated id doesn't exist yet
+  it('should bulk create a course with a generated id in the hashmap cache', async () => {
     const createResponse = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/bulk`,
       {
@@ -1036,24 +992,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     const createResponseBody = await createResponse.json();
     expect(createResponseBody.result).toHaveLength(1);
     expect(createResponseBody.result[0].id).toEqual(1);
-    const deleteResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
-      {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({
-          dataServices: ['cacheHashmap'],
-          filters: { id: 1 }
-        }),
-        method: HttpMethod.DELETE.toUpperCase()
-      }
-    );
-    expect(deleteResponse.status).toEqual(HttpStatus.OK);
-    expect((await deleteResponse.json()).result.count).toEqual(1);
   });
-  it('should create a course in the hashmap cache with an id sent as a string, and delete it again', async () => {
+  it('should create a course in the hashmap cache with an id sent as a string', async () => {
     const createResponse = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
@@ -1073,24 +1013,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       }
     );
     expect(createResponse.status).toEqual(HttpStatus.CREATED);
-    const deleteResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
-      {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({
-          dataServices: ['cacheHashmap'],
-          filters: { id: 50 }
-        }),
-        method: HttpMethod.DELETE.toUpperCase()
-      }
-    );
-    expect(deleteResponse.status).toEqual(HttpStatus.OK);
-    expect((await deleteResponse.json()).result.count).toEqual(1);
   });
-  // the cacheHashmap module validates the courses against the schema of apps/test/src/data/cacheHashmap/entities/courses
   it('should throw validation errors when creating courses in the hashmap cache with invalid data or fields that are not columns', async () => {
     const invalidCourses = [
       {
@@ -1130,7 +1053,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       expect(responseBody.error).toContain(expectedError);
     }
   });
-  it('should create a course with its course type in the hashmap cache, and delete it again', async () => {
+  it('should create a course with its course type in the hashmap cache', async () => {
     const createResponse = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
@@ -1156,22 +1079,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       id: 1,
       name: 'Free'
     });
-    const deleteResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
-      {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({
-          dataServices: ['cacheHashmap'],
-          filters: { id: 5 }
-        }),
-        method: HttpMethod.DELETE.toUpperCase()
-      }
-    );
-    expect(deleteResponse.status).toEqual(HttpStatus.OK);
-    expect((await deleteResponse.json()).result.count).toEqual(1);
   });
   it('should create a course in the hashmap cache directly', async () => {
     const response = await fetch(
@@ -1210,9 +1117,12 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     );
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
-    expect(responseBody.result.items).toHaveLength(1);
-    expect(responseBody.result.items[0].id).toEqual(4);
-    expect(responseBody.result.items[0].name).toEqual(
+    const itemsById: Record<string, TestCourse> = {};
+    for (const item of responseBody.result.items) {
+      itemsById[item.id] = item;
+    }
+    expect(Object.keys(itemsById)).toEqual(['1', '4', '5', '50']);
+    expect(itemsById[4].name).toEqual(
       'Cooking: A Day In Hell With Gordon Ramsey'
     );
   });

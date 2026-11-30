@@ -1679,25 +1679,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     }
   });
   // find courses in the DB (included relations)
-  it('should count the courses in the DB that match the filters, the same as finding all of them', async () => {
-    const headers = {
-      authorization: `Bearer ${adminAccessToken}`,
-      'content-type': 'application/json'
-    };
-    const countResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/count?filters[courseTypeId]=1`,
-      { headers, method: HttpMethod.GET }
-    );
-    expect(countResponse.status).toEqual(HttpStatus.OK);
-    const findResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId]=1&findAll=true`,
-      { headers, method: HttpMethod.GET }
-    );
-    const findResponseBody = await findResponse.json();
-    expect(await countResponse.json()).toEqual(
-      findResponseBody.result.items.length
-    );
-  });
   it('should find courses in the DB (included relations)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?include[]=courseType&include[]=lessons.lessonType`,

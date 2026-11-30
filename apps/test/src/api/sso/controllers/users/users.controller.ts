@@ -24,7 +24,6 @@ import { DomainIAMUsersService } from '../../../../domain/iam/services/users/use
 
 import { SSOUsersAuthenticateDto } from './dto/authenticate.dto.js';
 import { SSOUsersAuthenticateOAuth2CallbackDto } from './dto/authenticateOAuth2Callback.dto.js';
-import { SSOUsersAuthenticatePassthroughDto } from './dto/authenticatePassthrough.dto.js';
 
 // TODO: create user (signup)
 // TODO: logout
@@ -49,35 +48,6 @@ export class SSOUsersEntityController extends RESTAPIEntityController<
     reflector: Reflector
   ) {
     super(domainEntityService, {}, logger, reflector, ['find', 'findOne']);
-  }
-
-  // Passthrough authentication (as a provider) - completion step. The passthrough routes must be declared before the
-  // auth/:authType ones, since Express matches the routes in the order of their registration.
-  @Patch('auth/passthrough')
-  authenticateWithPassthroughComplete(
-    @Body()
-    body: SSOUsersAuthenticatePassthroughDto
-  ): ReturnType<DomainIAMAuthenticationManagerService['authenticate']> {
-    return this.domainAuthenticationManagerService.authenticate({
-      ...body,
-      auth: { ...body.auth, type: 'passthrough' },
-      mainFilterField: 'email',
-      step: AppConfigDomainIAMAuthenticationStep.Complete
-    });
-  }
-
-  // Passthrough authentication (as a provider) - initiation step
-  @Post('auth/passthrough')
-  authenticateWithPassthroughInitiate(
-    @Body()
-    body: SSOUsersAuthenticatePassthroughDto
-  ): ReturnType<DomainIAMAuthenticationManagerService['authenticate']> {
-    return this.domainAuthenticationManagerService.authenticate({
-      ...body,
-      auth: { ...body.auth, type: 'passthrough' },
-      mainFilterField: 'email',
-      step: AppConfigDomainIAMAuthenticationStep.Initiate
-    });
   }
 
   // Delegated or federated authentication - completion step

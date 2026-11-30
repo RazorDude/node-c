@@ -4,7 +4,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.scripts.json",
     "build:clean": "rm -rf dist/* && rm -f *.tsbuildinfo && npm run build",
     "build:watch": "npm run build -- -w",
     "build:watch:clean": "rm -rf dist/* && rm -f *.tsbuildinfo && npm run build:watch",

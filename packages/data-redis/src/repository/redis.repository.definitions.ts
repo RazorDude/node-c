@@ -14,8 +14,7 @@ export interface EntitySchema {
       primary?: boolean;
       primaryOrder?: number;
       type?: EntitySchemaColumnType;
-      // https://www.npmjs.com/package/class-validator/v/0.6.0#defining-validation-schema-without-decorators
-      validationProperties?: ValidationSchema['properties'][''];
+      validationProperties?: EntitySchemaColumnValidationProperty[];
     };
   };
   isArray?: boolean;
@@ -33,6 +32,21 @@ export enum EntitySchemaColumnType {
   String = 'string',
   TimestampTz = 'timestampTz',
   UUIDV4 = 'uuidv4'
+}
+
+export type EntitySchemaColumnValidationProperty = Omit<
+  ValidationSchema['properties'][string][number],
+  'type'
+> & { type: EntitySchemaColumnValidationType };
+
+// the types of a class-validator validation schema that class-validator runs
+export enum EntitySchemaColumnValidationType {
+  // the condition function is the first constraint
+  ConditionalValidation = 'conditionalValidation',
+  IsDefined = 'isDefined',
+  NestedValidation = 'nestedValidation',
+  PromiseValidation = 'promiseValidation',
+  WhitelistValidation = 'whitelistValidation'
 }
 
 export interface FilterItemOptions {

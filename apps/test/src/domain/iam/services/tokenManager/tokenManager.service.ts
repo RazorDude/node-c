@@ -16,9 +16,6 @@ import { DomainIAMTokensService } from '../tokens/tokens.service.js';
 
 @Injectable()
 export class DomainIAMTokenManagerService extends IAMTokenManagerService<DataCacheAuthToken> {
-  static readonly injectionToken =
-    Constants.DOMAIN_IAM_TOKEN_MANAGER_SERVICE_INJECTION_TOKEN;
-
   // oxlint-disable-next-line eslint/max-params -- DI.
   constructor(
     protected authenticationOktaService: DomainIAMAuthenticationOktaService,

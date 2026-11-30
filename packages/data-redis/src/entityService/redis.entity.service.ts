@@ -43,9 +43,6 @@ export class RedisEntityService<
   Entity extends object
 > extends DataEntityService<Entity> {
   declare protected settings: AppConfigCommonDataNoSQLEntityServiceSettings;
-  declare protected settingsPerEntity: Partial<
-    Record<string, AppConfigCommonDataNoSQLEntityServiceSettings>
-  >;
 
   constructor(
     protected configProvider: ConfigProviderService,
@@ -53,14 +50,12 @@ export class RedisEntityService<
     protected repository: RedisRepositoryService<Entity>,
     protected store: RedisStoreService
   ) {
-    super(configProvider, repository.dataModuleName, logger);
-  }
-
-  protected getSettings(): AppConfigCommonDataNoSQLEntityServiceSettings {
-    return {
-      ...this.settings,
-      ...this.settingsPerEntity[this.repository.entityName]
-    };
+    super(
+      configProvider,
+      repository.dataModuleName,
+      logger,
+      repository.entityName
+    );
   }
 
   async bulkCreate(
@@ -334,7 +329,7 @@ export class RedisEntityService<
     ReturnData = unknown
   >(data: Data, options: ServiceSaveOptions): Promise<ReturnData> {
     const { repository } = this;
-    const { validationSettings } = this.getSettings();
+    const { validationSettings } = this.settings;
     const {
       delete: optDelete,
       generatePrimaryKeys,
