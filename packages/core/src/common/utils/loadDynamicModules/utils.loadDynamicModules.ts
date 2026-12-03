@@ -14,6 +14,36 @@ export type ProviderWithInjectionToken = Provider & {
   injectionToken?: string;
 };
 
+type RegistrableModule = DynamicModule & {
+  register?: (..._args: unknown[]) => DynamicModule;
+};
+
+function getModule(
+  moduleClass: RegistrableModule,
+  registerOptions: unknown
+): DynamicModule {
+  return moduleClass.register
+    ? moduleClass.register(registerOptions)
+    : moduleClass;
+}
+
+function getNonEmptyItems<Item>(items: Item[]): Item[] | undefined {
+  return items.length > 0 ? items : undefined;
+}
+
+function getProviders(item: ProviderWithInjectionToken): Provider[] {
+  if (!item.injectionToken) {
+    return [item];
+  }
+  return [
+    {
+      provide: item.injectionToken,
+      useClass: item as ClassProvider['useClass']
+    },
+    item
+  ];
+}
+
 export const loadDynamicModules = (
   folderData: GenericObject<unknown>,
   options?: {
@@ -37,16 +67,9 @@ export const loadDynamicModules = (
       continue;
     }
     if (key.match(regExps.controllers)) {
-      const FolderDataItem = folderData[
-        actualKey
-      ] as ProviderWithInjectionToken;
-      if (FolderDataItem.injectionToken) {
-        controllers.push({
-          provide: FolderDataItem.injectionToken,
-          useClass: FolderDataItem as ClassProvider['useClass']
-        });
-      }
-      controllers.push(FolderDataItem);
+      controllers.push(
+        ...getProviders(folderData[actualKey] as ProviderWithInjectionToken)
+      );
       continue;
     }
     if (key.match(regExps.entities)) {
@@ -54,35 +77,24 @@ export const loadDynamicModules = (
       continue;
     }
     if (key.match(regExps.modules)) {
-      const moduleClass = folderData[actualKey] as DynamicModule & {
-        register?: (..._args: unknown[]) => DynamicModule;
-      };
       modules.push(
-        moduleClass.register
-          ? moduleClass.register(
-              registerOptionsPerModule?.[key] || moduleRegisterOptions
-            )
-          : moduleClass
+        getModule(
+          folderData[actualKey] as RegistrableModule,
+          registerOptionsPerModule?.[key] || moduleRegisterOptions
+        )
       );
       continue;
     }
     if (key.match(regExps.services)) {
-      const FolderDataItem = folderData[
-        actualKey
-      ] as ProviderWithInjectionToken;
-      if (FolderDataItem.injectionToken) {
-        services.push({
-          provide: FolderDataItem.injectionToken,
-          useClass: FolderDataItem as ClassProvider['useClass']
-        });
-      }
-      services.push(FolderDataItem);
+      services.push(
+        ...getProviders(folderData[actualKey] as ProviderWithInjectionToken)
+      );
     }
   }
   return {
-    controllers: controllers.length > 0 ? controllers : undefined,
-    entities: entities.length > 0 ? entities : undefined,
-    modules: modules.length > 0 ? modules : undefined,
-    services: services.length > 0 ? services : undefined
+    controllers: getNonEmptyItems(controllers),
+    entities: getNonEmptyItems(entities),
+    modules: getNonEmptyItems(modules),
+    services: getNonEmptyItems(services)
   };
 };

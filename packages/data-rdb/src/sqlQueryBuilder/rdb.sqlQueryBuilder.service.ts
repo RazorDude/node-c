@@ -24,6 +24,12 @@ import { RDBEntityManager } from '../repository/rdb.repository.js';
 import {
   BuildQueryOptions,
   IncludeItems,
+  InnerFiltersMode,
+  ParseFilterItemOptions,
+  ParseFilterItemResult,
+  ParseFiltersOptions,
+  ParseInnerFiltersOptions,
+  ParsedArrayOfFilters,
   ParsedFilter
 } from './rdb.sqlQueryBuilder.definitions.js';
 
@@ -45,11 +51,42 @@ export class SQLQueryBuilderService {
     [DataSelectOperator.LessThanOrEqual]: true,
     [DataSelectOperator.Like]: true
   };
-  allowedStringOperators: string[] = Object.values(DataSelectOperator);
   columnQuotesSymbol: string;
+  comparisonSqlOperators: Partial<
+    Record<string, { negated: string; operator: string }>
+  > = {
+    [DataSelectOperator.Equals]: { negated: '!=', operator: '=' },
+    [DataSelectOperator.GreaterThan]: { negated: '<=', operator: '>' },
+    [DataSelectOperator.GreaterThanOrEqual]: { negated: '<', operator: '>=' },
+    [DataSelectOperator.ILike]: { negated: 'not ilike', operator: 'ilike' },
+    [DataSelectOperator.LessThan]: { negated: '>=', operator: '<' },
+    [DataSelectOperator.LessThanOrEqual]: { negated: '>', operator: '<=' },
+    [DataSelectOperator.Like]: { negated: 'not like', operator: 'like' }
+  };
   dbType: RDBType | string;
+  equalsSqlOperator = { negated: '!=', operator: '=' };
   iLikeSupported: boolean;
+  nestingOperatorModes: Partial<Record<string, InnerFiltersMode>> = {
+    [DataSelectOperator.And]: { isGroup: true, isNot: false, isOr: false },
+    [DataSelectOperator.Not]: { isGroup: false, isNot: true, isOr: false },
+    [DataSelectOperator.Or]: { isGroup: true, isNot: false, isOr: true }
+  };
   returningSupported: boolean;
+  selectOperatorsByKey: Partial<Record<string, DataSelectOperator>> = {
+    [DataSelectOperator.And]: DataSelectOperator.And,
+    [DataSelectOperator.Between]: DataSelectOperator.Between,
+    [DataSelectOperator.Contains]: DataSelectOperator.Contains,
+    [DataSelectOperator.Equals]: DataSelectOperator.Equals,
+    [DataSelectOperator.GreaterThan]: DataSelectOperator.GreaterThan,
+    [DataSelectOperator.GreaterThanOrEqual]:
+      DataSelectOperator.GreaterThanOrEqual,
+    [DataSelectOperator.ILike]: DataSelectOperator.ILike,
+    [DataSelectOperator.LessThan]: DataSelectOperator.LessThan,
+    [DataSelectOperator.LessThanOrEqual]: DataSelectOperator.LessThanOrEqual,
+    [DataSelectOperator.Like]: DataSelectOperator.Like,
+    [DataSelectOperator.Not]: DataSelectOperator.Not,
+    [DataSelectOperator.Or]: DataSelectOperator.Or
+  };
 
   constructor(
     public configProvider: ConfigProviderService,
@@ -84,6 +121,82 @@ export class SQLQueryBuilderService {
     }
   }
 
+  protected applyIncludeJoins<Entity>(
+    ormQueryBuilder: OrmSelectQueryBuilder<Entity>,
+    options: {
+      currentEntityName: string;
+      entityManager: RDBEntityManager;
+      include: IncludeItems;
+      withDeletedPerRelation?: GenericObject<boolean>;
+    }
+  ): void {
+    const cqs = this.columnQuotesSymbol;
+    const {
+      currentEntityName,
+      entityManager,
+      include,
+      withDeletedPerRelation
+    } = options;
+    for (const relationProperty in include) {
+      const relationAlias = include[relationProperty];
+      if (ld.get(withDeletedPerRelation || {}, relationProperty)) {
+        ormQueryBuilder.leftJoinAndSelect(relationProperty, relationAlias);
+        continue;
+      }
+      // the include keys are in the format parentAlias.relationName (e.g. course__lessons.lessonType), so the
+      // relation path is the key without the root alias (e.g. lessons.lessonType)
+      const relationPath = relationProperty.replace(/__/gu, '.');
+      const relationDeletedColumnName = this.getDeletedAtColumnForEntity({
+        currentEntityName,
+        entityManager,
+        entityPath: relationPath.substring(relationPath.indexOf('.') + 1)
+      });
+      if (relationDeletedColumnName) {
+        ormQueryBuilder.leftJoinAndSelect(
+          relationProperty,
+          relationAlias,
+          `${cqs}${relationAlias}${cqs}.${cqs}${relationDeletedColumnName}${cqs} IS NULL`
+        );
+        continue;
+      }
+      ormQueryBuilder.leftJoinAndSelect(relationProperty, relationAlias);
+    }
+  }
+
+  protected applyOrderBy<Entity>(
+    ormQueryBuilder: OrmSelectQueryBuilder<Entity>,
+    orderBy: DataOrderBy[]
+  ): void {
+    let isFirst = true;
+    for (const item of orderBy) {
+      if (isFirst) {
+        ormQueryBuilder.orderBy(item.field, item.direction);
+        isFirst = false;
+        continue;
+      }
+      ormQueryBuilder.addOrderBy(item.field, item.direction);
+    }
+  }
+
+  protected applyWhere<Entity>(
+    ormQueryBuilder: OrmBaseQueryBuilder<Entity>,
+    where: GenericObject<ParsedFilter | undefined>
+  ): void {
+    let isFirst = true;
+    for (const fieldName in where) {
+      const whereItem = where[fieldName];
+      if (!whereItem || whereItem.query.length === 0) {
+        continue;
+      }
+      if (isFirst) {
+        ormQueryBuilder.where(`(${whereItem.query})`, whereItem.params);
+        isFirst = false;
+        continue;
+      }
+      ormQueryBuilder.andWhere(`(${whereItem.query})`, whereItem.params);
+    }
+  }
+
   // TODO: relation crawling functionality for deletedAt
   // TODO: relation crawling functionality for primary & join keys for related data
   buildQuery<Entity>(
@@ -107,40 +220,19 @@ export class SQLQueryBuilderService {
     const cqs = this.columnQuotesSymbol;
     const where = { ...(optWhere || {}) };
     if ('withDeleted' in ormQueryBuilder) {
-      const oqb = ormQueryBuilder as OrmSelectQueryBuilder<Entity>;
       if (withDeleted) {
-        oqb.withDeleted();
+        ormQueryBuilder.withDeleted();
       }
       if (include) {
-        for (const relationProperty in include) {
-          if (ld.get(withDeletedPerRelation || {}, relationProperty)) {
-            oqb.leftJoinAndSelect(relationProperty, include[relationProperty]);
-          } else {
-            // the include keys are in the format parentAlias.relationName (e.g. course__lessons.lessonType), so the
-            // relation path is the key without the root alias (e.g. lessons.lessonType)
-            const relationPath = relationProperty.replace(/__/gu, '.');
-            const relationDeletedColumnName = this.getDeletedAtColumnForEntity({
-              currentEntityName,
-              entityManager,
-              entityPath: relationPath.substring(relationPath.indexOf('.') + 1)
-            });
-            if (relationDeletedColumnName) {
-              oqb.leftJoinAndSelect(
-                relationProperty,
-                include[relationProperty],
-                `${cqs}${include[relationProperty]}${cqs}.${cqs}${relationDeletedColumnName}${cqs} IS NULL`
-              );
-            } else {
-              oqb.leftJoinAndSelect(
-                relationProperty,
-                include[relationProperty]
-              );
-            }
-          }
-        }
+        this.applyIncludeJoins(ormQueryBuilder, {
+          currentEntityName,
+          entityManager,
+          include,
+          withDeletedPerRelation
+        });
       }
       if (select?.length) {
-        oqb.select(
+        ormQueryBuilder.select(
           this.parseSelect(currentEntityName, select, {
             include,
             throwErrorOnForbiddenInclude
@@ -152,38 +244,44 @@ export class SQLQueryBuilderService {
         query: `${cqs}${deletedColumnName}${cqs} IS NULL`
       };
     }
-    if (Object.keys(where).length > 0) {
-      let isFirst = true;
-      for (const fieldName in where) {
-        const whereItem = where[fieldName];
-        if (!whereItem || whereItem.query.length === 0) {
-          continue;
-        }
-        let methodName = 'where';
-        if (isFirst) {
-          isFirst = false;
-        } else {
-          methodName = 'andWhere';
-        }
-        (
-          ormQueryBuilder as unknown as {
-            [oqbMethodName: string]: (..._args: unknown[]) => void;
-          }
-        )[methodName](`(${whereItem.query})`, whereItem.params);
-      }
-    }
+    this.applyWhere(ormQueryBuilder, where);
     if (orderBy && 'orderBy' in ormQueryBuilder) {
-      const oqb = ormQueryBuilder as OrmSelectQueryBuilder<Entity>;
-      let isFirst = true;
-      for (const item of orderBy) {
-        let methodName: 'orderBy' | 'addOrderBy' = 'addOrderBy';
-        if (isFirst) {
-          methodName = 'orderBy';
-          isFirst = false;
-        }
-        oqb[methodName](item.field, item.direction);
-      }
+      this.applyOrderBy(ormQueryBuilder, orderBy);
     }
+  }
+
+  protected getContainsFilter(options: {
+    entityName: string;
+    fieldString: string;
+    isNot?: boolean;
+    paramName: string;
+    value: unknown;
+  }): ParsedFilter {
+    const { dbType } = this;
+    const { entityName, fieldString, isNot, paramName, value } = options;
+    // TODO: fix JSON_CONTAINS here for ClickHouse
+    if (
+      dbType === RDBType.Aurora ||
+      dbType === RDBType.ClickHouse ||
+      dbType === RDBType.MySQL
+    ) {
+      return {
+        params: { [paramName]: `"${String(value)}"` },
+        query: `${isNot ? 'not ' : ''}JSON_CONTAINS(${fieldString}, :${paramName})`
+      };
+    }
+    if (dbType === RDBType.PG) {
+      return {
+        params: { [paramName]: value },
+        query: `${isNot ? 'not ' : ''}(${fieldString} ? :${paramName})`
+      };
+    }
+    if (dbType === RDBType.SQLite) {
+      throw new ApplicationError(
+        `[SQLQueryBuilderService][${entityName}]: The $contains operator is not supported for SQLite.`
+      );
+    }
+    return { params: { [paramName]: value }, query: '' };
   }
 
   getDeletedAtColumnForEntity(options: {
@@ -219,6 +317,118 @@ export class SQLQueryBuilderService {
     return deletedAtColumnName;
   }
 
+  protected getInnerFieldParseOptions(data: {
+    fieldUniqueIteration: number;
+    filtersObject: GenericObject;
+    innerOperator?: DataSelectOperator;
+    isGroup: boolean;
+    key: string;
+    options: ParseInnerFiltersOptions;
+    parsedValueCount: number;
+  }): { actualFieldName: string; parseOptions: ParseFiltersOptions } {
+    const {
+      fieldUniqueIteration,
+      filtersObject,
+      innerOperator,
+      isGroup,
+      key,
+      options,
+      parsedValueCount
+    } = data;
+    const { currentDepth, fieldAlias, fieldAliases, maxDepth } = options;
+    // relation keys keep their path, so that parseFilters resolves the relation and the column alias from it
+    const actualFieldName =
+      isGroup && !regExps.dot.test(key) ? fieldAliases[key] || key : key;
+    const fieldParameterName = `${key}_${parsedValueCount}`;
+    const isFieldKey =
+      typeof innerOperator === 'undefined' && !Array.isArray(filtersObject);
+    const columnAlias = isFieldKey ? fieldAliases[key] || key : fieldAlias;
+    // Relation keys (e.g. relatedEntity.field) are resolved by parseFilters itself, which uses the last segment
+    // of the path as the column - setting an alias override here would turn the whole path into the column name.
+    const isRelationKey = isFieldKey && regExps.dot.test(key);
+    return {
+      actualFieldName,
+      parseOptions: {
+        currentDepth: currentDepth + 1,
+        fieldAliases: isRelationKey
+          ? fieldAliases
+          : {
+              ...fieldAliases,
+              [actualFieldName]: fieldParameterName
+            },
+        fieldUniqueIteration,
+        maxDepth,
+        parameterNamesToFieldAliasesMap: isRelationKey
+          ? {}
+          : {
+              [fieldParameterName]: columnAlias
+            },
+        ...(innerOperator === DataSelectOperator.Not
+          ? { isNot: true }
+          : {
+              isNot: options.isNot,
+              operator: innerOperator
+            })
+      }
+    };
+  }
+
+  protected getInnerFiltersMode(
+    fieldName: string,
+    filtersObject: GenericObject,
+    parentIsNot: boolean | undefined,
+    entityName: string
+  ): InnerFiltersMode {
+    if (this.selectOperatorsByKey[fieldName]) {
+      const mode = this.nestingOperatorModes[fieldName];
+      if (!mode) {
+        throw new ApplicationError(
+          `[SQLQueryBuilderService][${entityName}]: Invalid nesting under operator ${fieldName}: ` +
+            'only $and, $or and $not can contain nested filters.'
+        );
+      }
+      return mode;
+    }
+    // Arrays match any of their items, the same way simple arrays are treated as $in.
+    // When negated, the items are joined with 'and' instead, since NOT (a OR b) is (NOT a) AND (NOT b).
+    return {
+      isGroup: false,
+      isNot: false,
+      isOr: Array.isArray(filtersObject) && !parentIsNot
+    };
+  }
+
+  protected getInnerOperator(
+    key: string,
+    mode: InnerFiltersMode,
+    parentIsNot: boolean | undefined,
+    entityName: string
+  ): DataSelectOperator | undefined {
+    const innerOperator = this.selectOperatorsByKey[key];
+    if (!innerOperator) {
+      return undefined;
+    }
+    const { isGroup, isNot, isOr } = mode;
+    if (isGroup) {
+      throw new ApplicationError(
+        `[SQLQueryBuilderService][${entityName}]: Invalid nested operators: ` +
+          `${isOr ? '$or' : '$and'} + ${innerOperator}`
+      );
+    }
+    if ((isNot || parentIsNot) && innerOperator === DataSelectOperator.Not) {
+      throw new ApplicationError(
+        `[SQLQueryBuilderService][${entityName}]: Invalid nesting of $not under $not.`
+      );
+    }
+    if (isNot && !this.allowedOperatorsUnderNot[innerOperator]) {
+      throw new ApplicationError(
+        `[SQLQueryBuilderService][${entityName}]: Invalid filter ${innerOperator} under $not: ` +
+          'allowed values are $like, $ilike, $between, $gt, $gte, $lt, $lte and $contains.'
+      );
+    }
+    return innerOperator;
+  }
+
   protected getValueForFilter(options: {
     entityName: string;
     fieldAlias: string;
@@ -228,7 +438,7 @@ export class SQLQueryBuilderService {
     isNot?: boolean;
     operator?: DataSelectOperator;
   }): ParsedFilter {
-    const { columnQuotesSymbol: cqs, dbType } = this;
+    const { columnQuotesSymbol: cqs } = this;
     const {
       entityName,
       fieldAlias,
@@ -241,86 +451,34 @@ export class SQLQueryBuilderService {
     const escapedFieldName = fieldName.replace(regExps.dollarSign, '__ds__');
     const fieldString = `${cqs}${entityName}${cqs}.${cqs}${escapedFieldName}${cqs}`;
     const paramName = `${entityName}___${fieldAlias.replace(regExps.dollarSign, '__ds__')}_${fieldUniqueIteration}`;
-    let parsedInnerValue =
+    const parsedInnerValue =
       fieldValue instanceof Date ? fieldValue.valueOf() : fieldValue;
     if (operator === DataSelectOperator.Contains) {
-      let query = '';
-      // TODO: fix JSON_CONTAINS here for ClickHouse
-      if (
-        dbType === RDBType.Aurora ||
-        dbType === RDBType.ClickHouse ||
-        dbType === RDBType.MySQL
-      ) {
-        query = `${isNot ? 'not ' : ''}JSON_CONTAINS(${fieldString}, :${paramName})`;
-        parsedInnerValue = `"${String(parsedInnerValue)}"`;
-      } else if (dbType === RDBType.PG) {
-        query = `${isNot ? 'not ' : ''}(${fieldString} ? :${paramName})`;
-      } else if (dbType === RDBType.SQLite) {
-        throw new ApplicationError(
-          `[SQLQueryBuilderService][${entityName}]: The $contains operator is not supported for SQLite.`
-        );
-      }
-      return {
-        params: { [paramName]: parsedInnerValue },
-        query
-      };
+      return this.getContainsFilter({
+        entityName,
+        fieldString,
+        isNot,
+        paramName,
+        value: parsedInnerValue
+      });
     }
-    if (operator === DataSelectOperator.GreaterThan) {
-      return {
-        params: { [paramName]: parsedInnerValue },
-        query: `${fieldString} ${isNot ? '<=' : '>'} :${paramName}`
-      };
-    }
-    if (operator === DataSelectOperator.GreaterThanOrEqual) {
-      return {
-        params: { [paramName]: parsedInnerValue },
-        query: `${fieldString} ${isNot ? '<' : '>='} :${paramName}`
-      };
-    }
-    if (operator === DataSelectOperator.LessThan) {
-      return {
-        params: { [paramName]: parsedInnerValue },
-        query: `${fieldString} ${isNot ? '>=' : '<'} :${paramName}`
-      };
-    }
-    if (operator === DataSelectOperator.LessThanOrEqual) {
-      return {
-        params: { [paramName]: parsedInnerValue },
-        query: `${fieldString} ${isNot ? '>' : '<='} :${paramName}`
-      };
-    }
-    if (
-      operator === DataSelectOperator.Like ||
-      (operator === DataSelectOperator.ILike && !this.iLikeSupported)
-    ) {
-      return {
-        params: { [paramName]: parsedInnerValue },
-        query: `${fieldString}${isNot ? ' not ' : ' '}like :${paramName}`
-      };
-    }
-    if (operator === DataSelectOperator.ILike) {
-      return {
-        params: { [paramName]: parsedInnerValue },
-        query: `${fieldString}${isNot ? ' not ' : ' '}ilike :${paramName}`
-      };
-    }
+    const actualOperator =
+      operator === DataSelectOperator.ILike && !this.iLikeSupported
+        ? DataSelectOperator.Like
+        : operator;
+    const sqlOperator =
+      (actualOperator && this.comparisonSqlOperators[actualOperator]) ||
+      this.equalsSqlOperator;
     return {
       params: { [paramName]: parsedInnerValue },
-      query: `${fieldString} ${isNot ? '!=' : '='} :${paramName}`
+      query: `${fieldString} ${isNot ? sqlOperator.negated : sqlOperator.operator} :${paramName}`
     };
   }
 
   protected parseArrayOfFilters(
     filtersArray: unknown,
     fieldAlias: string
-  ): {
-    hasNullValues?: boolean;
-    isArray?: boolean;
-    isSimple?: boolean;
-    paramsCount?: number;
-    paramsForQuery?: GenericObject;
-    queryTemplateParamNames?: string;
-  } {
+  ): ParsedArrayOfFilters {
     if (!Array.isArray(filtersArray)) {
       return { isArray: false };
     }
@@ -369,6 +527,102 @@ export class SQLQueryBuilderService {
       paramsCount,
       paramsForQuery,
       queryTemplateParamNames
+    };
+  }
+
+  protected parseFilterItem(
+    options: ParseFilterItemOptions
+  ): ParseFilterItemResult {
+    const cqs = this.columnQuotesSymbol;
+    const {
+      currentDepth,
+      entityName,
+      fieldAliases,
+      fieldName,
+      fieldUniqueIteration,
+      fieldValue,
+      isNot,
+      maxDepth,
+      operator,
+      parameterNamesToFieldAliasesMap
+    } = options;
+    // handle relation fields
+    if (fieldName.match(regExps.dot)) {
+      return this.parseRelationFieldFilter(options);
+    }
+    const fieldAlias = fieldAliases[fieldName] || fieldName;
+    const actualFieldAlias =
+      parameterNamesToFieldAliasesMap[fieldAlias] || fieldAlias;
+    const noFilterResult = { fieldUniqueIteration, include: {} };
+    // handle a direct new value
+    if (fieldValue === null) {
+      // Note to self: we're using the real column here, rather than appending it to the field alias,
+      // since it's a direct query without any parameters.
+      return {
+        ...noFilterResult,
+        parsedFilter: {
+          query: `${cqs}${entityName}${cqs}.${cqs}${actualFieldAlias}${cqs} is${isNot ? ' not ' : ' '}null`
+        }
+      };
+    }
+    const arrayParamNameBase = `${entityName}___${actualFieldAlias}_${fieldUniqueIteration}`;
+    const arrayData = this.parseArrayOfFilters(fieldValue, arrayParamNameBase);
+    if (arrayData.isArray && arrayData.isSimple && !arrayData.paramsCount) {
+      return noFilterResult;
+    }
+    if (arrayData.isSimple) {
+      return {
+        fieldUniqueIteration: fieldUniqueIteration + 1,
+        include: {},
+        parsedFilter: this.parseSimpleArrayFilter({
+          actualFieldAlias,
+          arrayData,
+          arrayParamNameBase,
+          entityName,
+          fieldName,
+          isNot,
+          operator
+        })
+      };
+    }
+    // Nested array and non-date object values - go through the object's values recursively and build the query.
+    // The parent operator is intentionally not passed here, since it's not relevant for the child query.
+    if (typeof fieldValue === 'object' && !(fieldValue instanceof Date)) {
+      const itemData = this.parseInnerFilters(fieldValue as GenericObject, {
+        currentDepth,
+        entityName,
+        fieldAlias: actualFieldAlias,
+        fieldAliases,
+        fieldName,
+        fieldUniqueIteration,
+        isNot,
+        maxDepth
+      });
+      if (
+        itemData.parsedFilter.query === '' ||
+        itemData.parsedFilter.query === '()'
+      ) {
+        return noFilterResult;
+      }
+      return {
+        fieldUniqueIteration: itemData.fieldUniqueIteration + 1,
+        include: itemData.include,
+        parsedFilter: itemData.parsedFilter
+      };
+    }
+    // Handle the rest of the allowed operators and the $not operator, where applicable.
+    return {
+      fieldUniqueIteration: fieldUniqueIteration + 1,
+      include: {},
+      parsedFilter: this.getValueForFilter({
+        entityName,
+        fieldAlias,
+        fieldName: actualFieldAlias,
+        fieldUniqueIteration,
+        fieldValue,
+        isNot,
+        operator
+      })
     };
   }
 
@@ -446,21 +700,12 @@ export class SQLQueryBuilderService {
   parseFilters(
     entityName: string,
     filters: GenericObject,
-    options: {
-      currentDepth?: number;
-      fieldAliases?: { [fieldName: string]: string };
-      fieldUniqueIteration?: number;
-      isNot?: boolean;
-      maxDepth?: number;
-      operator?: DataSelectOperator;
-      parameterNamesToFieldAliasesMap?: { [fieldName: string]: string };
-    } = {}
+    options: ParseFiltersOptions = {}
   ): {
     fieldUniqueIteration: number;
     include: IncludeItems;
     where: { [fieldName: string]: ParsedFilter | undefined };
   } {
-    const cqs = this.columnQuotesSymbol;
     const { currentDepth = 0, isNot, maxDepth = 10, operator } = options;
     const fieldAliases = options.fieldAliases || {};
     const parameterNamesToFieldAliasesMap =
@@ -479,262 +724,65 @@ export class SQLQueryBuilderService {
       if (typeof fieldValue === 'undefined') {
         continue;
       }
-      let fieldAlias = fieldAliases[fieldName];
-      fieldUniqueIteration++;
-      // handle relation fields
-      if (fieldName.match(regExps.dot)) {
-        const fieldData = fieldName.split('.');
-        const finalItemIndex = fieldData.length - 1;
-        const actualFieldName = fieldData[finalItemIndex];
-        let entityAlias = `${entityName}`;
-        let previousEntityAlias = `${entityName}`;
-        for (let i = 0; i < finalItemIndex; i++) {
-          const currentEntityName = fieldData[i];
-          entityAlias += `__${currentEntityName}`;
-          include[`${previousEntityAlias}.${currentEntityName}`] = entityAlias;
-          previousEntityAlias = `${entityAlias}`;
-        }
-        if (!fieldAlias) {
-          fieldAlias = actualFieldName;
-        }
-        const actualFieldAlias =
-          parameterNamesToFieldAliasesMap[fieldAlias] || fieldAlias;
-        const itemData = this.parseFilters(
-          entityAlias,
-          { [actualFieldName]: fieldValue },
-          {
-            currentDepth,
-            fieldAliases: {
-              [actualFieldName]: actualFieldAlias
-            },
-            fieldUniqueIteration,
-            maxDepth,
-            operator
-          }
-        );
-        where[fieldName] = itemData.where[actualFieldName];
-        include = { ...include, ...itemData.include };
-        fieldUniqueIteration = itemData.fieldUniqueIteration + 1;
-        continue;
-      }
-      if (!fieldAlias) {
-        fieldAlias = fieldName;
-      }
-      const actualFieldAlias =
-        parameterNamesToFieldAliasesMap[fieldAlias] || fieldAlias;
-      // handle a direct new value
-      if (fieldValue === null) {
-        // Note to self: we're using the real column here, rather than appending it to the field alias,
-        // since it's a direct query without any parameters.
-        where[fieldName] = {
-          query: `${cqs}${entityName}${cqs}.${cqs}${actualFieldAlias}${cqs} is${isNot ? ' not ' : ' '}null`
-        };
-        continue;
-      }
-      const arrayParamNameBase = `${entityName}___${actualFieldAlias}_${fieldUniqueIteration}`;
-      const arrayData = this.parseArrayOfFilters(
-        fieldValue,
-        arrayParamNameBase
-      );
-      if (arrayData.isArray && arrayData.isSimple && !arrayData.paramsCount) {
-        continue;
-      }
-      // If all values are primitive types and/or dates, then use 'between' (if provided) or 'in'.
-      // This is also combined with the potential $not operator, passed from the parent iteration.
-      if (arrayData.isSimple) {
-        if (arrayData.hasNullValues) {
-          throw new ApplicationError(
-            `[SQLQueryBuilderService][${entityName}]: Invalid simple array filter on field ${fieldName} ` +
-              ` (alias: ${actualFieldAlias}) - cannot contain null values.`
-          );
-        }
-        if (operator === DataSelectOperator.Between) {
-          if (arrayData.paramsCount !== 2) {
-            throw new ApplicationError(
-              `[SQLQueryBuilderService][${entityName}]: Invalid params count ${arrayData.paramsCount} for ` +
-                `$between filter on field ${fieldName} (alias: ${actualFieldAlias}).`
-            );
-          }
-          where[fieldName] = {
-            params: arrayData.paramsForQuery,
-            query:
-              `${cqs}${entityName}${cqs}.${cqs}${actualFieldAlias}${cqs}${isNot ? ' not ' : ' '}` +
-              `between :${arrayParamNameBase}_0 and :${arrayParamNameBase}_1`
-          };
-          fieldUniqueIteration++;
-          continue;
-        }
-        // $or with a simple array is the same as $in
-        if (operator && operator !== DataSelectOperator.Or) {
-          throw new ApplicationError(
-            `[SQLQueryBuilderService][${entityName}]: Invalid operator ${operator} filter on field ${fieldName} ` +
-              `(alias: ${actualFieldAlias}) - ${isNot ? '$not ' : ''}$in operator already active.`
-          );
-        }
-        where[fieldName] = {
-          params: arrayData.paramsForQuery,
-          query:
-            `${cqs}${entityName}${cqs}.${cqs}${actualFieldAlias}${cqs}${isNot ? ' not ' : ' '}` +
-            `in (${arrayData.queryTemplateParamNames!.replace(regExps.commaSpace, '')})`
-        };
-        fieldUniqueIteration++;
-        continue;
-      }
-      // Nested array and non-date object values - go through the object's values recursively and build the query.
-      // The parent operator is intentionally not passed here, since it's not relevant for the child query.
-      if (typeof fieldValue === 'object' && !(fieldValue instanceof Date)) {
-        const itemData = this.parseInnerFilters(
-          fieldValue as unknown as GenericObject,
-          {
-            currentDepth,
-            entityName,
-            fieldAlias: actualFieldAlias,
-            fieldAliases,
-            fieldName,
-            fieldUniqueIteration,
-            isNot,
-            maxDepth
-          }
-        );
-        if (
-          itemData.parsedFilter.query === '' ||
-          itemData.parsedFilter.query === '()'
-        ) {
-          continue;
-        }
-        where[fieldName] = itemData.parsedFilter;
-        include = { ...include, ...itemData.include };
-        fieldUniqueIteration = itemData.fieldUniqueIteration + 1;
-        continue;
-      }
-      // Handle the rest of the allowed operators and the $not operator, where applicable.
-      where[fieldName] = this.getValueForFilter({
+      const itemData = this.parseFilterItem({
+        currentDepth,
         entityName,
-        fieldAlias,
-        fieldName: actualFieldAlias,
-        fieldUniqueIteration,
+        fieldAliases,
+        fieldName,
+        fieldUniqueIteration: fieldUniqueIteration + 1,
         fieldValue,
         isNot,
-        operator
+        maxDepth,
+        operator,
+        parameterNamesToFieldAliasesMap
       });
-      fieldUniqueIteration++;
+      if (itemData.parsedFilter) {
+        where[fieldName] = itemData.parsedFilter;
+      }
+      include = { ...include, ...itemData.include };
+      fieldUniqueIteration = itemData.fieldUniqueIteration;
     }
     return { fieldUniqueIteration, include, where };
   }
 
   protected parseInnerFilters(
     filtersObject: GenericObject,
-    options: {
-      currentDepth: number;
-      entityName: string;
-      fieldAlias: string;
-      fieldAliases: GenericObject<string>;
-      fieldName: string;
-      fieldUniqueIteration: number;
-      isNot?: boolean;
-      maxDepth: number;
-    }
+    options: ParseInnerFiltersOptions
   ): {
     fieldUniqueIteration: number;
     parsedFilter: ParsedFilter;
     include: IncludeItems;
   } {
-    const {
-      currentDepth,
-      entityName,
-      fieldAlias,
-      fieldAliases,
+    const { entityName, fieldName } = options;
+    const mode = this.getInnerFiltersMode(
       fieldName,
-      maxDepth
-    } = options;
-    const isOperator = this.allowedStringOperators.indexOf(fieldName) !== -1;
-    let isGroup = false;
-    let isNot = false;
-    let isOr = false;
-    if (isOperator) {
-      if (fieldName === DataSelectOperator.Not) {
-        isNot = true;
-      } else if (fieldName === DataSelectOperator.Or) {
-        isGroup = true;
-        isOr = true;
-      } else if (fieldName === DataSelectOperator.And) {
-        isGroup = true;
-      } else {
-        throw new ApplicationError(
-          `[SQLQueryBuilderService][${entityName}]: Invalid nesting under operator ${fieldName}: ` +
-            'only $and, $or and $not can contain nested filters.'
-        );
-      }
-    } else if (Array.isArray(filtersObject)) {
-      // Arrays match any of their items, the same way simple arrays are treated as $in.
-      // When negated, the items are joined with 'and' instead, since NOT (a OR b) is (NOT a) AND (NOT b).
-      isOr = !options.isNot;
-    }
+      filtersObject,
+      options.isNot,
+      entityName
+    );
     const parsedFilterItem = { params: {}, query: '' };
     let fieldUniqueIteration = Number(options.fieldUniqueIteration);
     let parsedValueCount = 0;
     let include = {};
     for (const key in filtersObject) {
-      let innerOperator: string | null = null;
-      if (this.allowedStringOperators.indexOf(key) !== -1) {
-        innerOperator = key;
-        if (isGroup) {
-          throw new ApplicationError(
-            `[SQLQueryBuilderService][${entityName}]: Invalid nested operators: ` +
-              `${isOr ? '$or' : '$and'} + ${innerOperator}`
-          );
-        }
-        if (
-          (isNot || options.isNot) &&
-          innerOperator === DataSelectOperator.Not
-        ) {
-          throw new ApplicationError(
-            `[SQLQueryBuilderService][${entityName}]: Invalid nesting of $not under $not.`
-          );
-        }
-        if (isNot && !this.allowedOperatorsUnderNot[innerOperator]) {
-          throw new ApplicationError(
-            `[SQLQueryBuilderService][${entityName}]: Invalid filter ${innerOperator} under $not: ` +
-              'allowed values are $like, $ilike, $between, $gt, $gte, $lt, $lte and $contains.'
-          );
-        }
-      }
-      // relation keys keep their path, so that parseFilters resolves the relation and the column alias from it
-      const actualFieldName =
-        isGroup && !regExps.dot.test(key) ? fieldAliases[key] || key : key;
-      const fieldParameterName = `${key}_${parsedValueCount}`;
-      const innerValue = filtersObject[key];
-      const isFieldKey =
-        innerOperator === null && !Array.isArray(filtersObject);
-      const columnAlias = isFieldKey ? fieldAliases[key] || key : fieldAlias;
-      // Relation keys (e.g. relatedEntity.field) are resolved by parseFilters itself, which uses the last segment
-      // of the path as the column - setting an alias override here would turn the whole path into the column name.
-      const isRelationKey = isFieldKey && regExps.dot.test(key);
+      const { actualFieldName, parseOptions } = this.getInnerFieldParseOptions({
+        fieldUniqueIteration,
+        filtersObject,
+        innerOperator: this.getInnerOperator(
+          key,
+          mode,
+          options.isNot,
+          entityName
+        ),
+        isGroup: mode.isGroup,
+        key,
+        options,
+        parsedValueCount
+      });
       const itemData = this.parseFilters(
         entityName,
-        { [actualFieldName]: innerValue },
-        {
-          currentDepth: currentDepth + 1,
-          fieldAliases: isRelationKey
-            ? fieldAliases
-            : {
-                ...fieldAliases,
-                [actualFieldName]: fieldParameterName
-              },
-          fieldUniqueIteration,
-          maxDepth,
-          parameterNamesToFieldAliasesMap: isRelationKey
-            ? {}
-            : {
-                [fieldParameterName]: columnAlias
-              },
-          ...(innerOperator === DataSelectOperator.Not
-            ? { isNot: true }
-            : {
-                isNot: options.isNot,
-                operator: innerOperator as DataSelectOperator
-              })
-        }
+        { [actualFieldName]: filtersObject[key] },
+        parseOptions
       );
       const fieldWhereData = itemData.where[actualFieldName];
       if (!fieldWhereData) {
@@ -746,7 +794,7 @@ export class SQLQueryBuilderService {
         ...(fieldWhereData.params || {})
       };
       if (parsedValueCount > 0) {
-        parsedFilterItem.query += isOr ? ' or ' : ' and ';
+        parsedFilterItem.query += mode.isOr ? ' or ' : ' and ';
       }
       parsedFilterItem.query += `(${innerQuery})`;
       include = { ...include, ...itemData.include };
@@ -757,6 +805,93 @@ export class SQLQueryBuilderService {
       fieldUniqueIteration,
       parsedFilter: parsedFilterItem,
       include
+    };
+  }
+
+  parseOrderBy(
+    entityName: string,
+    orderByData: GenericObject<DataOrderByDirection>
+  ): { include: IncludeItems; orderBy: DataOrderBy[] } {
+    const orderBy: DataOrderBy[] = [];
+    let include: IncludeItems = {};
+    for (const fieldName in orderByData) {
+      const direction =
+        orderByData[fieldName].toLowerCase() === 'desc'
+          ? DataOrderByDirection.Desc
+          : DataOrderByDirection.Asc;
+      const item: DataOrderBy = {
+        field: `${entityName}.${fieldName}`,
+        direction
+      };
+      // handle relation fields
+      if (fieldName.match(regExps.dot)) {
+        const fieldData = fieldName.split('.');
+        const finalItemIndex = fieldData.length - 1;
+        let entityAlias = `${entityName}`;
+        let previousEntityAlias = `${entityName}`;
+        for (let i = 0; i < finalItemIndex; i++) {
+          const currentEntityName = fieldData[i];
+          entityAlias += `__${currentEntityName}`;
+          include[`${previousEntityAlias}.${currentEntityName}`] = entityAlias;
+          previousEntityAlias = `${entityAlias}`;
+        }
+        include = { ...include };
+        item.field = `${previousEntityAlias}.${fieldData[finalItemIndex]}`;
+      }
+      orderBy.push(item);
+    }
+    return {
+      include,
+      orderBy
+    };
+  }
+
+  protected parseRelationFieldFilter(
+    options: ParseFilterItemOptions
+  ): ParseFilterItemResult {
+    const {
+      currentDepth,
+      entityName,
+      fieldAliases,
+      fieldName,
+      fieldUniqueIteration,
+      fieldValue,
+      maxDepth,
+      operator,
+      parameterNamesToFieldAliasesMap
+    } = options;
+    const fieldData = fieldName.split('.');
+    const finalItemIndex = fieldData.length - 1;
+    const actualFieldName = fieldData[finalItemIndex];
+    const include: IncludeItems = {};
+    let entityAlias = `${entityName}`;
+    let previousEntityAlias = `${entityName}`;
+    for (let i = 0; i < finalItemIndex; i++) {
+      const currentEntityName = fieldData[i];
+      entityAlias += `__${currentEntityName}`;
+      include[`${previousEntityAlias}.${currentEntityName}`] = entityAlias;
+      previousEntityAlias = `${entityAlias}`;
+    }
+    const fieldAlias = fieldAliases[fieldName] || actualFieldName;
+    const actualFieldAlias =
+      parameterNamesToFieldAliasesMap[fieldAlias] || fieldAlias;
+    const itemData = this.parseFilters(
+      entityAlias,
+      { [actualFieldName]: fieldValue },
+      {
+        currentDepth,
+        fieldAliases: {
+          [actualFieldName]: actualFieldAlias
+        },
+        fieldUniqueIteration,
+        maxDepth,
+        operator
+      }
+    );
+    return {
+      fieldUniqueIteration: itemData.fieldUniqueIteration + 1,
+      include: { ...include, ...itemData.include },
+      parsedFilter: itemData.where[actualFieldName]
     };
   }
 
@@ -827,44 +962,6 @@ export class SQLQueryBuilderService {
     return resultInclude;
   }
 
-  parseOrderBy(
-    entityName: string,
-    orderByData: GenericObject<DataOrderByDirection>
-  ): { include: IncludeItems; orderBy: DataOrderBy[] } {
-    const orderBy: DataOrderBy[] = [];
-    let include: IncludeItems = {};
-    for (const fieldName in orderByData) {
-      const direction =
-        orderByData[fieldName].toLowerCase() === 'desc'
-          ? DataOrderByDirection.Desc
-          : DataOrderByDirection.Asc;
-      const item: DataOrderBy = {
-        field: `${entityName}.${fieldName}`,
-        direction
-      };
-      // handle relation fields
-      if (fieldName.match(regExps.dot)) {
-        const fieldData = fieldName.split('.');
-        const finalItemIndex = fieldData.length - 1;
-        let entityAlias = `${entityName}`;
-        let previousEntityAlias = `${entityName}`;
-        for (let i = 0; i < finalItemIndex; i++) {
-          const currentEntityName = fieldData[i];
-          entityAlias += `__${currentEntityName}`;
-          include[`${previousEntityAlias}.${currentEntityName}`] = entityAlias;
-          previousEntityAlias = `${entityAlias}`;
-        }
-        include = { ...include };
-        item.field = `${previousEntityAlias}.${fieldData[finalItemIndex]}`;
-      }
-      orderBy.push(item);
-    }
-    return {
-      include,
-      orderBy
-    };
-  }
-
   parseSelect(
     entityName: string,
     selectFields: string[],
@@ -902,5 +999,61 @@ export class SQLQueryBuilderService {
       parsedSelect.push(`${includeItemAlias}.${fieldName}`);
     });
     return parsedSelect;
+  }
+
+  protected parseSimpleArrayFilter(options: {
+    actualFieldAlias: string;
+    arrayData: ParsedArrayOfFilters;
+    arrayParamNameBase: string;
+    entityName: string;
+    fieldName: string;
+    isNot?: boolean;
+    operator?: DataSelectOperator;
+  }): ParsedFilter {
+    const cqs = this.columnQuotesSymbol;
+    const {
+      actualFieldAlias,
+      arrayData,
+      arrayParamNameBase,
+      entityName,
+      fieldName,
+      isNot,
+      operator
+    } = options;
+    if (arrayData.hasNullValues) {
+      throw new ApplicationError(
+        `[SQLQueryBuilderService][${entityName}]: Invalid simple array filter on field ${fieldName} ` +
+          ` (alias: ${actualFieldAlias}) - cannot contain null values.`
+      );
+    }
+    // If all values are primitive types and/or dates, then use 'between' (if provided) or 'in'.
+    // This is also combined with the potential $not operator, passed from the parent iteration.
+    if (operator === DataSelectOperator.Between) {
+      if (arrayData.paramsCount !== 2) {
+        throw new ApplicationError(
+          `[SQLQueryBuilderService][${entityName}]: Invalid params count ${arrayData.paramsCount} for ` +
+            `$between filter on field ${fieldName} (alias: ${actualFieldAlias}).`
+        );
+      }
+      return {
+        params: arrayData.paramsForQuery,
+        query:
+          `${cqs}${entityName}${cqs}.${cqs}${actualFieldAlias}${cqs}${isNot ? ' not ' : ' '}` +
+          `between :${arrayParamNameBase}_0 and :${arrayParamNameBase}_1`
+      };
+    }
+    // $or with a simple array is the same as $in
+    if (operator && operator !== DataSelectOperator.Or) {
+      throw new ApplicationError(
+        `[SQLQueryBuilderService][${entityName}]: Invalid operator ${operator} filter on field ${fieldName} ` +
+          `(alias: ${actualFieldAlias}) - ${isNot ? '$not ' : ''}$in operator already active.`
+      );
+    }
+    return {
+      params: arrayData.paramsForQuery,
+      query:
+        `${cqs}${entityName}${cqs}.${cqs}${actualFieldAlias}${cqs}${isNot ? ' not ' : ' '}` +
+        `in (${(arrayData.queryTemplateParamNames || '').replace(regExps.commaSpace, '')})`
+    };
   }
 }

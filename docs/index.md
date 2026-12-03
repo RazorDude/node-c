@@ -1,4 +1,4 @@
-# NodeC Documentation
+# NodeC
 The human-built framework for the AI age.
 
 Node-C is a batteries-included, AI-optimized NodeJS framework for developing Domain-Driven Design applications, built on top of NestJS.

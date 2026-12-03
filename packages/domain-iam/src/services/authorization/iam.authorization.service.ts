@@ -33,6 +33,45 @@ export class IAMAuthorizationService<
     protected tokenManager?: TokenManager
   ) {}
 
+  protected static applyAllowedData(
+    data: GenericObject,
+    allowedData?: GenericObject
+  ): GenericObject {
+    const dataToBeMutated: GenericObject = {};
+    if (!allowedData || Object.keys(allowedData).length === 0) {
+      return dataToBeMutated;
+    }
+    const values = IAMAuthorizationService.matchInputValues(data, allowedData);
+    for (const key in values) {
+      dataToBeMutated[key] = values[key];
+      setNested(data, key, values[key], {
+        removeNestedFieldEscapeSign: true
+      });
+    }
+    return dataToBeMutated;
+  }
+
+  protected static applyForbiddenData(
+    data: GenericObject,
+    forbiddenData?: GenericObject
+  ): GenericObject {
+    const dataToBeMutated: GenericObject = {};
+    if (!forbiddenData || Object.keys(forbiddenData).length === 0) {
+      return dataToBeMutated;
+    }
+    const values = IAMAuthorizationService.matchInputValues(
+      data,
+      forbiddenData
+    );
+    for (const key in values) {
+      dataToBeMutated[key] = undefined;
+      setNested(data, key, undefined, {
+        removeNestedFieldEscapeSign: true
+      });
+    }
+    return dataToBeMutated;
+  }
+
   async authorizeApiKey(
     data: IAMAuthorizeApiKeyData,
     options: IAMAuthorizeApiKeyOptions
@@ -131,12 +170,6 @@ export class IAMAuthorizationService<
     };
   }
 
-  async checkAccessWithStorage(): Promise<void> {
-    throw new ApplicationError(
-      '[IAMAuthorizationService.checkAccessWithStorage]: Method not implemented.'
-    );
-  }
-
   static checkAccess<InputData = GenericObject>(
     inputData: InputData,
     user: IAMAuthorizationUser<unknown>,
@@ -145,15 +178,12 @@ export class IAMAuthorizationService<
     }
   ): IAMAuthorizationStaticCheckAccessResult {
     const { moduleName, resourceContext, resource } = options;
-    let hasResource = false;
-    if (resource) {
-      if (!resourceContext) {
-        throw new ApplicationError(
-          '[IAMAuthorizationService.checkAccess]: A resourceContext is required when providing a resource value.'
-        );
-      }
-      hasResource = true;
+    if (resource && !resourceContext) {
+      throw new ApplicationError(
+        '[IAMAuthorizationService.checkAccess]: A resourceContext is required when providing a resource value.'
+      );
     }
+    const hasResource = Boolean(resource);
     // check the access to the found permissions
     const mutatedInputData = ld.cloneDeep(inputData);
     const usedPermissions: GenericObject<IAMPermission<unknown>> = {};
@@ -189,127 +219,29 @@ export class IAMAuthorizationService<
       // RBAC - check whether the user has general access to the resource.
       if (
         hasResource &&
-        (!apData.resourceContext ||
-          apData.resourceContext !== resourceContext ||
-          !apData.resources?.includes(resource!))
+        !IAMAuthorizationService.permissionMatchesResource(
+          apData,
+          resource,
+          resourceContext
+        )
       ) {
         permissionsForDifferentContexts++;
         continue;
       }
+      noMatchForResource = true;
       // FGA - check whether the user has access based on specific input and user fields.
-      const {
-        allowedInputData,
-        forbiddenInputData,
-        inputDataFieldName,
-        requiredStaticData,
-        userFieldName
-      } = apData;
-      const hasStaticData =
-        requiredStaticData && Object.keys(requiredStaticData).length > 0;
-      const innerMutatedInputData = ld.cloneDeep(
-        mutatedInputData
-      ) as GenericObject;
-      const innerInputDataToBeMutated: GenericObject = {};
-      hasAccess = true;
-      if (!noMatchForResource) {
-        noMatchForResource = true;
-      }
-      // 1. Required static data
-      if (hasStaticData) {
-        for (const fieldName in requiredStaticData) {
-          if (
-            !IAMAuthorizationService.testValue(
-              getNested({ inputData: innerMutatedInputData, user }, fieldName, {
-                removeNestedFieldEscapeSign: true
-              }).unifiedValue,
-              requiredStaticData[fieldName]
-            )
-          ) {
-            hasAccess = false;
-            break;
-          }
-        }
-        if (!hasAccess) {
-          continue;
-        }
-      }
-      // 2. User field data vs input field data.
-      if (userFieldName && inputDataFieldName) {
-        const { paths: inputFieldPaths, unifiedValue: inputFieldValue } =
-          getNested(innerMutatedInputData, inputDataFieldName, {
-            removeNestedFieldEscapeSign: true
-          });
-        const { unifiedValue: userFieldValue } = getNested(
-          user,
-          userFieldName,
-          { removeNestedFieldEscapeSign: true }
-        );
-        if (typeof userFieldValue === 'undefined') {
-          hasAccess = false;
-          continue;
-        }
-        if (typeof inputFieldValue === 'undefined') {
-          innerInputDataToBeMutated[inputDataFieldName] = userFieldValue;
-          setNested(innerMutatedInputData, inputDataFieldName, userFieldValue, {
-            removeNestedFieldEscapeSign: true,
-            setNestedArraysPerIndex: inputFieldPaths.length > 1
-          });
-        } else {
-          // for array inputs, this is the array of matching values; for single-value inputs, it's the matching
-          // value itself (which can be a number, so checking its length would deny access for a valid match);
-          // in both cases, it's undefined when nothing matches
-          const allowedValues = IAMAuthorizationService.matchInputValues(
-            innerMutatedInputData,
-            {
-              [inputDataFieldName]: userFieldValue
-            }
-          )[inputDataFieldName];
-          const inputValueIsArray = Array.isArray(inputFieldValue);
-          if (typeof allowedValues === 'undefined') {
-            hasAccess = false;
-            continue;
-          }
-          if (inputValueIsArray) {
-            innerInputDataToBeMutated[inputDataFieldName] = allowedValues;
-            setNested(
-              innerMutatedInputData,
-              inputDataFieldName,
-              allowedValues,
-              { removeNestedFieldEscapeSign: true }
-            );
-          }
-        }
-      }
-      // 3. Input data whitelist
-      // WARNING: In an expressjs v5+ environment, this will only work properly if the query is mutable
-      if (allowedInputData && Object.keys(allowedInputData).length > 0) {
-        const values = IAMAuthorizationService.matchInputValues(
-          innerMutatedInputData,
-          allowedInputData
-        );
-        for (const key in values) {
-          innerInputDataToBeMutated[key] = values[key];
-          setNested(innerMutatedInputData, key, values[key], {
-            removeNestedFieldEscapeSign: true
-          });
-        }
-      }
-      // 4. Input data blacklist
-      if (forbiddenInputData && Object.keys(forbiddenInputData).length > 0) {
-        const values = IAMAuthorizationService.matchInputValues(
-          innerMutatedInputData,
-          forbiddenInputData
-        );
-        for (const key in values) {
-          innerInputDataToBeMutated[key] = undefined;
-          setNested(innerMutatedInputData, key, undefined, {
-            removeNestedFieldEscapeSign: true
-          });
-        }
+      const fgaData = IAMAuthorizationService.evaluatePermissionFGA(
+        mutatedInputData,
+        apData,
+        user
+      );
+      hasAccess = fgaData.hasAccess;
+      if (!hasAccess) {
+        continue;
       }
       inputDataToBeMutated = ld.merge(
         inputDataToBeMutated,
-        innerInputDataToBeMutated
+        fgaData.inputDataToBeMutated
       );
       usedPermissions[apId] = apData;
       break;
@@ -321,20 +253,99 @@ export class IAMAuthorizationService<
       permissions: usedPermissions
     };
     if (!hasAccess) {
-      if (
-        permissionsCount === 0 ||
-        permissionsForDifferentModules === permissionsCount
-      ) {
-        returnData.errorCode =
-          IAMAuthorizationCheckErrorCode.RBACNoAccessToModule;
-      } else if (permissionsForDifferentContexts === permissionsCount) {
-        returnData.errorCode =
-          IAMAuthorizationCheckErrorCode.RBACNoAccessToResource;
-      } else {
-        returnData.errorCode = IAMAuthorizationCheckErrorCode.FGANoAccess;
-      }
+      returnData.errorCode = IAMAuthorizationService.getCheckAccessErrorCode({
+        permissionsCount,
+        permissionsForDifferentContexts,
+        permissionsForDifferentModules
+      });
     }
     return returnData;
+  }
+
+  async checkAccessWithStorage(): Promise<void> {
+    throw new ApplicationError(
+      '[IAMAuthorizationService.checkAccessWithStorage]: Method not implemented.'
+    );
+  }
+
+  protected static evaluatePermissionFGA(
+    inputData: unknown,
+    permission: IAMPermission<unknown>,
+    user: IAMAuthorizationUser<unknown>
+  ): { hasAccess: boolean; inputDataToBeMutated: GenericObject } {
+    const {
+      allowedInputData,
+      forbiddenInputData,
+      inputDataFieldName,
+      requiredStaticData,
+      userFieldName
+    } = permission;
+    const noAccess = { hasAccess: false, inputDataToBeMutated: {} };
+    const innerMutatedInputData = ld.cloneDeep(inputData) as GenericObject;
+    // 1. Required static data
+    if (
+      !IAMAuthorizationService.hasRequiredStaticData(
+        innerMutatedInputData,
+        user,
+        requiredStaticData
+      )
+    ) {
+      return noAccess;
+    }
+    let innerInputDataToBeMutated: GenericObject = {};
+    // 2. User field data vs input field data.
+    if (userFieldName && inputDataFieldName) {
+      const userFieldData = IAMAuthorizationService.matchUserFieldToInput({
+        inputData: innerMutatedInputData,
+        inputDataFieldName,
+        user,
+        userFieldName
+      });
+      if (!userFieldData.hasAccess) {
+        return noAccess;
+      }
+      innerInputDataToBeMutated = userFieldData.inputDataToBeMutated;
+    }
+    // 3. Input data whitelist
+    // WARNING: In an expressjs v5+ environment, this will only work properly if the query is mutable
+    innerInputDataToBeMutated = {
+      ...innerInputDataToBeMutated,
+      ...IAMAuthorizationService.applyAllowedData(
+        innerMutatedInputData,
+        allowedInputData
+      )
+    };
+    // 4. Input data blacklist
+    innerInputDataToBeMutated = {
+      ...innerInputDataToBeMutated,
+      ...IAMAuthorizationService.applyForbiddenData(
+        innerMutatedInputData,
+        forbiddenInputData
+      )
+    };
+    return { hasAccess: true, inputDataToBeMutated: innerInputDataToBeMutated };
+  }
+
+  protected static getCheckAccessErrorCode(data: {
+    permissionsCount: number;
+    permissionsForDifferentContexts: number;
+    permissionsForDifferentModules: number;
+  }): IAMAuthorizationCheckErrorCode {
+    const {
+      permissionsCount,
+      permissionsForDifferentContexts,
+      permissionsForDifferentModules
+    } = data;
+    if (
+      permissionsCount === 0 ||
+      permissionsForDifferentModules === permissionsCount
+    ) {
+      return IAMAuthorizationCheckErrorCode.RBACNoAccessToModule;
+    }
+    if (permissionsForDifferentContexts === permissionsCount) {
+      return IAMAuthorizationCheckErrorCode.RBACNoAccessToResource;
+    }
+    return IAMAuthorizationCheckErrorCode.FGANoAccess;
   }
 
   static getValuesForTesting(valueToTest: unknown): unknown[] {
@@ -350,6 +361,26 @@ export class IAMAuthorizationService<
       values.push(false);
     }
     return values;
+  }
+
+  protected static hasRequiredStaticData(
+    inputData: GenericObject,
+    user: IAMAuthorizationUser<unknown>,
+    requiredStaticData?: GenericObject
+  ): boolean {
+    for (const fieldName in requiredStaticData) {
+      if (
+        !IAMAuthorizationService.testValue(
+          getNested({ inputData, user }, fieldName, {
+            removeNestedFieldEscapeSign: true
+          }).unifiedValue,
+          requiredStaticData[fieldName]
+        )
+      ) {
+        return false;
+      }
+    }
+    return true;
   }
 
   static matchInputValues(
@@ -400,6 +431,78 @@ export class IAMAuthorizationService<
     return matchedValues;
   }
 
+  protected static matchUserFieldToInput(data: {
+    inputData: GenericObject;
+    inputDataFieldName: string;
+    user: IAMAuthorizationUser<unknown>;
+    userFieldName: string;
+  }): { hasAccess: boolean; inputDataToBeMutated: GenericObject } {
+    const { inputData, inputDataFieldName, user, userFieldName } = data;
+    const noAccess = { hasAccess: false, inputDataToBeMutated: {} };
+    const { paths: inputFieldPaths, unifiedValue: inputFieldValue } = getNested(
+      inputData,
+      inputDataFieldName,
+      {
+        removeNestedFieldEscapeSign: true
+      }
+    );
+    const { unifiedValue: userFieldValue } = getNested(user, userFieldName, {
+      removeNestedFieldEscapeSign: true
+    });
+    if (typeof userFieldValue === 'undefined') {
+      return noAccess;
+    }
+    if (typeof inputFieldValue === 'undefined') {
+      setNested(inputData, inputDataFieldName, userFieldValue, {
+        removeNestedFieldEscapeSign: true,
+        setNestedArraysPerIndex: inputFieldPaths.length > 1
+      });
+      return {
+        hasAccess: true,
+        inputDataToBeMutated: { [inputDataFieldName]: userFieldValue }
+      };
+    }
+    // for array inputs, this is the array of matching values; for single-value inputs, it's the matching
+    // value itself (which can be a number, so checking its length would deny access for a valid match);
+    // in both cases, it's undefined when nothing matches
+    const allowedValues = IAMAuthorizationService.matchInputValues(inputData, {
+      [inputDataFieldName]: userFieldValue
+    })[inputDataFieldName];
+    if (typeof allowedValues === 'undefined') {
+      return noAccess;
+    }
+    if (!Array.isArray(inputFieldValue)) {
+      return { hasAccess: true, inputDataToBeMutated: {} };
+    }
+    setNested(inputData, inputDataFieldName, allowedValues, {
+      removeNestedFieldEscapeSign: true
+    });
+    return {
+      hasAccess: true,
+      inputDataToBeMutated: { [inputDataFieldName]: allowedValues }
+    };
+  }
+
+  protected static permissionMatchesResource(
+    permission: IAMPermission<unknown>,
+    resource: string | undefined,
+    resourceContext: string | undefined
+  ): boolean {
+    if (
+      !permission.resourceContext ||
+      permission.resourceContext !== resourceContext
+    ) {
+      return false;
+    }
+    const resources = permission.resources || [];
+    for (const permissionResource of resources) {
+      if (permissionResource === resource) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static processOutputData(
     permissions: { [id: number]: IAMPermission<unknown> },
     outputData: GenericObject
@@ -412,31 +515,16 @@ export class IAMAuthorizationService<
       const apData = permissions[apId];
       const { allowedOutputData, forbiddenOutputData } = apData;
       const innerMutatedOutputData = ld.cloneDeep(mutatedOutputData);
-      const innerOutputDataToBeMutated: GenericObject = {};
-      if (allowedOutputData && Object.keys(allowedOutputData).length > 0) {
-        const values = IAMAuthorizationService.matchInputValues(
+      const innerOutputDataToBeMutated = {
+        ...IAMAuthorizationService.applyAllowedData(
           innerMutatedOutputData,
           allowedOutputData
-        );
-        for (const key in values) {
-          innerOutputDataToBeMutated[key] = values[key];
-          setNested(innerMutatedOutputData, key, values[key], {
-            removeNestedFieldEscapeSign: true
-          });
-        }
-      }
-      if (forbiddenOutputData && Object.keys(forbiddenOutputData).length > 0) {
-        const values = IAMAuthorizationService.matchInputValues(
+        ),
+        ...IAMAuthorizationService.applyForbiddenData(
           innerMutatedOutputData,
           forbiddenOutputData
-        );
-        for (const key in values) {
-          innerOutputDataToBeMutated[key] = undefined;
-          setNested(innerMutatedOutputData, key, undefined, {
-            removeNestedFieldEscapeSign: true
-          });
-        }
-      }
+        )
+      };
       outputDataToBeMutated = ld.merge(
         outputDataToBeMutated,
         innerOutputDataToBeMutated

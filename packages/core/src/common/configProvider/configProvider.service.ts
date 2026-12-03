@@ -14,6 +14,7 @@ import {
   APP_CONFIG_FROM_ENV_KEYS_PARENT_NAMES as APP_CONFIG_FROM_ENV_KEYS_PARENT_NAMES_DEFAULT,
   type AppConfigDataRDB,
   type AppConfig as AppConfigDefault,
+  type AppConfigFromEnvKeys,
   AppEnvironment,
   type GenerateOrmconfigOptions,
   type LoadConfigAppConfigs,
@@ -161,6 +162,45 @@ export class ConfigProviderService<
     );
   }
 
+  protected static getModuleNamesByCategoryAndType(
+    envVars: Record<string, unknown>,
+    envKeys: AppConfigFromEnvKeys
+  ): Record<string, Record<string, string[]>> {
+    const moduleNamesByCategoryAndType: Record<
+      string,
+      Record<string, string[]>
+    > = {};
+    const moduleTypesRegex = new RegExp(
+      `^((${Object.keys(envKeys).join(')|(')}))_`
+    );
+    for (const envKey in envVars) {
+      const [, moduleCategory] = envKey.match(moduleTypesRegex) || [];
+      if (!moduleCategory) {
+        continue;
+      }
+      const [, moduleName] =
+        envKey.match(new RegExp(`^${moduleCategory}_(.+)_MODULE_TYPE$`)) || [];
+      if (!moduleName) {
+        continue;
+      }
+      const moduleType = envVars[envKey];
+      if (
+        typeof moduleType !== 'string' ||
+        !(moduleType in envKeys[moduleCategory])
+      ) {
+        continue;
+      }
+      if (!(moduleCategory in moduleNamesByCategoryAndType)) {
+        moduleNamesByCategoryAndType[moduleCategory] = {};
+      }
+      if (!(moduleType in moduleNamesByCategoryAndType[moduleCategory])) {
+        moduleNamesByCategoryAndType[moduleCategory][moduleType] = [];
+      }
+      moduleNamesByCategoryAndType[moduleCategory][moduleType].push(moduleName);
+    }
+    return moduleNamesByCategoryAndType;
+  }
+
   // TODO: logging about invalid config values
   static async loadConfig<
     AppConfigToLoad extends AppConfigDefault = AppConfigDefault
@@ -174,10 +214,9 @@ export class ConfigProviderService<
     const envKeysParentNames =
       optionsData.envKeysParentNames ||
       APP_CONFIG_FROM_ENV_KEYS_PARENT_NAMES_DEFAULT;
-    const processEnv = env;
     const envName =
       optionsData.envName ||
-      (processEnv.NODE_ENV as AppEnvironment) ||
+      (env.NODE_ENV as AppEnvironment) ||
       AppEnvironment.Local;
     const config = ld.merge(
       appConfigs.appConfigCommon,
@@ -188,56 +227,15 @@ export class ConfigProviderService<
         )}` as keyof typeof appConfigs
       ]
     ) as AppConfigToLoad;
-    const moduleNamesByCategoryAndType: {
-      [moduleCategory: string]: { [moduleType: string]: string[] };
-    } = {};
-    const moduleTypesRegex = new RegExp(
-      `^((${Object.keys(envKeys).join(')|(')}))_`
-    );
     config.general.environment = envName;
-    let envVars: Record<string, unknown> = processEnv;
-    if (useEnvFile) {
-      // populate the data from the .env file into the config object
-      const envVarsFromFile = dotenv.parse(
-        (
-          await fs.readFile(
-            path.join(
-              config.general.projectRootPath,
-              `envFiles/.${envName}.env`
-            )
-          )
-        ).toString()
-      );
-      if (useEnvFileWithPriority) {
-        envVars = ld.merge(envVars, envVarsFromFile);
-      } else {
-        envVars = ld.merge(envVarsFromFile, envVars);
-      }
-    }
-    // first pass - create a list of modules by name and map them by module type
-    for (const envKey in envVars) {
-      const [, moduleCategory] = envKey.match(moduleTypesRegex) || [];
-      if (!moduleCategory) {
-        continue;
-      }
-      const [, moduleName] =
-        envKey.match(new RegExp(`^${moduleCategory}_(.+)_MODULE_TYPE$`)) || [];
-      if (!moduleName) {
-        continue;
-      }
-      const moduleFields = envKeys[moduleCategory as keyof typeof envKeys];
-      const moduleType = envVars[envKey] as keyof typeof moduleFields;
-      if (!(moduleType in moduleFields)) {
-        continue;
-      }
-      if (!(moduleCategory in moduleNamesByCategoryAndType)) {
-        moduleNamesByCategoryAndType[moduleCategory] = {};
-      }
-      if (!(moduleType in moduleNamesByCategoryAndType[moduleCategory])) {
-        moduleNamesByCategoryAndType[moduleCategory][moduleType] = [];
-      }
-      moduleNamesByCategoryAndType[moduleCategory][moduleType].push(moduleName);
-    }
+    const envVars = await ConfigProviderService.loadEnvVars({
+      envName,
+      projectRootPath: config.general.projectRootPath,
+      useEnvFile,
+      useEnvFileWithPriority
+    });
+    const moduleNamesByCategoryAndType =
+      ConfigProviderService.getModuleNamesByCategoryAndType(envVars, envKeys);
     // second pass - actually go through the env vars and populate them in the config accordingly
     for (const moduleCategory in moduleNamesByCategoryAndType) {
       const { children: moduleConfigKeysForCategory, name: categoryConfigKey } =
@@ -265,5 +263,30 @@ export class ConfigProviderService<
       }
     }
     return config;
+  }
+
+  protected static async loadEnvVars(data: {
+    envName: string;
+    projectRootPath: string;
+    useEnvFile?: boolean;
+    useEnvFileWithPriority?: boolean;
+  }): Promise<Record<string, unknown>> {
+    const { envName, projectRootPath, useEnvFile, useEnvFileWithPriority } =
+      data;
+    if (!useEnvFile) {
+      return env;
+    }
+    // populate the data from the .env file into the config object
+    const envVarsFromFile = dotenv.parse(
+      (
+        await fs.readFile(
+          path.join(projectRootPath, `envFiles/.${envName}.env`)
+        )
+      ).toString()
+    );
+    if (useEnvFileWithPriority) {
+      return ld.merge(env, envVarsFromFile);
+    }
+    return ld.merge(envVarsFromFile, env);
   }
 }

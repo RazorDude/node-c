@@ -43,6 +43,51 @@ export class HTTPAccessControlInterceptor<
     protected reflector: Reflector
   ) {}
 
+  // Moved to a separate method to reducle cognitive complexity.
+  protected getModuleName(): string | undefined {
+    const { moduleRef } = this;
+    let accessControlModuleName: string | undefined;
+    try {
+      accessControlModuleName = moduleRef.get(
+        NodeCDomainIAMConstants.ACCESS_CONTROL_MODULE_NAME
+      );
+    } catch {
+      // moduleRef.get throws when the API module doesn't provide its own access control module name
+    }
+    return (
+      accessControlModuleName ||
+      moduleRef.get(NodeCCoreConstants.API_MODULE_NAME)
+    );
+  }
+
+  // Moved to a separate method to reducle cognitive complexity.
+  protected getResourceData(context: ExecutionContext): {
+    resource: string;
+    resourceContext: string;
+  } {
+    const { reflector } = this;
+    const contextClass = context.getClass();
+    const contextHandler = context.getHandler();
+    const resource = reflector.get(AccessControlResource, contextHandler);
+    // undefined when the controller has no AccessControlContext decorator
+    const resourceContextData = reflector.get<
+      AccessControlContextValue | undefined
+    >(AccessControlContext.KEY, contextClass);
+    if (typeof resourceContextData === 'string') {
+      return {
+        resource: resource || contextHandler.name,
+        resourceContext: resourceContextData || contextClass.name
+      };
+    }
+    return {
+      resource:
+        resource ||
+        resourceContextData?.resourceMap[contextHandler.name] ||
+        contextHandler.name,
+      resourceContext: resourceContextData?.context || contextClass.name
+    };
+  }
+
   async intercept(
     context: ExecutionContext,
     next: CallHandler
@@ -55,20 +100,10 @@ export class HTTPAccessControlInterceptor<
     if (locals.isAnonymous || locals.isApiKeyRoute) {
       return next.handle();
     }
-    const { logger, moduleRef, reflector } = this;
+    const { logger } = this;
     const contextClass = context.getClass();
     const contextHandler = context.getHandler();
-    let accessControlModuleName: string | undefined;
-    try {
-      accessControlModuleName = moduleRef.get(
-        NodeCDomainIAMConstants.ACCESS_CONTROL_MODULE_NAME
-      );
-    } catch {
-      // moduleRef.get throws when the API module doesn't provide its own access control module name
-    }
-    const moduleName =
-      accessControlModuleName ||
-      moduleRef.get(NodeCCoreConstants.API_MODULE_NAME);
+    const moduleName = this.getModuleName();
     if (!moduleName) {
       logger.error(
         `[HTTPAccessControlInterceptor]: No moduleName configured for ${contextClass.name}.${contextHandler.name}.`
@@ -78,22 +113,9 @@ export class HTTPAccessControlInterceptor<
         HttpStatus.INTERNAL_SERVER_ERROR
       );
     }
-    // undefined when the controller has no AccessControlContext decorator
-    const resourceContextData = reflector.get<
-      AccessControlContextValue | undefined
-    >(AccessControlContext.KEY, contextClass);
     const accessControlOptions = {
       moduleName,
-      resource:
-        reflector.get(AccessControlResource, contextHandler) ||
-        (typeof resourceContextData !== 'string' &&
-          resourceContextData?.resourceMap[contextHandler.name]) ||
-        contextHandler.name,
-      resourceContext:
-        (typeof resourceContextData === 'string' && resourceContextData) ||
-        (typeof resourceContextData !== 'string' &&
-          resourceContextData?.context) ||
-        contextClass.name
+      ...this.getResourceData(context)
     };
     const { user } = locals;
     if (!user) {

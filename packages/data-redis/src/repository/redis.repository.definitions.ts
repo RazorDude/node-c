@@ -72,6 +72,16 @@ export interface RedisRepositoryModuleOptions {
   schema: EntitySchema;
 }
 
+export interface RepositoryFindContext {
+  filters?: GenericObject<unknown>;
+  hasNonPrimaryKeyFilters: boolean;
+  individualSearchEnabled: boolean;
+  primaryKeyFiltersCount: number;
+  primaryKeyFiltersToForceCheck: GenericObject<boolean>;
+  storeEntityKeys: string[];
+  withValues: boolean;
+}
+
 export interface RepositoryFindOptions {
   filters?: GenericObject<unknown>;
   findAll?: boolean;

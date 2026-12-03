@@ -39,16 +39,16 @@ export type TokenManagerCreateOptions = {
   useExternalTokenAsLocal?: boolean;
 } & DomainCreateOptions;
 
-export enum TokenType {
-  Access = 'access',
-  Id = 'id',
-  Refresh = 'refresh'
-}
-
 export interface TokenManagerVerifyResult<TokenEntityFields> {
   content?: DecodedTokenContent<TokenEntityFields>;
   externalTokenData?: IAMAuthenticationVerifyExternalAccessTokenResult;
   error?: unknown;
+}
+
+export enum TokenType {
+  Access = 'access',
+  Id = 'id',
+  Refresh = 'refresh'
 }
 
 export interface VerifyAccessTokenOptions {
@@ -66,4 +66,12 @@ export interface VerifyAccessTokenReturnData<TokenEntityFields> {
   newAccessToken?: string;
   newIdToken?: string;
   newRefreshToken?: string;
+}
+
+export interface VerifyAccessTokenState {
+  errorMessageToLog?: unknown;
+  externalRenewEnabled: boolean;
+  refreshTokenContent?: DecodedTokenContent<object>;
+  renewEnabled: boolean;
+  throwError: boolean;
 }

@@ -105,19 +105,9 @@ export class DomainOktaMockOAuth2Service {
     const codeData = this.authorizationCodes.get(code);
     // an authorization code can only be used once
     this.authorizationCodes.delete(code);
-    const expectedCodeChallenge = data.codeVerifier
-      ? crypto
-          .createHash('sha256')
-          .update(data.codeVerifier)
-          .digest('base64url')
-      : undefined;
     if (
-      data.grantType !== 'authorization_code' ||
-      data.clientId !== clientId ||
-      data.clientSecret !== clientSecret ||
       !codeData ||
-      codeData.redirectUri !== data.redirectUri ||
-      codeData.codeChallenge !== expectedCodeChallenge
+      !this.isTokenRequestValid(data, codeData, clientId, clientSecret)
     ) {
       throw new ApplicationError(
         'invalid_grant: The authorization code is invalid or has expired.',
@@ -179,6 +169,28 @@ export class DomainOktaMockOAuth2Service {
         .toString('hex');
     }
     return result;
+  }
+
+  // Moved to a separate method to reducle cognitive complexity.
+  protected isTokenRequestValid(
+    data: DomainOktaMockOAuth2TokenData,
+    codeData: DomainOktaMockOAuth2AuthorizationCodeData,
+    clientId: string,
+    clientSecret: string
+  ): boolean {
+    const expectedCodeChallenge = data.codeVerifier
+      ? crypto
+          .createHash('sha256')
+          .update(data.codeVerifier)
+          .digest('base64url')
+      : undefined;
+    return (
+      data.grantType === 'authorization_code' &&
+      data.clientId === clientId &&
+      data.clientSecret === clientSecret &&
+      codeData.redirectUri === data.redirectUri &&
+      codeData.codeChallenge === expectedCodeChallenge
+    );
   }
 
   protected signToken(payload: GenericObject, secret: string): string {

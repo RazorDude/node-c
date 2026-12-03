@@ -63,6 +63,12 @@ export interface IAMAuthenticationManagerExecuteStepResult<
   userFilterValue?: unknown;
 }
 
+export interface IAMAuthenticationManagerStepUserData<User extends object> {
+  user: IAMUserWithPermissionsData<User, unknown> | null;
+  userFilterField?: string;
+  userFilterValue?: unknown;
+}
+
 export interface IAMAuthenticationManagerUserTokenEnityFields<
   UserId = unknown
 > {

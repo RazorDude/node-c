@@ -28,13 +28,20 @@ import {
   TokenManagerVerifyResult,
   TokenType,
   VerifyAccessTokenOptions,
-  VerifyAccessTokenReturnData
+  VerifyAccessTokenReturnData,
+  VerifyAccessTokenState
 } from './iam.tokenManager.definitions.js';
 
 /**
  * Service for managing local access and refresh JWTs.
  */
 export class IAMTokenManagerService<TokenEntityFields extends object> {
+  protected noRenewalState: VerifyAccessTokenState = {
+    externalRenewEnabled: false,
+    renewEnabled: false,
+    throwError: true
+  };
+
   // oxlint-disable-next-line eslint/max-params -- DI in constructor.
   constructor(
     protected authServices: {
@@ -56,13 +63,51 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     >
   ) {}
 
+  protected async checkAccessTokenExistsLocally(data: {
+    content?: DecodedTokenContent<TokenEntityFields>;
+    identifierDataField?: string;
+    moduleConfig: AppConfigDomainIAM;
+  }): Promise<VerifyAccessTokenState> {
+    const { content, identifierDataField, moduleConfig } = data;
+    const noErrorState = { ...this.noRenewalState, throwError: false };
+    if (!moduleConfig.checkAccessTokenExistenceLocally) {
+      return noErrorState;
+    }
+    if (!identifierDataField) {
+      return {
+        ...this.noRenewalState,
+        errorMessageToLog:
+          'The identifierDataField is required when checkAccessTokenExistenceLocally is set to true.'
+      };
+    }
+    if (!content?.data) {
+      return {
+        ...this.noRenewalState,
+        errorMessageToLog:
+          'Content.data is required when checkAccessTokenExistenceLocally is set to true.'
+      };
+    }
+    const accessTokenResult = await this.getTokensEntityService().findOne({
+      filters: {
+        [identifierDataField]: ld.get(content.data, identifierDataField),
+        type: TokenType.Access
+      }
+    });
+    if (accessTokenResult.result) {
+      return noErrorState;
+    }
+    return {
+      ...this.noRenewalState,
+      errorMessageToLog: 'Access token not found locally.'
+    };
+  }
+
   // TODO: issuer and audience
   async create(
     data: TokenManagerCreateData<TokenEntityFields>,
     options: TokenManagerCreateOptions
   ): Promise<DomainCreateResult<TokenEntity<TokenEntityFields>>> {
-    const { configProvider, logger, moduleName, domainTokensEntityService } =
-      this;
+    const { configProvider, logger, moduleName } = this;
     const moduleConfig = configProvider.config.domain[
       moduleName
     ] as AppConfigDomainIAM;
@@ -75,50 +120,12 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
       tokenContentOnlyFields,
       useExternalTokenAsLocal
     } = options;
-    const signOptions = {} as jwt.SignOptions;
-    let secret: string;
-    // access token options
-    if (type === TokenType.Access) {
-      secret = moduleConfig.jwtAccessSecret;
-      if (expiresInMinutes) {
-        signOptions.expiresIn =
-          expiresInMinutes * Constants.SECONDS_IN_A_MINUTE;
-      } else if (moduleConfig.accessTokenExpiryTimeInMinutes) {
-        signOptions.expiresIn =
-          moduleConfig.accessTokenExpiryTimeInMinutes *
-          Constants.SECONDS_IN_A_MINUTE;
-      }
-    }
-    // id token options: this intentionally uses the jwtAccessSecret and the jwtRefreshTokenExpiryTimeInMinutes
-    else if (type === TokenType.Id) {
-      secret = moduleConfig.jwtAccessSecret;
-      if (expiresInMinutes) {
-        signOptions.expiresIn =
-          expiresInMinutes * Constants.SECONDS_IN_A_MINUTE;
-      } else if (moduleConfig.refreshTokenExpiryTimeInHours) {
-        signOptions.expiresIn =
-          moduleConfig.refreshTokenExpiryTimeInHours *
-          Constants.MINUTES_IN_AN_HOUR *
-          Constants.SECONDS_IN_A_MINUTE;
-      }
-    }
-    // refresh token options
-    else if (type === TokenType.Refresh) {
-      secret = moduleConfig.jwtRefreshSecret;
-      if (expiresInMinutes) {
-        signOptions.expiresIn =
-          expiresInMinutes * Constants.SECONDS_IN_A_MINUTE;
-      } else if (moduleConfig.refreshTokenExpiryTimeInHours) {
-        signOptions.expiresIn =
-          moduleConfig.refreshTokenExpiryTimeInHours *
-          Constants.MINUTES_IN_AN_HOUR *
-          Constants.SECONDS_IN_A_MINUTE;
-      }
-    } else {
-      throw new ApplicationError(
-        `[TokenManager.create]: Invalid token type - "${type}".`
-      );
-    }
+    const { expiresIn, secret } = this.getSignSettings(
+      type,
+      expiresInMinutes,
+      moduleConfig
+    );
+    const signOptions: jwt.SignOptions = expiresIn ? { expiresIn } : {};
     let token: string;
     if (useExternalTokenAsLocal) {
       if (!data.externalToken) {
@@ -159,52 +166,29 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     // save the token in the data system of choice
     // TODO: multi-data isn't handled well here (or, actually, at all)
     if (persist) {
-      if (!domainTokensEntityService) {
-        throw new ApplicationError(
-          `[${moduleName}][TokenManager] domainTokensEntityService not configured.`
-        );
-      }
+      const tokensEntityService = this.getTokensEntityService();
       if (purgeOldFromData && identifierDataField) {
-        const identifierValue = ld.get(data, identifierDataField);
-        if (
-          typeof identifierValue !== 'undefined' &&
-          typeof identifierValue !== 'object'
-        ) {
-          await domainTokensEntityService.delete(
-            {
-              filters: { [identifierDataField]: identifierValue, type }
-            },
-            { requirePrimaryKeys: true }
-          );
-        }
+        await this.deleteStoredTokensByIdentifier({
+          filters: { type },
+          identifierDataField,
+          sourceData: data
+        });
       }
-      await domainTokensEntityService.create(objectToSave, {}, {
+      await tokensEntityService.create(objectToSave, {}, {
         ttl: options.ttl || signOptions.expiresIn
       } as DomainCreatePrivateOptions);
     }
     return { result: objectToSave };
   }
 
-  // TODO: unify the renewal part with the AuthenticationManager.authenticate method's issueTokens part
-  async verifyAccessToken(
+  protected async decodeAccessToken(
     token: string,
-    options?: VerifyAccessTokenOptions
-  ): Promise<VerifyAccessTokenReturnData<TokenEntityFields>> {
-    const { configProvider, domainTokensEntityService, logger, moduleName } =
-      this;
-    const moduleConfig = configProvider.config.domain[
-      moduleName
-    ] as AppConfigDomainIAM;
-    const {
-      accessTokenDataRefreshTokenField,
-      deleteFromStoreIfExpired,
-      identifierDataField,
-      newAccessTokenExpiresInMinutes,
-      persistNewToken,
-      purgeStoreOnRenew,
-      refreshToken
-    } = options || {};
-    // decode the token
+    moduleConfig: AppConfigDomainIAM
+  ): Promise<{
+    content?: DecodedTokenContent<TokenEntityFields>;
+    externalAccessTokenExpired: boolean;
+    internalAccessTokenExpired: boolean;
+  }> {
     const { error, externalTokenData, ...accessTokenData } = await this.verify(
       token,
       moduleConfig.jwtAccessSecret,
@@ -213,294 +197,379 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
         verifyExternal: true
       }
     );
-    const externalAccessTokenExpired = Boolean(externalTokenData?.error);
     const internalAccessTokenExpired =
-      (error as { message: string } | undefined)?.message ===
-      Constants.TOKEN_EXPIRED_ERROR;
+      error instanceof Error && error.message === Constants.TOKEN_EXPIRED_ERROR;
     if (error && !internalAccessTokenExpired) {
-      logger.error(error);
+      this.logger.error(error);
       throw new ApplicationError('Invalid access token.');
     }
-    let content = accessTokenData.content;
-    let errorMessageToLog: string | undefined;
-    let externalRenewEnabled = false;
-    let newAccessToken: string | undefined;
-    let newIdToken: string | undefined;
-    let newRefreshToken: string | undefined;
-    let refreshTokenContent: DecodedTokenContent<object> | undefined;
-    let renewEnabled = false;
-    let throwError = true;
-    // check whether the local and/or external access tokens have expired
-    if (internalAccessTokenExpired || externalAccessTokenExpired) {
-      // prepare renewal if the necessary data is present
-      if (identifierDataField && content?.data) {
-        if (refreshToken && accessTokenDataRefreshTokenField) {
-          // internal refresh token verification
-          const { content: rtc, error: refreshTokenError } = await this.verify(
-            refreshToken,
-            moduleConfig.jwtRefreshSecret
-          );
-          refreshTokenContent = rtc;
-          if (!refreshTokenContent) {
-            errorMessageToLog =
-              '[IAMTokenManagerService.verifyAccessToken]: Empty internal refresh token.';
-          } else if (refreshTokenError) {
-            errorMessageToLog = refreshTokenError as string;
-            // delete the refresh token from the store
-            if (deleteFromStoreIfExpired) {
-              if (!domainTokensEntityService) {
-                throw new ApplicationError(
-                  `[${moduleName}][TokenManager] domainTokensEntityService not configured.`
-                );
-              }
-              await domainTokensEntityService.delete(
-                {
-                  filters: {
-                    [identifierDataField]: ld.get(
-                      content.data,
-                      identifierDataField
-                    ),
-                    token: refreshToken,
-                    type: TokenType.Refresh
-                  }
-                },
-                { requirePrimaryKeys: true }
-              );
-            }
-          } else {
-            const refreshTokenCheckValue = ld.get(
-              content.data,
-              accessTokenDataRefreshTokenField
-            );
-            if (refreshTokenCheckValue === refreshToken) {
-              renewEnabled = true;
-              throwError = false;
-            } else {
-              errorMessageToLog =
-                '[IAMTokenManagerService.verifyAccessToken]: Mismatched internal refresh token.';
-            }
-          }
-          // external token renewal preparation
-          if (externalAccessTokenExpired) {
-            if (refreshTokenContent?.data?.externalToken) {
-              externalRenewEnabled = true;
-              renewEnabled = true;
-              throwError = false;
-            } else {
-              errorMessageToLog =
-                '[IAMTokenManagerService.verifyAccessToken]: Missing external refresh token.';
-              renewEnabled = false;
-              throwError = true;
-            }
-          }
-        }
-        // no renewal - delete from store if enabled and prepare to throw an error
-        else {
-          errorMessageToLog =
-            '[IAMTokenManagerService.verifyAccessToken]: Access token expired & no refresh token data present or configured.';
-          if (deleteFromStoreIfExpired) {
-            if (!domainTokensEntityService) {
-              throw new ApplicationError(
-                `[${moduleName}][TokenManager] domainTokensEntityService not configured.`
-              );
-            }
-            const identifierValue = ld.get(content.data, identifierDataField);
-            if (
-              typeof identifierValue !== 'undefined' &&
-              typeof identifierValue !== 'object'
-            ) {
-              await domainTokensEntityService.delete(
-                {
-                  filters: {
-                    [identifierDataField]: identifierValue,
-                    token,
-                    type: TokenType.Access
-                  }
-                },
-                { requirePrimaryKeys: true }
-              );
-            }
-          }
-        }
-      }
-      // otherwise, simply throw an error
-      else if (internalAccessTokenExpired) {
-        errorMessageToLog =
-          '[IAMTokenManagerService.verify]: Internal access token expired.';
-      } else if (externalAccessTokenExpired) {
-        errorMessageToLog =
-          '[IAMTokenManagerService.verify]: External access token expired.';
-      } else {
-        errorMessageToLog =
-          '[IAMTokenManagerService.verify]: Unknown access token error.';
-      }
+    return {
+      content: accessTokenData.content,
+      externalAccessTokenExpired: Boolean(externalTokenData?.error),
+      internalAccessTokenExpired
+    };
+  }
+
+  protected async deleteStoredTokensByIdentifier(data: {
+    filters: GenericObject;
+    identifierDataField: string;
+    sourceData: unknown;
+  }): Promise<void> {
+    const { filters, identifierDataField, sourceData } = data;
+    const tokensEntityService = this.getTokensEntityService();
+    const identifierValue = ld.get(sourceData, identifierDataField);
+    if (
+      typeof identifierValue === 'undefined' ||
+      typeof identifierValue === 'object'
+    ) {
+      return;
     }
-    // check whether the local access token exists in the cache
-    else if (moduleConfig.checkAccessTokenExistenceLocally) {
-      if (!identifierDataField) {
-        errorMessageToLog =
-          'The identifierDataField is required when checkAccessTokenExistenceLocally is set to true.';
-        throwError = true;
-      } else if (content?.data) {
-        if (!domainTokensEntityService) {
-          throw new ApplicationError(
-            `[${moduleName}][TokenManager] domainTokensEntityService not configured.`
-          );
-        }
-        const accessTokenResult = await domainTokensEntityService.findOne({
-          filters: {
-            [identifierDataField]: ld.get(content.data, identifierDataField),
-            type: TokenType.Access
-          }
+    await tokensEntityService.delete(
+      {
+        filters: { [identifierDataField]: identifierValue, ...filters }
+      },
+      { requirePrimaryKeys: true }
+    );
+  }
+
+  protected getSignSettings(
+    type: TokenType | undefined,
+    expiresInMinutes: number | undefined,
+    moduleConfig: AppConfigDomainIAM
+  ): { expiresIn?: number; secret: string } {
+    const {
+      accessTokenExpiryTimeInMinutes,
+      jwtAccessSecret,
+      jwtRefreshSecret,
+      refreshTokenExpiryTimeInHours
+    } = moduleConfig;
+    const refreshTokenExpiryTimeInMinutes =
+      refreshTokenExpiryTimeInHours &&
+      refreshTokenExpiryTimeInHours * Constants.MINUTES_IN_AN_HOUR;
+    const settingsByType: Partial<
+      Record<string, { defaultExpiresInMinutes?: number; secret: string }>
+    > = {
+      [TokenType.Access]: {
+        defaultExpiresInMinutes: accessTokenExpiryTimeInMinutes,
+        secret: jwtAccessSecret
+      },
+      // id tokens intentionally use the jwtAccessSecret and the refreshTokenExpiryTimeInHours
+      [TokenType.Id]: {
+        defaultExpiresInMinutes: refreshTokenExpiryTimeInMinutes,
+        secret: jwtAccessSecret
+      },
+      [TokenType.Refresh]: {
+        defaultExpiresInMinutes: refreshTokenExpiryTimeInMinutes,
+        secret: jwtRefreshSecret
+      }
+    };
+    const settings = type && settingsByType[type];
+    if (!settings) {
+      throw new ApplicationError(
+        `[TokenManager.create]: Invalid token type - "${type}".`
+      );
+    }
+    const actualExpiresInMinutes =
+      expiresInMinutes || settings.defaultExpiresInMinutes;
+    return {
+      expiresIn: actualExpiresInMinutes
+        ? actualExpiresInMinutes * Constants.SECONDS_IN_A_MINUTE
+        : undefined,
+      secret: settings.secret
+    };
+  }
+
+  protected getTokensEntityService(): DomainEntityService<
+    TokenEntity<TokenEntityFields>,
+    DataEntityService<TokenEntity<TokenEntityFields>>
+  > {
+    const { domainTokensEntityService, moduleName } = this;
+    if (!domainTokensEntityService) {
+      throw new ApplicationError(
+        `[${moduleName}][TokenManager] domainTokensEntityService not configured.`
+      );
+    }
+    return domainTokensEntityService;
+  }
+
+  protected async mergeIdTokenContent(data: {
+    content: DecodedTokenContent<TokenEntityFields>;
+    identifierDataField?: string;
+    moduleConfig: AppConfigDomainIAM;
+    renewEnabled: boolean;
+  }): Promise<{
+    content: DecodedTokenContent<TokenEntityFields>;
+    idTokenContent?: DecodedTokenContent<TokenEntityFields>;
+    identifierValue?: unknown;
+  }> {
+    const { content, identifierDataField, moduleConfig, renewEnabled } = data;
+    if (!identifierDataField) {
+      return { content };
+    }
+    const tokensEntityService = this.getTokensEntityService();
+    const identifierValue = ld.get(content.data, identifierDataField);
+    const idToken = await tokensEntityService.findOne({
+      filters: {
+        [identifierDataField]: identifierValue,
+        type: TokenType.Id
+      }
+    });
+    if (!idToken.result) {
+      return { content, identifierValue };
+    }
+    const idTokenData = await this.verify(
+      idToken.result.token,
+      moduleConfig.jwtAccessSecret
+    );
+    if (idTokenData.error && !renewEnabled) {
+      this.logger.error(idTokenData.error);
+      throw new ApplicationError('Invalid or expired id token.');
+    }
+    if (!idTokenData.content) {
+      return { content, identifierValue };
+    }
+    return {
+      content: ld.merge({}, content, idTokenData.content),
+      idTokenContent: idTokenData.content,
+      identifierValue
+    };
+  }
+
+  protected async prepareTokenRenewal(data: {
+    content?: DecodedTokenContent<TokenEntityFields>;
+    internalAccessTokenExpired: boolean;
+    externalAccessTokenExpired: boolean;
+    moduleConfig: AppConfigDomainIAM;
+    options: VerifyAccessTokenOptions;
+    token: string;
+  }): Promise<VerifyAccessTokenState> {
+    const {
+      content,
+      externalAccessTokenExpired,
+      internalAccessTokenExpired,
+      moduleConfig,
+      options,
+      token
+    } = data;
+    const {
+      accessTokenDataRefreshTokenField,
+      deleteFromStoreIfExpired,
+      identifierDataField,
+      refreshToken
+    } = options;
+    // renewal is only possible if the necessary data is present
+    if (!identifierDataField || !content?.data) {
+      return {
+        ...this.noRenewalState,
+        errorMessageToLog: internalAccessTokenExpired
+          ? '[IAMTokenManagerService.verify]: Internal access token expired.'
+          : '[IAMTokenManagerService.verify]: External access token expired.'
+      };
+    }
+    // no renewal - delete from store if enabled and prepare to throw an error
+    if (!refreshToken || !accessTokenDataRefreshTokenField) {
+      if (deleteFromStoreIfExpired) {
+        await this.deleteStoredTokensByIdentifier({
+          filters: { token, type: TokenType.Access },
+          identifierDataField,
+          sourceData: content.data
         });
-        if (accessTokenResult.result) {
-          throwError = false;
-        } else {
-          errorMessageToLog = 'Access token not found locally.';
-          throwError = true;
-        }
-      } else {
-        errorMessageToLog =
-          'Content.data is required when checkAccessTokenExistenceLocally is set to true.';
-        throwError = true;
       }
-    } else {
-      throwError = false;
+      return {
+        ...this.noRenewalState,
+        errorMessageToLog:
+          '[IAMTokenManagerService.verifyAccessToken]: Access token expired & no refresh token data present or configured.'
+      };
     }
-    if (throwError) {
-      logger.error(errorMessageToLog);
+    const refreshTokenState = await this.verifyRefreshTokenForRenewal({
+      accessTokenData: content.data,
+      accessTokenDataRefreshTokenField,
+      deleteFromStoreIfExpired,
+      identifierDataField,
+      moduleConfig,
+      refreshToken
+    });
+    // external token renewal preparation
+    if (!externalAccessTokenExpired) {
+      return refreshTokenState;
+    }
+    if (refreshTokenState.refreshTokenContent?.data?.externalToken) {
+      return {
+        ...refreshTokenState,
+        externalRenewEnabled: true,
+        renewEnabled: true,
+        throwError: false
+      };
+    }
+    return {
+      ...refreshTokenState,
+      errorMessageToLog:
+        '[IAMTokenManagerService.verifyAccessToken]: Missing external refresh token.',
+      renewEnabled: false,
+      throwError: true
+    };
+  }
+
+  protected async renewExternalAccessToken(data: {
+    content: DecodedTokenContent<TokenEntityFields>;
+    errorMessageToLog: unknown;
+    refreshTokenContent?: DecodedTokenContent<object>;
+  }): Promise<{ externalAccessToken?: string; externalRefreshToken?: string }> {
+    const { content, errorMessageToLog, refreshTokenContent } = data;
+    const externalTokenAuthService =
+      refreshTokenContent?.data?.externalTokenAuthService;
+    const authService =
+      externalTokenAuthService && this.authServices[externalTokenAuthService];
+    const accessToken = content.data?.externalToken;
+    const refreshToken = refreshTokenContent?.data?.externalToken;
+    if (!authService || !accessToken || !refreshToken) {
+      this.logger.error(errorMessageToLog);
       throw new ApplicationError('Expired access token.');
     }
-    if (content?.data) {
-      let idTokenContent: DecodedTokenContent<TokenEntityFields> | undefined;
-      let identifierValue: unknown;
-      // find and decode the id token, and add its data to the content
-      if (identifierDataField) {
-        if (!domainTokensEntityService) {
-          throw new ApplicationError(
-            `[${moduleName}][TokenManager] domainTokensEntityService not configured.`
-          );
-        }
-        identifierValue = ld.get(content.data, identifierDataField);
-        const idToken = await domainTokensEntityService.findOne({
-          filters: {
-            [identifierDataField]: identifierValue,
-            type: TokenType.Id
-          }
-        });
-        if (idToken.result) {
-          const idTokenData = await this.verify(
-            idToken.result.token,
-            moduleConfig.jwtAccessSecret
-          );
-          if (idTokenData.error && !renewEnabled) {
-            logger.error(idTokenData.error);
-            throw new ApplicationError('Invalid or expired id token.');
-          }
-          if (idTokenData.content) {
-            idTokenContent = idTokenData.content;
-            content = ld.merge(content, idTokenContent);
-          }
-        }
-      }
-      // TODO: this currently produces a redis error -
-      // "[RedisRepositoryService token][Validation Error]: A value is required for non-generated PK column userId"
-      // renewal
-      if (renewEnabled) {
-        const tokenData: TokenManagerCreateData<GenericObject<unknown>> = {
-          ...content.data,
-          type: TokenType.Access
-        };
-        const refreshTokenData: TokenManagerCreateData<GenericObject<unknown>> =
-          {
-            ...refreshTokenContent?.data,
-            type: TokenType.Refresh
-          };
-        if (refreshToken && accessTokenDataRefreshTokenField) {
-          tokenData[accessTokenDataRefreshTokenField] = refreshToken;
-        }
-        // renew the external access token, if enabled
-        if (externalRenewEnabled) {
-          const externalAccessTokenRenewalResult = await this.authServices[
-            refreshTokenContent!.data!.externalTokenAuthService!
-          ]!.refreshExternalAccessToken({
-            accessToken: content.data!.externalToken!,
-            refreshToken: refreshTokenContent!.data!.externalToken!
-          });
-          if (externalAccessTokenRenewalResult.error) {
-            // TODO: delete the old token from store
-            logger.error(errorMessageToLog);
-            throw new ApplicationError('Expired access token.');
-          }
-          tokenData.externalToken =
-            externalAccessTokenRenewalResult.newAccessToken;
-          // TODO: this
-          // if (externalAccessTokenRenewalResult.newIdToken) {
-          //   idTokenContent = idTokenData.content;
-          //   content = ld.merge(content, idTokenContent);
-          // }
-          if (externalAccessTokenRenewalResult.newRefreshToken) {
-            refreshTokenData.externalToken =
-              externalAccessTokenRenewalResult.newRefreshToken;
-          }
-        }
-        // TODO: TTL
-        // renew the internal access tokens
-        const { result } = await this.create(
-          tokenData as TokenManagerCreateData<TokenEntityFields>,
-          {
-            expiresInMinutes: newAccessTokenExpiresInMinutes,
-            identifierDataField,
-            persist: persistNewToken,
-            purgeOldFromData: purgeStoreOnRenew,
-            tokenContentOnlyFields: ['externalToken']
-          }
-        );
-        newAccessToken = result.token;
-        refreshTokenData.accessToken = newAccessToken;
-        // renew the internal refreshToken
-        const { result: refreshTokenResult } = await this.create(
-          refreshTokenData as TokenManagerCreateData<TokenEntityFields>,
-          {
-            expiresInMinutes: newAccessTokenExpiresInMinutes,
-            identifierDataField,
-            persist: persistNewToken,
-            purgeOldFromData: purgeStoreOnRenew,
-            tokenContentOnlyFields: ['accessToken', 'externalToken']
-          }
-        );
-        newRefreshToken = refreshTokenResult.token;
-        // renew the internal idToken
-        if (idTokenContent?.data) {
-          // the primary key fields of the token store (the identifier field and the type) must be saved with the token
-          const idTokenContentOnlyFields = ['accessToken'];
-          const idTokenFieldNames = Object.keys(idTokenContent.data);
-          for (const i in idTokenFieldNames) {
-            const fieldName = idTokenFieldNames[i];
-            if (fieldName !== identifierDataField && fieldName !== 'type') {
-              idTokenContentOnlyFields.push(fieldName);
-            }
-          }
-          const { result: newIdTokenResult } = await this.create(
-            {
-              ...idTokenContent.data,
-              accessToken: newAccessToken,
-              type: TokenType.Id,
-              [identifierDataField!]: identifierValue
-            } as TokenEntityFields,
-            {
-              expiresInMinutes: newAccessTokenExpiresInMinutes,
-              identifierDataField,
-              persist: true,
-              purgeOldFromData: true,
-              tokenContentOnlyFields: idTokenContentOnlyFields
-            }
-          );
-          newIdToken = newIdTokenResult.token;
-        }
+    const externalAccessTokenRenewalResult =
+      await authService.refreshExternalAccessToken({
+        accessToken,
+        refreshToken
+      });
+    if (externalAccessTokenRenewalResult.error) {
+      // TODO: delete the old token from store
+      this.logger.error(errorMessageToLog);
+      throw new ApplicationError('Expired access token.');
+    }
+    // TODO: this
+    // if (externalAccessTokenRenewalResult.newIdToken) {
+    //   idTokenContent = idTokenData.content;
+    //   content = ld.merge(content, idTokenContent);
+    // }
+    return {
+      externalAccessToken: externalAccessTokenRenewalResult.newAccessToken,
+      externalRefreshToken: externalAccessTokenRenewalResult.newRefreshToken
+    };
+  }
+
+  protected async renewIdToken(data: {
+    identifierDataField?: string;
+    identifierValue: unknown;
+    idTokenContent?: DecodedTokenContent<TokenEntityFields>;
+    newAccessToken: string;
+    newAccessTokenExpiresInMinutes?: number;
+  }): Promise<string | undefined> {
+    const {
+      identifierDataField,
+      identifierValue,
+      idTokenContent,
+      newAccessToken,
+      newAccessTokenExpiresInMinutes
+    } = data;
+    if (!idTokenContent?.data || !identifierDataField) {
+      return undefined;
+    }
+    // the primary key fields of the token store (the identifier field and the type) must be saved with the token
+    const idTokenContentOnlyFields = ['accessToken'];
+    const idTokenFieldNames = Object.keys(idTokenContent.data);
+    for (const i in idTokenFieldNames) {
+      const fieldName = idTokenFieldNames[i];
+      if (fieldName !== identifierDataField && fieldName !== 'type') {
+        idTokenContentOnlyFields.push(fieldName);
       }
     }
-    return { content, newAccessToken, newRefreshToken, newIdToken };
+    const { result } = await this.create(
+      {
+        ...idTokenContent.data,
+        accessToken: newAccessToken,
+        type: TokenType.Id,
+        [identifierDataField]: identifierValue
+      } as TokenEntityFields,
+      {
+        expiresInMinutes: newAccessTokenExpiresInMinutes,
+        identifierDataField,
+        persist: true,
+        purgeOldFromData: true,
+        tokenContentOnlyFields: idTokenContentOnlyFields
+      }
+    );
+    return result.token;
+  }
+
+  protected async renewTokens(data: {
+    content: DecodedTokenContent<TokenEntityFields>;
+    identifierValue: unknown;
+    idTokenContent?: DecodedTokenContent<TokenEntityFields>;
+    options: VerifyAccessTokenOptions;
+    state: VerifyAccessTokenState;
+  }): Promise<{
+    newAccessToken: string;
+    newIdToken?: string;
+    newRefreshToken: string;
+  }> {
+    const { content, identifierValue, idTokenContent, options, state } = data;
+    const {
+      accessTokenDataRefreshTokenField,
+      identifierDataField,
+      newAccessTokenExpiresInMinutes,
+      persistNewToken,
+      purgeStoreOnRenew,
+      refreshToken
+    } = options;
+    const { errorMessageToLog, externalRenewEnabled, refreshTokenContent } =
+      state;
+    const tokenData: TokenManagerCreateData<GenericObject<unknown>> = {
+      ...content.data,
+      type: TokenType.Access
+    };
+    const refreshTokenData: TokenManagerCreateData<GenericObject<unknown>> = {
+      ...refreshTokenContent?.data,
+      type: TokenType.Refresh
+    };
+    if (refreshToken && accessTokenDataRefreshTokenField) {
+      tokenData[accessTokenDataRefreshTokenField] = refreshToken;
+    }
+    // renew the external access token, if enabled
+    if (externalRenewEnabled) {
+      const { externalAccessToken, externalRefreshToken } =
+        await this.renewExternalAccessToken({
+          content,
+          errorMessageToLog,
+          refreshTokenContent
+        });
+      tokenData.externalToken = externalAccessToken;
+      if (externalRefreshToken) {
+        refreshTokenData.externalToken = externalRefreshToken;
+      }
+    }
+    // TODO: TTL
+    const createOptions = {
+      expiresInMinutes: newAccessTokenExpiresInMinutes,
+      identifierDataField,
+      persist: persistNewToken,
+      purgeOldFromData: purgeStoreOnRenew
+    };
+    // renew the internal access tokens
+    const { result } = await this.create(
+      tokenData as TokenManagerCreateData<TokenEntityFields>,
+      { ...createOptions, tokenContentOnlyFields: ['externalToken'] }
+    );
+    const newAccessToken = result.token;
+    refreshTokenData.accessToken = newAccessToken;
+    // renew the internal refreshToken
+    const { result: refreshTokenResult } = await this.create(
+      refreshTokenData as TokenManagerCreateData<TokenEntityFields>,
+      {
+        ...createOptions,
+        tokenContentOnlyFields: ['accessToken', 'externalToken']
+      }
+    );
+    return {
+      newAccessToken,
+      newIdToken: await this.renewIdToken({
+        identifierDataField,
+        identifierValue,
+        idTokenContent,
+        newAccessToken,
+        newAccessTokenExpiresInMinutes
+      }),
+      newRefreshToken: refreshTokenResult.token
+    };
   }
 
   protected async verify(
@@ -566,5 +635,122 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
       }
     }
     return returnData;
+  }
+
+  // TODO: unify the renewal part with the AuthenticationManager.authenticate method's issueTokens part
+  async verifyAccessToken(
+    token: string,
+    options?: VerifyAccessTokenOptions
+  ): Promise<VerifyAccessTokenReturnData<TokenEntityFields>> {
+    const { configProvider, logger, moduleName } = this;
+    const moduleConfig = configProvider.config.domain[
+      moduleName
+    ] as AppConfigDomainIAM;
+    const actualOptions = options || {};
+    const { identifierDataField } = actualOptions;
+    const { content, externalAccessTokenExpired, internalAccessTokenExpired } =
+      await this.decodeAccessToken(token, moduleConfig);
+    // check whether the local and/or external access tokens have expired, or whether the local one exists in the cache
+    const state =
+      internalAccessTokenExpired || externalAccessTokenExpired
+        ? await this.prepareTokenRenewal({
+            content,
+            externalAccessTokenExpired,
+            internalAccessTokenExpired,
+            moduleConfig,
+            options: actualOptions,
+            token
+          })
+        : await this.checkAccessTokenExistsLocally({
+            content,
+            identifierDataField,
+            moduleConfig
+          });
+    if (state.throwError) {
+      logger.error(state.errorMessageToLog);
+      throw new ApplicationError('Expired access token.');
+    }
+    if (!content?.data) {
+      return { content };
+    }
+    // find and decode the id token, and add its data to the content
+    const idTokenData = await this.mergeIdTokenContent({
+      content,
+      identifierDataField,
+      moduleConfig,
+      renewEnabled: state.renewEnabled
+    });
+    // TODO: this currently produces a redis error -
+    // "[RedisRepositoryService token][Validation Error]: A value is required for non-generated PK column userId"
+    if (!state.renewEnabled) {
+      return { content: idTokenData.content };
+    }
+    return {
+      content: idTokenData.content,
+      ...(await this.renewTokens({
+        content: idTokenData.content,
+        identifierValue: idTokenData.identifierValue,
+        idTokenContent: idTokenData.idTokenContent,
+        options: actualOptions,
+        state
+      }))
+    };
+  }
+
+  protected async verifyRefreshTokenForRenewal(data: {
+    accessTokenData: object;
+    accessTokenDataRefreshTokenField: string;
+    deleteFromStoreIfExpired?: boolean;
+    identifierDataField: string;
+    moduleConfig: AppConfigDomainIAM;
+    refreshToken: string;
+  }): Promise<VerifyAccessTokenState> {
+    const {
+      accessTokenData,
+      accessTokenDataRefreshTokenField,
+      deleteFromStoreIfExpired,
+      identifierDataField,
+      moduleConfig,
+      refreshToken
+    } = data;
+    const { content: refreshTokenContent, error: refreshTokenError } =
+      await this.verify(refreshToken, moduleConfig.jwtRefreshSecret);
+    const state = { ...this.noRenewalState, refreshTokenContent };
+    if (!refreshTokenContent) {
+      return {
+        ...state,
+        errorMessageToLog:
+          '[IAMTokenManagerService.verifyAccessToken]: Empty internal refresh token.'
+      };
+    }
+    if (refreshTokenError) {
+      // delete the refresh token from the store
+      if (deleteFromStoreIfExpired) {
+        await this.getTokensEntityService().delete(
+          {
+            filters: {
+              [identifierDataField]: ld.get(
+                accessTokenData,
+                identifierDataField
+              ),
+              token: refreshToken,
+              type: TokenType.Refresh
+            }
+          },
+          { requirePrimaryKeys: true }
+        );
+      }
+      return { ...state, errorMessageToLog: refreshTokenError };
+    }
+    if (
+      ld.get(accessTokenData, accessTokenDataRefreshTokenField) === refreshToken
+    ) {
+      return { ...state, renewEnabled: true, throwError: false };
+    }
+    return {
+      ...state,
+      errorMessageToLog:
+        '[IAMTokenManagerService.verifyAccessToken]: Mismatched internal refresh token.'
+    };
   }
 }

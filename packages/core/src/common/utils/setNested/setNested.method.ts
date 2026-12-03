@@ -1,9 +1,8 @@
+import {
+  joinFieldNames,
+  parseEscapedFieldName
+} from '../nestedFieldPath/nestedFieldPath.method.js';
 import { SetNestedOptions } from './setNested.definitions.js';
-
-const regExps = {
-  leadingDollar: new RegExp(/^\$/),
-  trailingDollar: new RegExp(/\$$/)
-};
 
 // TODO: implement setNestedArraysPerIndex
 /**
@@ -19,11 +18,11 @@ export function setNested(
   value: unknown,
   options?: SetNestedOptions
 ): boolean {
-  const { removeNestedFieldEscapeSign } = options || {};
-  const fieldNames = field.split('.');
-  if (field === '' || fieldNames.length === 0) {
+  if (field === '') {
     return false;
   }
+  const { removeNestedFieldEscapeSign } = options || {};
+  const fieldNames = field.split('.');
   let currentParent = parent;
   let finalResult = false;
   const loopEnd = fieldNames.length - 1;
@@ -31,18 +30,14 @@ export function setNested(
     if (currentParent === null) {
       return false;
     }
-    let fieldName = fieldNames[i];
     // TODO: setNested for specific indexes
     // if the current parent is an array and the next field path item is not an index - set the value in all of the array's sub-items
     if (
       Array.isArray(currentParent) &&
-      Number.isNaN(Number.parseInt(fieldName, 10))
+      Number.isNaN(Number.parseInt(fieldNames[i], 10))
     ) {
       let atLeastOnItemSet = false;
-      let nestedFieldPath = `${fieldName}`;
-      for (let j = i + 1; j <= loopEnd; j++) {
-        nestedFieldPath += `.${fieldNames[j]}`;
-      }
+      const nestedFieldPath = joinFieldNames(fieldNames, i, loopEnd);
       currentParent.forEach((item) => {
         if (typeof item !== 'object' || item === null) {
           return;
@@ -54,39 +49,12 @@ export function setNested(
       });
       return atLeastOnItemSet;
     }
-    // logic for handling Sequelize-style $foo.bar$ - should be treated as a single element
-    if (fieldName.charAt(0) === '$') {
-      let closingBracketFound = false;
-      let closingBracketIndex = i + 1;
-      while (closingBracketIndex <= loopEnd) {
-        const element = fieldNames[closingBracketIndex];
-        // false alarm - there's another $ opening before the current one closed - so the current one must be just a variable name, not a bracket
-        if (element.charAt(0) === '$') {
-          break;
-        }
-        // found it !
-        if (element.charAt(element.length - 1) === '$') {
-          closingBracketFound = true;
-          break;
-        }
-        closingBracketIndex++;
-      }
-      if (closingBracketFound) {
-        for (let j = i + 1; j <= closingBracketIndex; j++) {
-          fieldName += `.${fieldNames[j]}`;
-        }
-        if (removeNestedFieldEscapeSign) {
-          fieldName = fieldName
-            .replace(regExps.leadingDollar, '')
-            .replace(regExps.trailingDollar, '');
-        }
-        if (closingBracketIndex === loopEnd) {
-          (currentParent as Record<string, unknown>)[fieldName] = value;
-          return true;
-        }
-        i = closingBracketIndex;
-      }
-    }
+    const { endIndex, fieldName } = parseEscapedFieldName(
+      fieldNames,
+      i,
+      removeNestedFieldEscapeSign
+    );
+    i = endIndex;
     if (i === loopEnd) {
       (currentParent as Record<string, unknown>)[fieldName] = value;
       finalResult = true;

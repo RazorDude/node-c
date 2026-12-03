@@ -1,10 +1,10 @@
+// oxlint-disable no-use-before-define
 import { GenericObject } from '../../definitions/common.definitions.js';
+import {
+  joinFieldNames,
+  parseEscapedFieldName
+} from '../nestedFieldPath/nestedFieldPath.method.js';
 import { GetNestedOptions } from './getNested.definitions.js';
-
-const regExps = {
-  leadingDollar: new RegExp(/^\$/),
-  trailingDollar: new RegExp(/\$$/)
-};
 
 /**
  * Extracts a value from a deeply nested object, for example foo.bar.0.baz from {foo: {bar: [{baz: 'test'}]}}.
@@ -34,41 +34,15 @@ export function getNested<ReturnData = unknown>(
   let currentElement = parent;
   let currentPath = '';
   for (let i = 0; i < fieldDataLength; i++) {
-    let innerElementName = fieldData[i];
     // the paths keep the escape signs, so that setNested treats an escaped element as a single key as well
-    let pathElementName = innerElementName;
-    // logic for handling Sequelize-style $foo.bar$ - should be treated as a single element
-    if (innerElementName.charAt(0) === '$') {
-      let closingBracketFound = false;
-      let closingBracketIndex = i + 1;
-      while (closingBracketIndex < fieldDataLength) {
-        const element = fieldData[closingBracketIndex];
-        // false alarm - there's another $ opening before the current one closed - so the current one must be just a variable name, not a bracket
-        if (element.charAt(0) === '$') {
-          break;
-        }
-        // found it !
-        if (element.charAt(element.length - 1) === '$') {
-          closingBracketFound = true;
-          break;
-        }
-        closingBracketIndex++;
-      }
-      if (closingBracketFound) {
-        for (let j = i + 1; j <= closingBracketIndex; j++) {
-          innerElementName += `.${fieldData[j]}`;
-        }
-        i = closingBracketIndex;
-        pathElementName = innerElementName;
-        if (removeNestedFieldEscapeSign) {
-          innerElementName = innerElementName
-            .replace(regExps.leadingDollar, '')
-            .replace(regExps.trailingDollar, '');
-        }
-      }
-    }
+    const {
+      endIndex,
+      fieldName: innerElementName,
+      pathFieldName
+    } = parseEscapedFieldName(fieldData, i, removeNestedFieldEscapeSign);
+    i = endIndex;
     const nextElement = (currentElement as GenericObject)[innerElementName];
-    currentPath += `${currentPath.length > 0 ? '.' : ''}${pathElementName}`;
+    currentPath += `${currentPath.length > 0 ? '.' : ''}${pathFieldName}`;
     if (typeof nextElement === 'undefined') {
       paths.push(currentPath);
       break;
@@ -87,30 +61,21 @@ export function getNested<ReturnData = unknown>(
       }
       // if the next item is not an index, recursively call self for each item of the array
       if (Number.isNaN(Number.parseInt(fieldData[i + 1], 10))) {
-        let innerPath = '';
-        for (let j = i + 1; j < fieldDataLength; j++) {
-          innerPath += `${fieldData[j]}${j < fieldDataLength - 1 ? '.' : ''}`;
-        }
+        const innerPath = joinFieldNames(fieldData, i + 1, fieldDataLength - 1);
         // oxlint-disable-next-line eslint/no-loop-func -- False psoitive.
         nextElement.forEach((item, itemIndex) => {
-          const { paths: innerPaths, values: innerValue } = getNested(
-            item,
-            innerPath,
-            options
-          );
-          if (typeof innerValue === 'undefined') {
-            return;
-          }
+          const { paths: innerPaths, values: innerValue } =
+            getNested<ReturnData>(item, innerPath, options);
           // flatten inner arrays - the item index locates the item, and the inner path locates the value inside it
           innerValue.forEach((innerValueItem, innerValueItemIndex) => {
             if (
               !arrayItemsShouldBeUnique ||
-              values.indexOf(innerValueItem as ReturnData) === -1
+              values.indexOf(innerValueItem) === -1
             ) {
               paths.push(
                 `${currentPath}.${itemIndex}.${innerPaths[innerValueItemIndex]}`
               );
-              values.push(innerValueItem as ReturnData);
+              values.push(innerValueItem);
             }
           });
         });
@@ -123,15 +88,19 @@ export function getNested<ReturnData = unknown>(
       values.push(currentElement as ReturnData);
     }
   }
-  let unifiedValue: (ReturnData | undefined)[] | ReturnData | undefined;
-  if (paths.length > 1 || values.length > 1) {
-    unifiedValue = values;
-  } else {
-    unifiedValue = values[0];
-  }
   return {
     paths,
-    unifiedValue: unifiedValue as ReturnData | ReturnData[],
+    unifiedValue: getUnifiedValue(paths, values) as ReturnData | ReturnData[],
     values
   };
+}
+
+function getUnifiedValue<ReturnData>(
+  paths: string[],
+  values: (ReturnData | undefined)[]
+): (ReturnData | undefined)[] | ReturnData | undefined {
+  if (paths.length > 1 || values.length > 1) {
+    return values;
+  }
+  return values[0];
 }

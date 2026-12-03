@@ -321,10 +321,75 @@ export class DomainEntityService<
     const service = this.additionalDataEntityServices?.[serviceName];
     if (!service) {
       throw new ApplicationError(
-        `DataEntityService ${serviceName} does not exist for DomainEntityService ${this.dataEntityService.getEntityName(true) || '(no entity name)'}.`
+        `DataEntityService ${serviceName} does not exist for DomainEntityService ${this.getEntityNameForErrors()}.`
       );
     }
     return service as DataEntityService<Entity>;
+  }
+
+  protected getEntityNameForErrors(): string {
+    return this.dataEntityService.getEntityName(true) || '(no entity name)';
+  }
+
+  protected getFiltersFromFirstServiceResult(
+    firstServiceResult: unknown,
+    filterByFirstServiceResultFields: Record<string, string>
+  ): GenericObject {
+    const filters: GenericObject<unknown[]> = {};
+    // the first service's result is null when findOne doesn't find anything
+    const resultItems: (GenericObject | null)[] = (
+      firstServiceResult as { items?: GenericObject[] }
+    ).items || [firstServiceResult as GenericObject];
+    resultItems.forEach((resultItem) => {
+      if (!resultItem) {
+        return;
+      }
+      for (const sourceFieldName in filterByFirstServiceResultFields) {
+        const fieldValue = resultItem[sourceFieldName];
+        const targetFieldName =
+          filterByFirstServiceResultFields[sourceFieldName];
+        if (typeof fieldValue === 'undefined') {
+          return;
+        }
+        if (!Object.hasOwn(filters, targetFieldName)) {
+          filters[targetFieldName] = [];
+        }
+        filters[targetFieldName].push(fieldValue);
+      }
+    });
+    return filters;
+  }
+
+  protected getServiceMethodArgs(
+    methodArgs: unknown[],
+    optionsArgIndex: number,
+    optionsOverrides: GenericObject
+  ): unknown[] {
+    const serviceMethodArgs = ld.cloneDeep(methodArgs);
+    const optionsArgValue = serviceMethodArgs[optionsArgIndex];
+    if (typeof optionsArgValue === 'undefined') {
+      if (optionsArgIndex > serviceMethodArgs.length - 1) {
+        serviceMethodArgs.push(optionsOverrides);
+      } else {
+        serviceMethodArgs[optionsArgIndex] = optionsOverrides;
+      }
+      return serviceMethodArgs;
+    }
+    const existingOptions = optionsArgValue as GenericObject;
+    const serviceMethodOptions: GenericObject = {
+      ...existingOptions,
+      ...ld.omit(optionsOverrides, ['filters'])
+    };
+    if (existingOptions.filters && optionsOverrides.filters) {
+      serviceMethodOptions.filters = {
+        [DataSelectOperator.And]: [
+          existingOptions.filters,
+          optionsOverrides.filters
+        ]
+      };
+    }
+    serviceMethodArgs[optionsArgIndex] = serviceMethodOptions;
+    return serviceMethodArgs;
   }
 
   protected async runMethodInAdditionalServices<ServiceReturnData>(
@@ -346,19 +411,14 @@ export class DomainEntityService<
       {};
     if (!this.additionalDataEntityServices) {
       throw new ApplicationError(
-        `No additional DataEntityServices exist for DomainEntityService ${this.dataEntityService.getEntityName(true) || '(no entity name)'}.`
+        `No additional DataEntityServices exist for DomainEntityService ${this.getEntityNameForErrors()}.`
       );
     }
-    if (
-      Object.keys(optionsOverridesByService).length > 0 &&
-      (typeof optionsArgIndex === 'undefined' ||
-        optionsArgIndex < 0 ||
-        optionsArgIndex > methodArgs.length - 1)
-    ) {
-      throw new ApplicationError(
-        `Invalid optionsArgIndex value ${optionsArgIndex} provided for DomainEntityService ${this.dataEntityService.getEntityName(true) || '(no entity name)'}.}.`
-      );
-    }
+    this.validateOptionsArgIndex(
+      methodArgs,
+      optionsArgIndex,
+      optionsOverridesByService
+    );
     for (const i in serviceNames) {
       const serviceName = serviceNames[i];
       // getDataService throws if the service doesn't exist
@@ -375,37 +435,11 @@ export class DomainEntityService<
       if (runOnNoFirstServiceResultOnly === true && hasFirstServiceResult) {
         continue;
       }
-      const serviceMethodArgs = ld.cloneDeep(methodArgs);
-      const optionsArgValue = serviceMethodArgs[optionsArgIndex!];
-      if (typeof optionsArgValue === 'undefined') {
-        if (optionsArgIndex! > serviceMethodArgs.length - 1) {
-          serviceMethodArgs.push(actualMethodOptionsOverrides);
-        } else {
-          serviceMethodArgs[optionsArgIndex!] = actualMethodOptionsOverrides;
-        }
-      } else {
-        serviceMethodArgs[optionsArgIndex!] = {
-          ...(optionsArgValue as object),
-          ...ld.omit(actualMethodOptionsOverrides, ['filters'])
-        };
-        const existingServiceMethodArgs = optionsArgValue as Record<
-          string,
-          unknown
-        >;
-        const overridesFilters = (
-          actualMethodOptionsOverrides as { filters: unknown }
-        ).filters;
-        if (existingServiceMethodArgs.filters && overridesFilters) {
-          (
-            serviceMethodArgs[optionsArgIndex!] as { filters: unknown }
-          ).filters = {
-            [DataSelectOperator.And]: [
-              existingServiceMethodArgs.filters,
-              overridesFilters
-            ]
-          };
-        }
-      }
+      const serviceMethodArgs = this.getServiceMethodArgs(
+        methodArgs,
+        optionsArgIndex!,
+        actualMethodOptionsOverrides
+      );
       if (
         filterByFirstServiceResultFields &&
         Object.keys(filterByFirstServiceResultFields).length > 0
@@ -413,28 +447,10 @@ export class DomainEntityService<
         if (!hasFirstServiceResult) {
           continue;
         }
-        const filters: GenericObject = {};
-        // the first service's result is null when findOne doesn't find anything
-        const resultItems: (GenericObject | null)[] = (
-          firstServiceResult as { items?: GenericObject[] }
-        ).items || [firstServiceResult as GenericObject];
-        resultItems.forEach((resultItem) => {
-          if (!resultItem) {
-            return;
-          }
-          for (const sourceFieldName in filterByFirstServiceResultFields) {
-            const fieldValue = resultItem[sourceFieldName];
-            const targetFieldName =
-              filterByFirstServiceResultFields[sourceFieldName];
-            if (typeof fieldValue === 'undefined') {
-              return;
-            }
-            if (!filters[targetFieldName]) {
-              filters[targetFieldName] = [];
-            }
-            (filters[targetFieldName] as unknown[]).push(fieldValue);
-          }
-        });
+        const filters = this.getFiltersFromFirstServiceResult(
+          firstServiceResult,
+          filterByFirstServiceResultFields
+        );
         if (Object.keys(filters).length > 0) {
           const serviceMethodOptions = serviceMethodArgs[
             optionsArgIndex!
@@ -503,5 +519,22 @@ export class DomainEntityService<
         }
       )
     };
+  }
+
+  protected validateOptionsArgIndex(
+    methodArgs: unknown[],
+    optionsArgIndex: number | undefined,
+    optionsOverridesByService: GenericObject
+  ): void {
+    if (
+      Object.keys(optionsOverridesByService).length > 0 &&
+      (typeof optionsArgIndex === 'undefined' ||
+        optionsArgIndex < 0 ||
+        optionsArgIndex > methodArgs.length - 1)
+    ) {
+      throw new ApplicationError(
+        `Invalid optionsArgIndex value ${optionsArgIndex} provided for DomainEntityService ${this.getEntityNameForErrors()}.}.`
+      );
+    }
   }
 }

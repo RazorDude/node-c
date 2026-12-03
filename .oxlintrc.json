@@ -13,6 +13,7 @@
   },
   "plugins": ["eslint", "import", "typescript", "vitest"],
   "rules": {
+    "eslint/complexity": ["error", { "max": 15 }],
     "eslint/default-param-last": "error",
     "eslint/eqeqeq": "error",
     "eslint/max-params": ["error", { "max": 4 }],

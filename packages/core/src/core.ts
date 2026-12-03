@@ -11,6 +11,8 @@ export * from './common/logger/logger.service.js';
 export * from './common/utils/base64UrlEncode/base64UrlEncode.method.js';
 export * from './common/utils/getNested/getNested.definitions.js';
 export * from './common/utils/getNested/getNested.method.js';
+export * from './common/utils/getRequestSignatureContent/getRequestSignatureContent.definitions.js';
+export * from './common/utils/getRequestSignatureContent/getRequestSignatureContent.method.js';
 export * from './common/utils/httpRequest/httpRequest.definitions.js';
 export * from './common/utils/httpRequest/httpRequest.method.js';
 export * from './common/utils/loadDynamicModules/utils.loadDynamicModules.js';

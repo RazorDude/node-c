@@ -1,4 +1,4 @@
-import { DataOrderBy, GenericObject } from '@node-c/core';
+import { DataOrderBy, DataSelectOperator, GenericObject } from '@node-c/core';
 
 import { RDBEntityManager } from '../repository/rdb.repository.js';
 
@@ -19,9 +19,64 @@ export interface IncludeItems {
   [relationProperty: string]: string;
 }
 
+export interface InnerFiltersMode {
+  isGroup: boolean;
+  isNot: boolean;
+  isOr: boolean;
+}
+
+export interface ParsedArrayOfFilters {
+  hasNullValues?: boolean;
+  isArray?: boolean;
+  isSimple?: boolean;
+  paramsCount?: number;
+  paramsForQuery?: GenericObject;
+  queryTemplateParamNames?: string;
+}
+
 export interface ParsedFilter {
   params?: GenericObject<unknown>;
   query: string;
+}
+
+export interface ParseFilterItemOptions {
+  currentDepth: number;
+  entityName: string;
+  fieldAliases: GenericObject<string>;
+  fieldName: string;
+  fieldUniqueIteration: number;
+  fieldValue: unknown;
+  isNot?: boolean;
+  maxDepth: number;
+  operator?: DataSelectOperator;
+  parameterNamesToFieldAliasesMap: GenericObject<string>;
+}
+
+export interface ParseFilterItemResult {
+  fieldUniqueIteration: number;
+  include: IncludeItems;
+  parsedFilter?: ParsedFilter;
+}
+
+export interface ParseFiltersOptions {
+  currentDepth?: number;
+  fieldAliases?: GenericObject<string>;
+  fieldUniqueIteration?: number;
+  isNot?: boolean;
+  maxDepth?: number;
+  operator?: DataSelectOperator;
+  parameterNamesToFieldAliasesMap?: GenericObject<string>;
+}
+
+export interface ParseInnerFiltersOptions {
+  currentDepth: number;
+  entityName: string;
+  fieldAlias: string;
+  fieldAliases: GenericObject<string>;
+  fieldName: string;
+  fieldUniqueIteration: number;
+  isNot?: boolean;
+  maxDepth: number;
 }
 
 export interface SQLQueryBuilderModuleOptions {

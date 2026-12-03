@@ -18,7 +18,7 @@ import {
 } from '@node-c/core';
 
 import { Constants } from '../common/definitions/common.constants.js';
-import { OrmUpdateQueryBuilderUpdateResult } from '../ormQueryBuilder/rdb.ormQueryBuilder.js';
+import { OrmUpdateQueryBuilder } from '../ormQueryBuilder/rdb.ormQueryBuilder.js';
 import {
   RDBEntityManager,
   RDBRepository
@@ -137,40 +137,6 @@ export class RDBEntityService<
         };
       }
     }
-  }
-
-  protected getRelationColumnAliases(
-    relations: RDBEntityServiceRelationItem[],
-    pathPrefix: string,
-    depth: number,
-    maxDepth: number
-  ): Record<string, string> {
-    let relationColumnAliases: Record<string, string> = {};
-    for (const relationItemName in relations) {
-      const { propertyName: relationName, type } = relations[relationItemName];
-      const { columns = [], relations: innerRelations = [] } =
-        this.repository.manager.getRepository(type).metadata;
-      const relationPath = `${pathPrefix}${relationName}`;
-      for (const columnData of columns) {
-        const { databaseName, propertyName } = columnData;
-        if (databaseName !== propertyName) {
-          relationColumnAliases[`${relationPath}.${propertyName}`] =
-            databaseName;
-        }
-      }
-      if (depth < maxDepth) {
-        relationColumnAliases = {
-          ...relationColumnAliases,
-          ...this.getRelationColumnAliases(
-            innerRelations,
-            `${relationPath}.`,
-            depth + 1,
-            maxDepth
-          )
-        };
-      }
-    }
-    return relationColumnAliases;
   }
 
   protected buildPrimaryKeyWhereClause(data: Entity[]): {
@@ -430,6 +396,50 @@ export class RDBEntityService<
     }
   }
 
+  protected async executeUpdate(
+    queryBuilder: OrmUpdateQueryBuilder<Entity>,
+    options: {
+      findOptions: FindOptions;
+      hasInclude: boolean;
+      include: IncludeItems;
+      returnData?: boolean;
+      withDeleted: boolean;
+    }
+  ): Promise<Pick<DataUpdateResult<Entity>, 'count' | 'items'>> {
+    const { findOptions, hasInclude, include, returnData, withDeleted } =
+      options;
+    try {
+      if (!returnData) {
+        const result = await queryBuilder.execute();
+        return {
+          count:
+            typeof result.affected === 'number' ? result.affected : undefined
+        };
+      }
+      // if returning is supported by the db, it's easy
+      if (this.qb.returningSupported) {
+        const result = await queryBuilder.returning('*').execute();
+        // TODO: consider using generatedMaps, instead of raw (only applies to returningSupported=true)
+        const returnedItems = result.raw as Entity[];
+        return { count: returnedItems.length, items: returnedItems };
+      }
+      // otherwise, run a find on the db to get all items by the originally provided filters
+      // that are already used for the update
+      await queryBuilder.execute();
+      const { items } = await this.find(findOptions, {
+        processFiltersAllowedFieldsEnabled: false,
+        withDeleted
+      });
+      // remove any related entities that might have been joined for the search
+      const updatedItems = hasInclude
+        ? this.stripRelationKeysFromItems(items, include)
+        : items;
+      return { count: updatedItems.length, items: updatedItems };
+    } catch (e) {
+      throw this.processDBError(e);
+    }
+  }
+
   async find(
     options: FindOptions,
     privateOptions?: FindPrivateOptions
@@ -476,33 +486,11 @@ export class RDBEntityService<
       })) as GenericObject;
     const queryBuilder =
       this.getRepository(transactionManager).createQueryBuilder(entityName);
-    let where: { [fieldName: string]: ParsedFilter | undefined } = {};
-    let include: IncludeItems = {};
-    let orderBy: DataOrderBy[] = [];
-    if (Object.keys(processedFilters).length > 0) {
-      const parsedFiltersData = this.qb.parseFilters(
-        entityName,
-        processedFilters,
-        {
-          fieldAliases: this.fieldAliases
-        }
-      );
-      where = { ...parsedFiltersData.where };
-      include = { ...parsedFiltersData.include };
-    }
-    if (optOrderBy) {
-      const parsedOrderByData = this.qb.parseOrderBy(entityName, optOrderBy);
-      include = { ...parsedOrderByData.include, ...include };
-      orderBy = [...parsedOrderByData.orderBy];
-    }
-    include = this.qb.parseRelations(
-      entityName,
-      {
-        unparsedInclude: optRelations,
-        newIncludeItems: include
-      },
-      { allowedInclude: optRelations || [], throwErrorOnForbiddenInclude: true }
-    );
+    const { include, orderBy, where } = this.parseQueryData(entityName, {
+      filters: processedFilters,
+      include: optRelations,
+      orderBy: optOrderBy
+    });
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
@@ -577,30 +565,12 @@ export class RDBEntityService<
         'At least one filter field is required for the findOne method.'
       );
     }
-    let include: IncludeItems = {};
-    const { where, include: includeFromFilters } = this.qb.parseFilters(
-      entityName,
-      parsedFilters,
-      {
-        fieldAliases: this.fieldAliases,
-        operator: selectOperator as DataSelectOperator
-      }
-    );
-    include = { ...includeFromFilters };
-    let orderBy: DataOrderBy[] = [];
-    if (optOrderBy) {
-      const parsedOrderByData = this.qb.parseOrderBy(entityName, optOrderBy);
-      include = { ...parsedOrderByData.include, ...include };
-      orderBy = [...parsedOrderByData.orderBy];
-    }
-    include = this.qb.parseRelations(
-      entityName,
-      {
-        unparsedInclude: optRelations,
-        newIncludeItems: include
-      },
-      { allowedInclude: optRelations || [], throwErrorOnForbiddenInclude: true }
-    );
+    const { include, orderBy, where } = this.parseQueryData(entityName, {
+      filters: parsedFilters,
+      include: optRelations,
+      orderBy: optOrderBy,
+      selectOperator: selectOperator as DataSelectOperator
+    });
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
@@ -626,6 +596,40 @@ export class RDBEntityService<
     return undefined;
   }
 
+  protected getRelationColumnAliases(
+    relations: RDBEntityServiceRelationItem[],
+    pathPrefix: string,
+    depth: number,
+    maxDepth: number
+  ): Record<string, string> {
+    let relationColumnAliases: Record<string, string> = {};
+    for (const relationItemName in relations) {
+      const { propertyName: relationName, type } = relations[relationItemName];
+      const { columns = [], relations: innerRelations = [] } =
+        this.repository.manager.getRepository(type).metadata;
+      const relationPath = `${pathPrefix}${relationName}`;
+      for (const columnData of columns) {
+        const { databaseName, propertyName } = columnData;
+        if (databaseName !== propertyName) {
+          relationColumnAliases[`${relationPath}.${propertyName}`] =
+            databaseName;
+        }
+      }
+      if (depth < maxDepth) {
+        relationColumnAliases = {
+          ...relationColumnAliases,
+          ...this.getRelationColumnAliases(
+            innerRelations,
+            `${relationPath}.`,
+            depth + 1,
+            maxDepth
+          )
+        };
+      }
+    }
+    return relationColumnAliases;
+  }
+
   protected getRepository(
     transactionManager?: RDBEntityManager
   ): RDBRepository<Entity> {
@@ -633,6 +637,81 @@ export class RDBEntityService<
       return transactionManager.getRepository<Entity>(this.repository.target);
     }
     return this.repository;
+  }
+
+  protected parseQueryData(
+    entityName: string,
+    data: {
+      filters: GenericObject;
+      include?: string[];
+      orderBy?: FindOptions['orderBy'];
+      selectOperator?: DataSelectOperator;
+    }
+  ): {
+    include: IncludeItems;
+    orderBy: DataOrderBy[];
+    where: GenericObject<ParsedFilter | undefined>;
+  } {
+    const { filters, include: optRelations, orderBy: optOrderBy } = data;
+    const { where, include: includeFromFilters } = this.qb.parseFilters(
+      entityName,
+      filters,
+      {
+        fieldAliases: this.fieldAliases,
+        operator: data.selectOperator
+      }
+    );
+    let include: IncludeItems = { ...includeFromFilters };
+    let orderBy: DataOrderBy[] = [];
+    if (optOrderBy) {
+      const parsedOrderByData = this.qb.parseOrderBy(entityName, optOrderBy);
+      include = { ...parsedOrderByData.include, ...include };
+      orderBy = [...parsedOrderByData.orderBy];
+    }
+    return {
+      include: this.qb.parseRelations(
+        entityName,
+        {
+          unparsedInclude: optRelations,
+          newIncludeItems: include
+        },
+        {
+          allowedInclude: optRelations || [],
+          throwErrorOnForbiddenInclude: true
+        }
+      ),
+      orderBy,
+      where
+    };
+  }
+
+  /*
+   * Converts the known DB errors (see handledErrorCodes) into ApplicationErrors with status 400.
+   * Any other error is returned as is. The result is meant to be thrown by the caller.
+   */
+  protected processDBError(e: unknown): unknown {
+    const error = e as Record<string, unknown>;
+    const errorMessage = (error.message as string) || '';
+    if (!RDBEntityService.handledErrorCodes.has(`${String(error.code)}`)) {
+      return e;
+    }
+    // TODO: move this functionality out of here and make this abstract
+    if (error.code === PostgresErrorCode.UniqueViolation) {
+      const extractVariableName = new RegExp(/^Key \((.*)\)=(.*)$/gu);
+      const result = extractVariableName.exec(errorMessage);
+      return new ApplicationError(
+        `${String(error.table)}: ${result ? result[1] : 'a column value you have provided'} needs to be unique`,
+        { cause: e, statusCode: HttpStatus.BAD_REQUEST }
+      );
+    }
+    // yes, I am a grammer n*zi :)
+    return new ApplicationError(
+      `[RBDEntityService][${String(error.code)}]: ${errorMessage}${errorMessage.endsWith('.') ? '' : '.'}`,
+      {
+        cause: e,
+        statusCode: HttpStatus.BAD_REQUEST
+      }
+    );
   }
 
   protected async processManyToMany<RelationItemsData>(
@@ -828,35 +907,6 @@ export class RDBEntityService<
     }
   }
 
-  /*
-   * Converts the known DB errors (see handledErrorCodes) into ApplicationErrors with status 400.
-   * Any other error is returned as is. The result is meant to be thrown by the caller.
-   */
-  protected processDBError(e: unknown): unknown {
-    const error = e as Record<string, unknown>;
-    const errorMessage = (error.message as string) || '';
-    if (!RDBEntityService.handledErrorCodes.has(`${String(error.code)}`)) {
-      return e;
-    }
-    // TODO: move this functionality out of here and make this abstract
-    if (error.code === PostgresErrorCode.UniqueViolation) {
-      const extractVariableName = new RegExp(/^Key \((.*)\)=(.*)$/gu);
-      const result = extractVariableName.exec(errorMessage);
-      return new ApplicationError(
-        `${String(error.table)}: ${result ? result[1] : 'a column value you have provided'} needs to be unique`,
-        { cause: e, statusCode: HttpStatus.BAD_REQUEST }
-      );
-    }
-    // yes, I am a grammer n*zi :)
-    return new ApplicationError(
-      `[RBDEntityService][${String(error.code)}]: ${errorMessage}${errorMessage.endsWith('.') ? '' : '.'}`,
-      {
-        cause: e,
-        statusCode: HttpStatus.BAD_REQUEST
-      }
-    );
-  }
-
   protected stripRelationKeysFromItems(
     items: Entity[],
     include: IncludeItems
@@ -936,11 +986,10 @@ export class RDBEntityService<
       }
     );
     const includeKeys = Object.keys(include);
-    const hasInclude = includeKeys.length;
     let includeParsedForFind: string[] = [];
     let originalItems: Entity[] = [];
     let where: { [fieldName: string]: ParsedFilter | undefined } = {};
-    if (hasInclude || returnOriginalItems) {
+    if (includeKeys.length > 0 || returnOriginalItems) {
       includeParsedForFind = includeKeys.map((item) => {
         const [, ...itemData] = include[item].split('__');
         return itemData.join('.');
@@ -979,47 +1028,20 @@ export class RDBEntityService<
     if (returnOriginalItems) {
       dataToReturn.originalItems = originalItems;
     }
-    try {
-      // find the updated data
-      if (returnData) {
-        let result: OrmUpdateQueryBuilderUpdateResult;
-        // if returning is supported by the db, it's easy
-        if (this.qb.returningSupported) {
-          result = await queryBuilder.returning('*').execute();
-        }
-        // otherwise, run a find on the db to get all items by the originally provided filters
-        // that are already used for the update
-        else {
-          result = await queryBuilder.execute();
-          let { items: updatedItems } = await this.find(
-            {
-              filters: processedFilters,
-              findAll: true,
-              include: includeParsedForFind,
-              transactionManager
-            },
-            { processFiltersAllowedFieldsEnabled: false, withDeleted }
-          );
-          // remove any related entities that might have been joined for the search
-          if (hasInclude) {
-            updatedItems = this.stripRelationKeysFromItems(
-              updatedItems,
-              include
-            );
-          }
-          result.raw = updatedItems;
-        }
-        // TODO: consider using generatedMaps, instead of raw (only applies to returningSupported=true)
-        dataToReturn.count = (result.raw as Entity[]).length;
-        dataToReturn.items = result.raw as Entity[];
-      } else {
-        const result = await queryBuilder.execute();
-        dataToReturn.count =
-          typeof result.affected === 'number' ? result.affected : undefined;
-      }
-      return dataToReturn;
-    } catch (e) {
-      throw this.processDBError(e);
-    }
+    return {
+      ...dataToReturn,
+      ...(await this.executeUpdate(queryBuilder, {
+        findOptions: {
+          filters: processedFilters,
+          findAll: true,
+          include: includeParsedForFind,
+          transactionManager
+        },
+        hasInclude: includeKeys.length > 0,
+        include,
+        returnData,
+        withDeleted
+      }))
+    };
   }
 }
