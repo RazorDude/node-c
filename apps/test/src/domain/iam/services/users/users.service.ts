@@ -3,6 +3,9 @@ import { Injectable } from '@nestjs/common';
 import {
   DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS,
   DomainDataEntityServiceType,
+  DomainUpdateOptions,
+  DomainUpdatePrivateOptions,
+  DomainUpdateResult,
   LoggerService
 } from '@node-c/core';
 import { type IAMPermission, IAMUsersService } from '@node-c/domain-iam';
@@ -15,6 +18,7 @@ import { DataDBUsersService } from '../../../../data/db/entities/users/users.ser
 
 import {
   DomainIAMUsersDomainEntityServiceData,
+  DomainIAMUsersDomainEntityServiceUpdateData,
   DomainIAMUsersGetUserWithPermissionsDataOptions,
   DomainIAMUsersGetUserWithPermissionsDataPrivateOptions
 } from './users.definitions.js';
@@ -63,7 +67,7 @@ export class DomainIAMUsersService extends IAMUsersService<
             }
           : { dataServices: ['cache'] })
       },
-      { withPassword: true }
+      { withSecretFields: true }
     );
     if (!user) {
       return null;
@@ -83,5 +87,18 @@ export class DomainIAMUsersService extends IAMUsersService<
       user.password = undefined;
     }
     return user as DataCacheUser;
+  }
+
+  async update(
+    data: DomainIAMUsersDomainEntityServiceUpdateData<DataDBUser>,
+    options: DomainUpdateOptions,
+    privateOptions?: DomainUpdatePrivateOptions
+  ): Promise<DomainUpdateResult<DataDBUser>> {
+    const updateResult = await super.update(data, options, privateOptions);
+    const { id } = options.filters;
+    if (typeof id !== 'undefined') {
+      await this.cacheUsersEntityService.delete({ filters: { id } });
+    }
+    return updateResult;
   }
 }

@@ -15,13 +15,14 @@ import { Params } from '@node-c/nestjs-pino';
 
 import ld from 'lodash';
 
+import { APIAuthMockModule } from './api/authMock/authMock.module.js';
 import { APICoursePlatformDelegatedModule } from './api/coursePlatformDelegated/coursePlatformDelegated.module.js';
 import { APICoursePlatformFederatedModule } from './api/coursePlatformFederated/coursePlatformFederated.module.js';
 import { APICoursePlatformStandaloneModule } from './api/coursePlatformStandalone/coursePlatformStandalone.module.js';
-import { APIOktaMockModule } from './api/oktaMock/oktaMock.module.js';
 import { APISSOModule } from './api/sso/sso.module.js';
 import * as AppConfigs from './config/config.js';
 import { DataAuditModule } from './data/audit/audit.module.js';
+import { DataAuthMockModule } from './data/authMock/authMock.module.js';
 import { DataCacheModule } from './data/cache/cache.module.js';
 import { DataCacheAuthModule } from './data/cacheAuth/cacheAuth.module.js';
 import { DataCacheFederatedModule } from './data/cacheFederated/cacheFederated.module.js';
@@ -29,12 +30,11 @@ import { DataCacheHashmapModule } from './data/cacheHashmap/cacheHashmap.module.
 import { DataCacheStandaloneModule } from './data/cacheStandalone/cacheStandalone.module.js';
 import { DataDBModule } from './data/db/db.module.js';
 import { DataDBConfigsModule } from './data/dbConfigs/dbConfigs.module.js';
-import { DataOktaMockModule } from './data/oktaMock/oktaMock.module.js';
+import { DomainAuthMockModule } from './domain/authMock/authMock.module.js';
 import { DomainCoursePlatformDelegatedModule } from './domain/coursePlatformDelegated/coursePlatformDelegated.module.js';
 import { DomainCoursePlatformFederatedModule } from './domain/coursePlatformFederated/coursePlatformFederated.module.js';
 import { DomainCoursePlatformStandaloneModule } from './domain/coursePlatformStandalone/coursePlatformStandalone.module.js';
 import { DomainIAMModule } from './domain/iam/iam.module.js';
-import { DomainOktaMockModule } from './domain/oktaMock/oktaMock.module.js';
 
 const processEnv: NodeJS.ProcessEnv = env;
 
@@ -64,6 +64,10 @@ export class AppModuleBase {
           COURSE_PLATFORM_STANDALONE: {
             JWT_ACCESS_SECRET: 'jwtAccessSecret',
             JWT_REFRESH_SECRET: 'jwtRefreshSecret',
+            MFA_TOTP_RECOVERY_CODE_HASHING_SECRET:
+              'mfaServiceSettings.totp.recoveryCodeHashingSecret',
+            MFA_TOTP_SECRET_ENCRYPTION_KEY:
+              'mfaServiceSettings.totp.secretEncryptionKey',
             OAUTH2_OKTA_CLIENT_ID: 'authServiceSettings.okta.oauth2.clientId',
             OAUTH2_OKTA_CLIENT_SECRET:
               'authServiceSettings.okta.oauth2.clientSecret',
@@ -75,6 +79,10 @@ export class AppModuleBase {
               'authServiceSettings.userLocal.secretKey.hashingSecret'
           },
           IAM: {
+            MFA_TOTP_RECOVERY_CODE_HASHING_SECRET:
+              'mfaServiceSettings.totp.recoveryCodeHashingSecret',
+            MFA_TOTP_SECRET_ENCRYPTION_KEY:
+              'mfaServiceSettings.totp.secretEncryptionKey',
             OAUTH2_OAUTH2_CLIENT_ID:
               'authServiceSettings.oauth2.oauth2.clientId',
             OAUTH2_OAUTH2_CLIENT_SECRET:
@@ -204,12 +212,12 @@ export class AppModuleCoursePlatformStandalone extends AppModuleBase {}
 @Module({
   imports: [
     ...AppModuleBase.imports,
-    APIOktaMockModule.register(APIOktaMockModule.moduleOptions),
-    DataOktaMockModule.register(),
-    DomainOktaMockModule
+    APIAuthMockModule.register(APIAuthMockModule.moduleOptions),
+    DataAuthMockModule.register(),
+    DomainAuthMockModule
   ]
 })
-export class AppModuleOktaMock extends AppModuleBase {}
+export class AppModuleAuthMock extends AppModuleBase {}
 
 @Module({
   imports: [

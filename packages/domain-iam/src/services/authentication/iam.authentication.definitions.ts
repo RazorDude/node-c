@@ -6,7 +6,6 @@ import {
 import { IAMMFAType } from '../mfa/iam.mfa.definitions.js';
 
 export interface IAMAuthenticationCompleteData {
-  mfaData?: unknown;
   mfaType?: IAMMFAType;
 }
 
@@ -29,11 +28,13 @@ export interface IAMAuthenticationCompleteResult {
   // in seconds, like the OAuth2 expires_in
   accessTokenExpiresIn?: number;
   idToken?: string;
+  mfaPublicData?: GenericObject;
   mfaUsed?: boolean;
   mfaValid?: boolean;
   refreshToken?: string;
   // in seconds, like the OAuth2 expires_in
   refreshTokenExpiresIn?: number;
+  userDataToUpdate?: GenericObject;
   valid: boolean;
 }
 
@@ -67,7 +68,6 @@ export interface IAMAuthenticationGetUserDataFromExternalTokenPayloadsResult {
 }
 
 export interface IAMAuthenticationInitiateData {
-  mfaData?: unknown;
   mfaType?: IAMMFAType;
 }
 
@@ -78,8 +78,10 @@ export interface IAMAuthenticationInitiateOptions<Context> {
 }
 
 export interface IAMAuthenticationInitiateResult {
+  mfaPublicData?: GenericObject;
   mfaUsed?: boolean;
   mfaValid?: boolean;
+  userDataToUpdate?: GenericObject;
   valid: boolean;
 }
 

@@ -40,6 +40,18 @@ export class DataDBUsersService extends TypeORMDBEntityService<
   DataDBUser,
   DataDBUsersDataEntityServiceData<DataDBUser>
 > {
+  protected secretFields: (
+    | 'mfaTOTPLastUsedStep'
+    | 'mfaTOTPRecoveryCodes'
+    | 'mfaTOTPSecret'
+    | 'password'
+  )[] = [
+    'mfaTOTPLastUsedStep',
+    'mfaTOTPRecoveryCodes',
+    'mfaTOTPSecret',
+    'password'
+  ];
+
   constructor(
     configProvider: ConfigProviderService,
     logger: LoggerService,
@@ -69,12 +81,12 @@ export class DataDBUsersService extends TypeORMDBEntityService<
     privateOptions?: DataDBUsersFindPrivateOptions
   ): Promise<DataFindResults<DataDBUser>> {
     const findResults = await super.find(options);
-    if (privateOptions?.withPassword) {
+    if (privateOptions?.withSecretFields) {
       return findResults;
     }
     return {
       ...findResults,
-      items: findResults.items.map((item) => ld.omit(item, ['password']))
+      items: findResults.items.map((item) => ld.omit(item, this.secretFields))
     };
   }
 
@@ -83,50 +95,26 @@ export class DataDBUsersService extends TypeORMDBEntityService<
     privateOptions?: DataDBUsersFindOnePrivateOptions
   ): Promise<DataDBUser | null> {
     const item = await super.findOne(options);
-    if (privateOptions?.withPassword) {
+    if (privateOptions?.withSecretFields) {
       return item;
     }
-    return item ? ld.omit(item, ['password']) : item;
+    return item ? ld.omit(item, this.secretFields) : item;
   }
 
-  async update(
+  update(
     data: DataDBUsersUpdateUserData,
     options: UpdateOptions
   ): Promise<DataUpdateResult<DataDBUser>> {
-    const { transactionManager } = options;
-    if (!transactionManager) {
-      return this.repository.manager.transaction((tm) =>
-        this.update(data, { ...options, transactionManager: tm })
-      );
-    }
-    const updateResult = await TypeORMDBEntityService.prototype.update.call(
+    return TypeORMDBEntityService.prototype.update.call(
       this,
       {
         ...ld.omit(data, [
-          'assignedRoles',
           'password'
         ] as unknown as (keyof DataDBUsersUpdateUserData)[])
       },
       options,
       { processFiltersAllowedFieldsEnabled: true }
     );
-    if (updateResult.items?.length === 1 && data.assignedRoles?.length) {
-      await this.processManyToMany(
-        {
-          counterpartColumns: [
-            { sourceColumnName: 'id', targetColumnName: 'roleId' }
-          ],
-          currentEntityColumns: [
-            { sourceColumnName: 'id', targetColumnName: 'userId' }
-          ],
-          currentEntityItems: updateResult.items,
-          items: data.assignedRoles,
-          tableName: 'userAssignedRoles'
-        },
-        { transactionManager }
-      );
-    }
-    return updateResult;
   }
 
   // TODO: move the logic of this method to the domain-iam package

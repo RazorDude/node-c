@@ -1,12 +1,14 @@
 export const Constants = {
+  API_AUTH_MOCK_MODULE_NAME: 'authMock',
   // this is only used for access control
   API_COURSE_PLATFORM_MODULE_NAME: 'coursePlatform',
   API_COURSE_PLATFORM_DELEGATED_MODULE_NAME: 'coursePlatformDelegated',
   API_COURSE_PLATFORM_FEDERATED_MODULE_NAME: 'coursePlatformFederated',
   API_COURSE_PLATFORM_STANDALONE_MODULE_NAME: 'coursePlatformStandalone',
-  API_OKTA_MOCK_MODULE_NAME: 'oktaMock',
   API_SSO_MODULE_NAME: 'sso',
   DATA_AUDIT_MODULE_NAME: 'audit',
+  DATA_AUTH_MOCK_MODULE_CONNECTION_NAME: 'auth_mock_connection',
+  DATA_AUTH_MOCK_MODULE_NAME: 'authMock',
   DATA_CACHE_AUTH_MODULE_NAME: 'cacheAuth',
   DATA_CACHE_AUTH_STORE_KEY: 'store-cache-auth',
   DATA_CACHE_FEDERATED_MODULE_NAME: 'cacheFederated',
@@ -21,8 +23,7 @@ export const Constants = {
   DATA_DB_CONFIGS_MODULE_NAME: 'dbConfigs',
   DATA_DB_MODULE_CONNECTION_NAME: 'db_connection',
   DATA_DB_MODULE_NAME: 'db',
-  DATA_OKTA_MOCK_MODULE_CONNECTION_NAME: 'okta_mock_connection',
-  DATA_OKTA_MOCK_MODULE_NAME: 'oktaMock',
+  DOMAIN_AUTH_MOCK_MODULE_NAME: 'authMock',
   DOMAIN_COURSE_PLATFORM_AUTH_OKTA_SERVICE_NAME: 'okta',
   DOMAIN_COURSE_PLATFORM_AUTH_PASSTHROUGH_CONSUMER_SERVICE_NAME:
     'passthroughConsumer',
@@ -36,7 +37,6 @@ export const Constants = {
   DOMAIN_COURSE_PLATFORM_FEDERATED_MODULE_NAME: 'coursePlatformFederated',
   DOMAIN_COURSE_PLATFORM_STANDALONE_MODULE_NAME: 'coursePlatformStandalone',
   DOMAIN_IAM_MODULE_NAME: 'iam',
-  DOMAIN_OKTA_MOCK_MODULE_NAME: 'oktaMock',
   DOMAIN_IAM_AUTH_OAUTH2_NO_REDIRECT_SERVICE_NAME: 'oauth2NoRedirect',
   DOMAIN_IAM_AUTH_OAUTH2_NO_SCOPE_SERVICE_NAME: 'oauth2NoScope',
   DOMAIN_IAM_AUTH_OAUTH2_NO_URLS_SERVICE_NAME: 'oauth2NoUrls',

@@ -2,12 +2,13 @@
 
 import { HttpStatus } from '@nestjs/common';
 
-import { HttpMethod } from '@node-c/core';
+import { type GenericObject, HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestCourse,
+  TestCourseWithLessons,
   TestEntityAuditLog,
   TestUserWithRoles
 } from './common/e2e.common.definitions.js';
@@ -1842,10 +1843,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
           'content-type': 'application/json'
         },
         body: JSON.stringify({
-          data: {
-            assignedRoles: [{ id: 1 }, { id: 3 }],
-            firstName: user.firstName
-          },
+          data: { assignedRoles: [{ id: 1 }, { id: 3 }] },
           filters: { id: user.id },
           returnData: true
         }),
@@ -1853,6 +1851,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       }
     );
     expect(assignResponse.status).toEqual(HttpStatus.OK);
+    const assignResponseBody = await assignResponse.json();
+    expect(assignResponseBody.result.count).toEqual(1);
+    expect(assignResponseBody.result.items[0].id).toEqual(user.id);
+    expect(assignResponseBody.result).not.toHaveProperty('originalItems');
     expect(await getAssignedRoleIds()).toEqual(
       [...roleIdsPreUpdate, 1, 3].sort((a, b) => a - b)
     );
@@ -1868,16 +1870,18 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
             assignedRoles: [
               { deleted: true, id: 1 },
               { deleted: true, id: 3 }
-            ],
-            firstName: user.firstName
+            ]
           },
           filters: { id: user.id },
-          returnData: true
+          returnOriginalItems: true
         }),
         method: HttpMethod.PATCH.toUpperCase()
       }
     );
     expect(removeResponse.status).toEqual(HttpStatus.OK);
+    const removeResponseBody = await removeResponse.json();
+    expect(removeResponseBody.result.originalItems[0].id).toEqual(user.id);
+    expect(removeResponseBody.result).not.toHaveProperty('items');
     expect(await getAssignedRoleIds()).toEqual(roleIdsPreUpdate);
   });
   it('should throw an error when trying to update users in the DB with a filter on a field of a relation, since only the columns of the user are allowed', async () => {
@@ -1993,5 +1997,182 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       }
     );
     expect(response.status).toEqual(400);
+  });
+  const findCoursesWithLessons = async (
+    query: string
+  ): Promise<{ courses: TestCourseWithLessons[]; lessonIds: number[][] }> => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=asc&include[]=lessons&${query}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const courses: TestCourseWithLessons[] = (await response.json()).result
+      .items;
+    const lessonIds: number[][] = [];
+    for (const course of courses) {
+      const courseLessonIds: number[] = [];
+      for (const lesson of course.lessons) {
+        courseLessonIds.push(lesson.id);
+      }
+      lessonIds.push(courseLessonIds.sort((a, b) => a - b));
+    }
+    return { courses, lessonIds };
+  };
+  const updateCourses = (body: GenericObject): Promise<Response> =>
+    fetch(`${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`, {
+      headers: {
+        authorization: `Bearer ${adminAccessToken}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify(body),
+      method: HttpMethod.PATCH.toUpperCase()
+    });
+  it('should add a lesson to a course and change its name with one update, through the many-to-many relation of the course update', async () => {
+    const {
+      courses: [course],
+      lessonIds: [lessonIdsPreUpdate]
+    } = await findCoursesWithLessons(
+      `filters[name]=${encodeURIComponent('Test create course')}`
+    );
+    expect(lessonIdsPreUpdate).toEqual([7, 8]);
+    const response = await updateCourses({
+      data: { lessons: [{ id: 9 }], name: 'Test create course with lessons' },
+      filters: { id: course.id }
+    });
+    expect(response.status).toEqual(HttpStatus.OK);
+    const {
+      courses: [updatedCourse],
+      lessonIds: [lessonIdsPostUpdate]
+    } = await findCoursesWithLessons(`filters[id]=${course.id}`);
+    expect(updatedCourse.name).toEqual('Test create course with lessons');
+    expect(lessonIdsPostUpdate).toEqual([7, 8, 9]);
+    const restoreResponse = await updateCourses({
+      data: { lessons: [{ deleted: true, id: 9 }], name: 'Test create course' },
+      filters: { id: course.id }
+    });
+    expect(restoreResponse.status).toEqual(HttpStatus.OK);
+    const {
+      courses: [restoredCourse],
+      lessonIds: [lessonIdsPostRestore]
+    } = await findCoursesWithLessons(`filters[id]=${course.id}`);
+    expect(restoredCourse.name).toEqual('Test create course');
+    expect(lessonIdsPostRestore).toEqual([7, 8]);
+  });
+  it('should remove a lesson from a course and add it back with updates that only have the many-to-many field', async () => {
+    const {
+      courses: [course]
+    } = await findCoursesWithLessons(
+      `filters[name]=${encodeURIComponent('Test create course')}`
+    );
+    const removeResponse = await updateCourses({
+      data: { lessons: [{ deleted: true, id: 7 }] },
+      filters: { id: course.id }
+    });
+    expect(removeResponse.status).toEqual(HttpStatus.OK);
+    const removeResponseBody = await removeResponse.json();
+    expect(removeResponseBody.result).toEqual({ count: 1 });
+    expect(
+      (await findCoursesWithLessons(`filters[id]=${course.id}`)).lessonIds
+    ).toEqual([[8]]);
+    const addResponse = await updateCourses({
+      data: { lessons: [{ id: 7 }] },
+      filters: { id: course.id }
+    });
+    expect(addResponse.status).toEqual(HttpStatus.OK);
+    expect(
+      (await findCoursesWithLessons(`filters[id]=${course.id}`)).lessonIds
+    ).toEqual([[7, 8]]);
+  });
+  it("should fail to update a course with a lesson that doesn't exist, and roll back the name change of the same update", async () => {
+    const {
+      courses: [course]
+    } = await findCoursesWithLessons(
+      `filters[name]=${encodeURIComponent('Test create course')}`
+    );
+    const response = await updateCourses({
+      data: {
+        lessons: [{ id: 999 }],
+        name: 'Test create course with a missing lesson'
+      },
+      filters: { id: course.id }
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect((await response.json()).error).toContain('ER_NO_REFERENCED_ROW_2');
+    const {
+      courses: [coursePostUpdate],
+      lessonIds
+    } = await findCoursesWithLessons(`filters[id]=${course.id}`);
+    expect(coursePostUpdate.name).toEqual('Test create course');
+    expect(lessonIds).toEqual([[7, 8]]);
+  });
+  it('should fail to add a lesson that a course already has', async () => {
+    const {
+      courses: [course]
+    } = await findCoursesWithLessons(
+      `filters[name]=${encodeURIComponent('Test create course')}`
+    );
+    const response = await updateCourses({
+      data: { lessons: [{ id: 8 }] },
+      filters: { id: course.id }
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect((await response.json()).error).toContain('ER_DUP_ENTRY');
+    expect(
+      (await findCoursesWithLessons(`filters[id]=${course.id}`)).lessonIds
+    ).toEqual([[7, 8]]);
+  });
+  it("should fail to update a course when its many-to-many field isn't an array", async () => {
+    const {
+      courses: [course]
+    } = await findCoursesWithLessons(
+      `filters[name]=${encodeURIComponent('Test create course')}`
+    );
+    const response = await updateCourses({
+      data: { lessons: { id: 9 } },
+      filters: { id: course.id }
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect((await response.json()).error).toEqual(
+      'The value of the many-to-many field "lessons" must be an array.'
+    );
+  });
+  it('should add a lesson to several courses with one update, and remove it from all of them with another', async () => {
+    const { courses } = await findCoursesWithLessons('filters[lessons.id]=9');
+    const courseIds: number[] = [];
+    for (const course of courses) {
+      // the seeded course 4 has lesson 9 too
+      if (course.id > 4) {
+        courseIds.push(course.id);
+      }
+    }
+    expect(courseIds).toHaveLength(2);
+    const coursesQuery = `filters[id]=${courseIds[0]}&filters[id]=${courseIds[1]}`;
+    const preUpdate = await findCoursesWithLessons(coursesQuery);
+    expect(preUpdate.lessonIds).toEqual([[9], [7, 9]]);
+    const addResponse = await updateCourses({
+      data: { lessons: [{ id: 8 }] },
+      filters: { id: courseIds },
+      returnData: true
+    });
+    expect(addResponse.status).toEqual(HttpStatus.OK);
+    expect((await addResponse.json()).result.count).toEqual(2);
+    expect((await findCoursesWithLessons(coursesQuery)).lessonIds).toEqual([
+      [8, 9],
+      [7, 8, 9]
+    ]);
+    const removeResponse = await updateCourses({
+      data: { lessons: [{ deleted: true, id: 8 }] },
+      filters: { id: courseIds }
+    });
+    expect(removeResponse.status).toEqual(HttpStatus.OK);
+    expect((await findCoursesWithLessons(coursesQuery)).lessonIds).toEqual(
+      preUpdate.lessonIds
+    );
   });
 });

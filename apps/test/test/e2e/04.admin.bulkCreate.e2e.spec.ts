@@ -6,7 +6,10 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { TestCourse } from './common/e2e.common.definitions.js';
+import {
+  TestCourse,
+  TestCourseWithLessons
+} from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   findCourseAuditLogs,
@@ -51,6 +54,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
             },
             {
               courseTypeId: 1,
+              lessons: [{ id: 9 }],
               name: 'Test bulk create course 3'
             },
             {
@@ -59,6 +63,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
             },
             {
               courseTypeId: 1,
+              lessons: [{ id: 7 }, { id: 9 }],
               name: 'Test bulk create course 5'
             },
             {
@@ -92,6 +97,38 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
     expect(dataPostBulkCreateBody.result.items.length).toEqual(
       dataPreBulkCreateBody.result.items.length + 6
     );
+  });
+  it('should save the lessons of the bulk created courses through the many-to-many relation, only for the courses that have them', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&include[]=lessons`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const createdCourses: TestCourseWithLessons[] = (
+      await response.json()
+    ).result.items.slice(0, 6);
+    const courseLessonIds: Record<string, number[]> = {};
+    for (const createdCourse of createdCourses) {
+      const lessonIds: number[] = [];
+      for (const lesson of createdCourse.lessons) {
+        lessonIds.push(lesson.id);
+      }
+      courseLessonIds[createdCourse.name] = lessonIds.sort((a, b) => a - b);
+    }
+    expect(courseLessonIds).toEqual({
+      'Test bulk create course': [],
+      'Test bulk create course 2': [],
+      'Test bulk create course 3': [9],
+      'Test bulk create course 4': [],
+      'Test bulk create course 5': [7, 9],
+      'Test bulk create course 6': []
+    });
   });
   it('should write an audit log entry for each course bulk created in the DB', async () => {
     const dataPostBulkCreate = await fetch(

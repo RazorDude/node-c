@@ -11,6 +11,7 @@ Authentication lives in `@node-c/domain-iam` (logging in, issuing and verifying 
 | `IAMAuthenticationManagerService` | domain-iam | Runs a login: picks the auth service by type (user & password, oauth2, etc.), runs its steps, finds the user and issues the tokens. |
 | `IAMAuthenticationUserLocalService` | domain-iam | Email + password login. Supports pluggin in an MFA service. |
 | `IAMMFAService` | domain-iam | Base class for MFA services |
+| `IAMMFATOTPService` | domain-iam | Time-based one-time passwords (RFC 6238) as an MFA service, with enrollment, replay protection and recovery codes |
 | `IAMAuthenticationOAuth2Service` | domain-iam | OAuth2 login with an external provider |
 | `IAMAuthenticationOktaService` | domain-iam-okta | OAuth2 OIDC flow with Okta |
 | `IAMAuthenticationPassthroughService` | domain-iam | Lets another app log users in through this one, as a provider. The app implementing this service simply generates session tokens. |
@@ -87,15 +88,17 @@ Each auth service has a default config for its two steps (`getUserAuthentication
 
 | Option | Step | Meaning |
 |---|---|---|
+| `authReturnsTokens`, `useReturnedTokens`, `useReturnedTokensAsLocal`, `decodeReturnedTokens` | complete | Handling of tokens returned by the auth service (keep them inside the local tokens, use them *as* the local tokens, decode them for user data) |
+| `cache.deleteAfterUse` | complete | Delete the cache entry once it's restored, so that it can only be used by one completion call |
+| `cache.populate`, `cache.use`, `cache.settings` | both | Save step data (e.g. the PKCE verifier) in the auth cache under a key such as `state`, and restore it in the next step. Initiate only saves it when its result needs a second step (`mfaUsed`). |
+| `cache.required` | complete | Fail the step when there's no cache entry to restore |
+| `createUser` | complete | Create the user from the external token payloads if it don't exist |
 | `findUser`, `findUserBeforeAuth` | both (initiate and complete) | Look the user up (by the request's `filters`), before or after the auth step |
 | `findUserInAuthResultBy` | complete | Find the user by a field of the auth result, e.g. `{ userFieldName: 'email', resultFieldName: 'idTokenPayload.email' }` |
 | `findUserInExternalTokenPayloads` | complete | Take the user from the external token payloads instead of the database |
-| `createUser` | complete | Create the user from the external token payloads if it don't exist |
-| `validWithoutUser` | both | Allow the step to succeed without a user |
-| `authReturnsTokens`, `useReturnedTokens`, `useReturnedTokensAsLocal`, `decodeReturnedTokens` | complete | Handling of tokens returned by the auth service (keep them inside the local tokens, use them *as* the local tokens, decode them for user data) |
 | `skipCompleteStepAllowedOnNoMFA` | initiate | Issue the tokens right after initiate when no MFA was used, without running complete |
 | `stepResultPublicFields` | both | Fields of the step result that should be returned to the client when more steps are needed (e.g. `authorizationCodeRequestURL`) |
-| `cache.populate`, `cache.use`, `cache.settings` | both | Save step data (e.g. the PKCE verifier) in the auth cache under a key such as `state`, and restore it in the next step |
+| `validWithoutUser` | both | Allow the step to succeed without a user |
 
 The step data is stored by the data service passed to the authentication manager as `dataUsersAuthCacheService`. For example, `userStepDataItems` in the reference app's `cacheAuth` module.
 
@@ -171,7 +174,46 @@ The consumer calls `baseUrl` followed by the endpoint. It sends the data in the 
 
 ### MFA
 
-`IAMAuthenticationUserLocalService` takes a map of MFA services (`Record<IAMMFAType, IAMMFAService>`). When the request has `mfaType` and `mfaData`, the matching service's `initiate`/`complete` runs after the password check; a failed MFA check fails the login, and a used MFA makes the manager wait for the complete step. The framework only ships the `IAMMFAService` base class - you implement the actual MFA methods.
+`IAMAuthenticationUserLocalService` takes a map of MFA services (`Partial<Record<IAMMFAType, IAMMFAService>>`). When the request's auth data has an `mfaType`, the matching service's `initiate`/`complete` runs after the password check, with the auth data (without the password) as its data. The MFA services' data fields have an `mfa` prefix, e.g. `mfaCode`; a failed MFA check fails the login, and a used MFA makes the manager wait for the complete step. A user whose `mfaIsEnabled` field is `true` can't log in without an `mfaType`.
+
+The MFA services follow the same strategy pattern as the authentication services: they receive the user as the `context`, process it and return the result. They don't inject data services and don't save anything. A result can contain:
+
+| Field | Description |
+|---|---|
+| `publicData` | Data for the client, returned as `mfaPublicData` in the login response (the default step configs of the userLocal service list it in `stepResultPublicFields`) |
+| `userDataToUpdate` | Changes to the user's fields, which the authentication manager saves through its `domainUsersEntityService` and also applies to the user it returns and caches |
+| `valid` | Whether the MFA check passed |
+
+Each MFA service also lists its secret user fields in `userSecretFields`. The authentication manager removes the secret fields of all its authentication services (`getUserSecretFields`, which for the userLocal service is `password` plus the fields of its MFA services) from the user before it's put into the id token and the login response.
+
+The default complete step config of the userLocal service sets `cache.required` and `cache.deleteAfterUse`. A separate complete call therefore only works after a successful initiate call with the password, and only once per initiate call.
+
+#### TOTP
+
+`IAMMFATOTPService` implements time-based one-time passwords (RFC 6238), as used by authenticator apps. The enrollment is part of the login:
+
+1. **Enrollment.** An initiate call with `mfaType: 'totp'` from a user without a confirmed secret starts the enrollment. The service generates a 20-byte secret, returns it encrypted (AES-256-GCM) as the user's `mfaTOTPSecret` to save, and returns the secret in base32 and an `otpauth://totp/...` URI (usually shown to the user as a QR code) as `mfaPublicData`. Each new initiate call before the confirmation generates a new secret. The complete call with a code from the authenticator app confirms the enrollment: it sets `mfaIsEnabled`, issues the tokens and returns the recovery codes once, as `mfaPublicData.recoveryCodes`. Until then, the user can still log in with only the password.
+2. **Login.** The initiate call sends the password with `mfaType: 'totp'`, and returns `{ nextStepsRequired: true }`. The complete call sends `mfaType: 'totp'` and `mfaCode` (or `mfaRecoveryCode`), and returns the tokens.
+3. **Replay protection.** A code is accepted in its own time step and `window` steps before and after it. Its step has to be newer than the last accepted one, which is saved on the user. The same code can't be used twice, and neither can an older one.
+4. **Recovery codes.** Each recovery code works once, and is removed from the user when it's used. They're case-insensitive. They can't confirm an enrollment.
+
+The service returns changes to these user fields:
+
+| Field | Description |
+|---|---|
+| `mfaIsEnabled` | Set to `true` when an enrollment is confirmed |
+| `mfaTOTPLastUsedStep` | The time step of the last accepted code |
+| `mfaTOTPRecoveryCodes` | A JSON array of the recovery codes' HMAC hashes |
+| `mfaTOTPSecret` | The encrypted secret. Before `mfaIsEnabled` is set, it's the secret of an enrollment that isn't confirmed yet |
+
+The reference app also leaves the secret fields out of the users that its users data service returns, unless they're requested (`withSecretFields`).
+
+In the reference app, the IAM domain (SSO app) and the standalone domain both use TOTP, each with its own settings, and each manages its users separately - a user enrolls in each of them on its own. Both read their users from their own cache first, so the `update` method of each users domain service removes the user from its cache. The federated API passes the MFA fields on to the SSO app, which checks the code.
+
+The otpauth URI follows the Key URI Format that authenticator apps read, which the e2e tests check. It hasn't been tried with an authenticator app on a phone.
+
+> [!NOTE]
+> TOTP is part of the userLocal login only. OAuth2 and Okta logins of a user with TOTP enabled don't ask for a code.
 
 ## Where tokens are stored
 
@@ -236,6 +278,15 @@ Failures end the request with 401 (403 for API keys) and an **empty body**. This
 | `authServiceSettings.userLocal.secretKey.secretKeyHMACAlgorithm` | The HMAC algorithm for passwords, e.g. `'sha256'`. Passwords are stored as the HMAC of the plain password. |
 | `authServiceSettings.userLocal.secretKey.hashingSecret` | The HMAC secret for passwords. It comes from an environment variable (`DOMAIN_IAM_USER_LOCAL_PASSWORD_SECRET` in the reference app). Without it or the algorithm, password logins fail. |
 | `authServiceSettings.<authType>.steps` | Optional changes to the auth type's default step config - see [Auth service step config](#auth-service-step-config). |
+| `mfaServiceSettings.totp.accountNameField` | The user field shown as the account name in authenticator apps, e.g. `'email'`. |
+| `mfaServiceSettings.totp.algorithm` | The HMAC algorithm of the codes: `AppConfigDomainIAMMFATOTPAlgorithm.SHA1` (what most authenticator apps support), `SHA256` or `SHA512`. |
+| `mfaServiceSettings.totp.digits` | The number of digits of a code, usually `6`. |
+| `mfaServiceSettings.totp.issuer` | The issuer shown in authenticator apps. |
+| `mfaServiceSettings.totp.periodInSeconds` | The length of a time step, usually `30`. |
+| `mfaServiceSettings.totp.recoveryCodesCount` | The number of recovery codes generated when an enrollment is confirmed. |
+| `mfaServiceSettings.totp.window` | The number of time steps before and after the current one in which a code is still accepted, usually `1`. |
+| `mfaServiceSettings.totp.secretEncryptionKey` | The AES-256-GCM key for the TOTP secrets, as 64 hex characters. It comes from an environment variable (`DOMAIN_IAM_MFA_TOTP_SECRET_ENCRYPTION_KEY` in the reference app). Changing it makes the saved secrets unreadable. |
+| `mfaServiceSettings.totp.recoveryCodeHashingSecret` | The HMAC secret for the recovery codes. It comes from an environment variable (`DOMAIN_IAM_MFA_TOTP_RECOVERY_CODE_HASHING_SECRET` in the reference app). |
 
 The reference app's values are in `apps/test/src/config/config.common.ts`. Secrets come from the environment.
 

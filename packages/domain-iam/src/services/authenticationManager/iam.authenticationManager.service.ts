@@ -114,8 +114,6 @@ export class IAMAuthenticationManagerService<
     }
   }
 
-  // TODO: fix expiry vs TTL
-  // TODO: clear the cache from the previous steps
   // TODO: make the issuing of local tokens work with purgeOldFromStore = false
   async authenticate<AuthData = unknown>(
     options: IAMAuthenticationManagerAuthenticateOptions<AuthData>
@@ -160,7 +158,7 @@ export class IAMAuthenticationManagerService<
       });
     // 6. Token management. In this case, we will definitely have the user, or will be forced to create it.
     if (issueTokens) {
-      return this.issueLocalTokens({
+      const tokensData = await this.issueLocalTokens({
         authType,
         externalAccessToken,
         externalRefreshToken,
@@ -173,8 +171,11 @@ export class IAMAuthenticationManagerService<
         userFilterField,
         userFilterValue
       });
+      return this.getPublicStepResultFields(stepConfig, stepResult, tokensData);
     }
-    return this.getPublicStepResultFields(stepConfig, stepResult);
+    return this.getPublicStepResultFields(stepConfig, stepResult, {
+      nextStepsRequired: true
+    });
   }
 
   protected buildStepInputOptions(data: {
@@ -324,7 +325,7 @@ export class IAMAuthenticationManagerService<
       userFilters
     });
     // 7. Create a user using the data from the tokens returned by the step execution, if enabled and there is no user found.
-    const user = await this.resolveUserFromExternalTokens({
+    let user = await this.resolveUserFromExternalTokens({
       authService,
       logPrefix,
       runFindUserInExternalTokenPayloads,
@@ -341,11 +342,24 @@ export class IAMAuthenticationManagerService<
     if (user && 'password' in user) {
       user.password = undefined;
     }
-    // 8. Populate the cache, if configured
+    // 8. Save the changes that the step made to the user data
+    const { userDataToUpdate } = stepResult;
+    let stepInputDataToCache = stepInputData;
+    if (user && userDataToUpdate) {
+      await this.updateUserData({ logPrefix, user, userDataToUpdate });
+      user = Object.assign({}, user, userDataToUpdate);
+      // the user found before the authentication is the step's context, so the next step has to get the changes too
+      if (userDataBeforeAuth.user) {
+        stepInputDataToCache = ld.merge({}, stepInputData, {
+          options: { context: user }
+        });
+      }
+    }
+    // 9. Populate the cache, if configured
     await this.populateAuthCache({
       cacheSettings,
       logPrefix,
-      stepInputData,
+      stepInputData: stepInputDataToCache,
       stepResult
     });
     return { stepResult, user, userFilterField, userFilterValue };
@@ -516,13 +530,14 @@ export class IAMAuthenticationManagerService<
       data: stepInputData.data,
       options: stepInputData.options
     };
+    const cacheFilters = {
+      [cacheSettings.settings.cacheFieldName]: getNested(
+        cacheInput,
+        cacheSettings.settings.inputFieldName
+      ).unifiedValue
+    };
     const cacheResult = await dataUsersAuthCacheService.findOne({
-      filters: {
-        [cacheSettings.settings.cacheFieldName]: getNested(
-          cacheInput,
-          cacheSettings.settings.inputFieldName
-        ).unifiedValue
-      }
+      filters: cacheFilters
     });
     const valuesToRestore: {
       inputName: 'data' | 'options';
@@ -530,7 +545,16 @@ export class IAMAuthenticationManagerService<
       value: unknown;
     }[] = [];
     if (!cacheResult) {
+      if (cacheSettings.required) {
+        this.logger.info(
+          `${logPrefix}[Part 2]: No cached values found for a step that requires them.`
+        );
+        throw new ApplicationError('Authentication failed.');
+      }
       return valuesToRestore;
+    }
+    if (cacheSettings.deleteAfterUse) {
+      await dataUsersAuthCacheService.delete({ filters: cacheFilters });
     }
     const cacheUseSettings = cacheSettings.use;
     for (const inputName in cacheUseSettings) {
@@ -601,11 +625,10 @@ export class IAMAuthenticationManagerService<
 
   protected getPublicStepResultFields(
     stepConfig: AuthenticationStepSettings,
-    stepResult: IAMAuthenticationManagerExecuteStepResult<User>['stepResult']
+    stepResult: IAMAuthenticationManagerExecuteStepResult<User>['stepResult'],
+    baseReturnData: IAMAuthenticationManagerAuthenticateReturnData<User>
   ): IAMAuthenticationManagerAuthenticateReturnData<User> {
-    const returnData: IAMAuthenticationManagerAuthenticateReturnData<User> = {
-      nextStepsRequired: true
-    };
+    const returnData = ld.cloneDeep(baseReturnData);
     if (stepConfig.stepResultPublicFields?.length) {
       stepConfig.stepResultPublicFields.forEach((fieldName) => {
         setNested(
@@ -716,6 +739,21 @@ export class IAMAuthenticationManagerService<
     return user;
   }
 
+  protected getUserSecretFields(): string[] {
+    const userSecretFields: Record<string, boolean> = {};
+    const authServiceList = Object.values(this.authServices);
+    for (const authService of authServiceList) {
+      if (!authService) {
+        continue;
+      }
+      const fieldNames = authService.getUserSecretFields();
+      for (const fieldName of fieldNames) {
+        userSecretFields[fieldName] = true;
+      }
+    }
+    return Object.keys(userSecretFields);
+  }
+
   protected async issueLocalTokens(data: {
     authType: string;
     externalAccessToken?: string;
@@ -821,13 +859,18 @@ export class IAMAuthenticationManagerService<
       }
     );
     // 6.3. Create an idToken. The payload contains the user with permissions data
+    const publicUser = { ...user };
+    const userSecretFields = this.getUserSecretFields();
+    for (const fieldName of userSecretFields) {
+      Reflect.deleteProperty(publicUser, fieldName);
+    }
     const {
       result: { token: idToken }
     } = await tokenManager.create(
       {
         accessToken,
         type: TokenType.Id,
-        user,
+        user: publicUser,
         [IAMAuthenticationManagerUserTokenUserIdentifier.FieldName]:
           userIdentifierValue
       },
@@ -844,7 +887,7 @@ export class IAMAuthenticationManagerService<
     logger.info(
       `[Domain.${moduleName}.AuthenticationManager][${authType}]: Login attempt successful for ${userFilterField} ${String(userFilterValue)}.`
     );
-    return { accessToken, idToken, refreshToken, user };
+    return { accessToken, idToken, refreshToken, user: publicUser };
   }
 
   protected async populateAuthCache(data: {
@@ -854,10 +897,13 @@ export class IAMAuthenticationManagerService<
     stepResult: IAMAuthenticationManagerExecuteStepResult<User>['stepResult'];
   }): Promise<void> {
     const { cacheSettings, logPrefix, stepInputData, stepResult } = data;
+    // without MFA, the completion step runs in the same call without the cache, so an entry would only be a leftover
+    // that a separate completion call could use without the initiation step
     if (
       !cacheSettings ||
       !('populate' in cacheSettings) ||
-      !cacheSettings.populate
+      !cacheSettings.populate ||
+      !stepResult.mfaUsed
     ) {
       return;
     }
@@ -1041,5 +1087,30 @@ export class IAMAuthenticationManagerService<
       userFilterField,
       userFilterValue
     };
+  }
+
+  protected async updateUserData(data: {
+    logPrefix: string;
+    user: IAMUserWithPermissionsData<User, unknown>;
+    userDataToUpdate: GenericObject;
+  }): Promise<void> {
+    const { configProvider, domainUsersEntityService, logger, moduleName } =
+      this;
+    const { logPrefix, user, userDataToUpdate } = data;
+    if (!domainUsersEntityService) {
+      logger.info(
+        `${logPrefix}[Part 8]: domainUsersEntityService not configured.`
+      );
+      throw new ApplicationError('Authentication failed.');
+    }
+    const { defaultUserIdentifierField } = configProvider.config.domain[
+      moduleName
+    ] as AppConfigDomainIAM;
+    await domainUsersEntityService.update(userDataToUpdate as Data['Update'], {
+      filters: {
+        [defaultUserIdentifierField]:
+          user[defaultUserIdentifierField as keyof typeof user]
+      }
+    });
   }
 }

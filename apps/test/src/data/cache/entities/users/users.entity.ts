@@ -48,6 +48,15 @@ export const DataCacheUserSchema: EntitySchema = {
     mfaIsEnabled: {
       type: EntitySchemaColumnType.Boolean
     },
+    mfaTOTPLastUsedStep: {
+      type: EntitySchemaColumnType.Integer
+    },
+    mfaTOTPRecoveryCodes: {
+      type: EntitySchemaColumnType.String
+    },
+    mfaTOTPSecret: {
+      type: EntitySchemaColumnType.String
+    },
     password: {
       type: EntitySchemaColumnType.String
     },

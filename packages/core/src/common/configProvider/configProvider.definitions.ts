@@ -97,6 +97,12 @@ export enum AppConfigDomainIAMAuthenticationStep {
   Initiate = 'initiate'
 }
 
+export enum AppConfigDomainIAMMFATOTPAlgorithm {
+  SHA1 = 'sha1',
+  SHA256 = 'sha256',
+  SHA512 = 'sha512'
+}
+
 export type AppConfigDataNoSQL = AppConfigCommonDataNoSQL &
   AppConfigFromEnvDataNoSQL &
   // oxlint-disable-next-line typescript/no-duplicate-type-constituents
@@ -182,6 +188,7 @@ export interface AppConfigCommonDomainIAM {
   }>;
   checkAccessTokenExistenceLocally?: boolean;
   defaultUserIdentifierField: string;
+  mfaServiceSettings?: AppConfigCommonDomainIAMMFAServiceSettings;
   refreshTokenExpiryStorageTTLMultiplier?: number;
   refreshTokenExpiryTimeInHours?: number;
 }
@@ -218,6 +225,8 @@ export interface AppConfigCommonDomainIAMAuthServiceConfigCacheUsageSettingsItem
 export interface AppConfigCommonDomainIAMAuthServiceConfigCompleteSettings extends AppConfigCommonDomainIAMAuthServiceConfigBaseStepSettings {
   authReturnsTokens?: boolean;
   cache?: {
+    deleteAfterUse?: boolean;
+    required?: boolean;
     settings: AppConfigCommonDomainIAMAuthServiceConfigCacheSettings;
     use?: AppConfigCommonDomainIAMAuthServiceConfigCacheUsageSettings;
   };
@@ -240,6 +249,20 @@ export interface AppConfigCommonDomainIAMAuthServiceConfigInitiateSettings exten
 export interface AppConfigCommonDomainIAMAuthServiceConfigStepSettings {
   [AppConfigDomainIAMAuthenticationStep.Complete]: AppConfigCommonDomainIAMAuthServiceConfigCompleteSettings;
   [AppConfigDomainIAMAuthenticationStep.Initiate]: AppConfigCommonDomainIAMAuthServiceConfigInitiateSettings;
+}
+
+export interface AppConfigCommonDomainIAMMFAServiceSettings {
+  totp?: AppConfigCommonDomainIAMMFATOTPSettings;
+}
+
+export interface AppConfigCommonDomainIAMMFATOTPSettings {
+  accountNameField: string;
+  algorithm: AppConfigDomainIAMMFATOTPAlgorithm;
+  digits: number;
+  issuer: string;
+  periodInSeconds: number;
+  recoveryCodesCount: number;
+  window: number;
 }
 
 export type AppConfigCommonData = {
@@ -342,6 +365,12 @@ export interface AppConfigFromEnvDomainIAM {
       hashingSecret?: string;
     };
   }>;
+  mfaServiceSettings?: {
+    totp?: {
+      recoveryCodeHashingSecret: string;
+      secretEncryptionKey: string;
+    };
+  };
 }
 
 export interface AppConfigFromEnvKeys {

@@ -25,7 +25,9 @@ export interface IAMAuthenticationUserLocalInitiateData extends IAMAuthenticatio
 }
 
 export type IAMAuthenticationUserLocalInitiateOptions<Context extends object> =
-  IAMAuthenticationInitiateOptions<{ password: string } & Context>;
+  IAMAuthenticationInitiateOptions<
+    { mfaIsEnabled?: boolean; password: string } & Context
+  >;
 
 export type IAMAuthenticationUserLocalInitiateResult =
   IAMAuthenticationInitiateResult;

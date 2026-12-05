@@ -6,11 +6,11 @@ import { DynamicModule } from '@nestjs/common';
 import { NodeCApp } from '@node-c/core';
 
 import {
+  AppModuleAuthMock,
   AppModuleBase,
   AppModuleCoursePlatformDelegated,
   AppModuleCoursePlatformFederated,
   AppModuleCoursePlatformStandalone,
-  AppModuleOktaMock,
   AppModuleSSO
 } from './app.module.js';
 import { Constants } from './common/definitions/common.constants.js';
@@ -22,7 +22,7 @@ import { Constants } from './common/definitions/common.constants.js';
       AppModuleCoursePlatformFederated,
       AppModuleCoursePlatformStandalone,
       AppModuleSSO,
-      AppModuleOktaMock
+      AppModuleAuthMock
     ] as unknown as DynamicModule[],
     {
       apiModulesOptions: [
@@ -41,7 +41,7 @@ import { Constants } from './common/definitions/common.constants.js';
         { appModuleIndex: 3, apiModuleName: Constants.API_SSO_MODULE_NAME },
         {
           appModuleIndex: 4,
-          apiModuleName: Constants.API_OKTA_MOCK_MODULE_NAME
+          apiModuleName: Constants.API_AUTH_MOCK_MODULE_NAME
         }
       ],
       generateOrmConfig: true,

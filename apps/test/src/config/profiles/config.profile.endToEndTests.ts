@@ -2,6 +2,11 @@ import { type AppConfigProfile, AppEnvironment } from '@node-c/core';
 
 export const appConfigProfileEndToEndTests: AppConfigProfile = {
   api: {
+    authMock: {
+      allowedOrigins: ['localhost'],
+      hostname: '0.0.0.0',
+      port: 2091
+    },
     coursePlatformDelegated: {
       allowedOrigins: ['localhost'],
       hostname: '0.0.0.0',
@@ -16,11 +21,6 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
       allowedOrigins: ['localhost'],
       hostname: '0.0.0.0',
       port: 2051
-    },
-    oktaMock: {
-      allowedOrigins: ['localhost'],
-      hostname: '0.0.0.0',
-      port: 2091
     },
     sso: {
       allowedOrigins: ['localhost'],
@@ -60,8 +60,8 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
       authServiceSettings: {
         okta: {
           oauth2: {
-            accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',
-            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize',
+            accessTokenGrantUrl: 'http://localhost:2091/oauth2/token',
+            authorizationUrl: 'http://localhost:2091/oauth2/authorize',
             redirectUri: 'http://localhost:2051/users/auth/okta'
           }
         },
@@ -77,35 +77,35 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
         oauth2: {
           oauth2: {
             accessTokenAudiences: ['http://localhost:2091'],
-            accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',
+            accessTokenGrantUrl: 'http://localhost:2091/oauth2/token',
             allowedIncomingRedirectUris: [
               'http://localhost:2081/users/auth/oauth2'
             ],
-            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize',
+            authorizationUrl: 'http://localhost:2091/oauth2/authorize',
             issuerUri: 'http://localhost:2091',
             redirectUri: 'http://localhost:2081/users/auth/oauth2'
           }
         },
         oauth2NoRedirect: {
           oauth2: {
-            accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',
-            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize'
+            accessTokenGrantUrl: 'http://localhost:2091/oauth2/token',
+            authorizationUrl: 'http://localhost:2091/oauth2/authorize'
           }
         },
         oauth2NoScope: {
           oauth2: {
-            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize',
+            authorizationUrl: 'http://localhost:2091/oauth2/authorize',
             redirectUri: 'http://localhost:2081/users/auth/oauth2NoScope'
           }
         },
         okta: {
           oauth2: {
             accessTokenAudiences: ['http://localhost:2091'],
-            accessTokenGrantUrl: 'http://localhost:2091/oauth2/v1/token',
+            accessTokenGrantUrl: 'http://localhost:2091/oauth2/token',
             allowedIncomingRedirectUris: [
               'http://localhost:2081/users/auth/okta'
             ],
-            authorizationUrl: 'http://localhost:2091/oauth2/v1/authorize',
+            authorizationUrl: 'http://localhost:2091/oauth2/authorize',
             issuerUri: 'http://localhost:2091',
             redirectUri: 'http://localhost:2081/users/auth/okta'
           }

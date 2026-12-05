@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestCourse,
+  TestCourseWithLessons,
   TestRouteRequest
 } from './common/e2e.common.definitions.js';
 import {
@@ -147,6 +148,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
         body: JSON.stringify({
           data: {
             courseTypeId: 1,
+            lessons: [{ id: 7 }, { id: 8 }],
             name: 'Test create course'
           }
         }),
@@ -175,6 +177,26 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(dataPostCreateBody.result.items.length).toEqual(
       dataPreCreateBody.result.items.length + 1
     );
+  });
+  it('should save the lessons of the course created in the DB through the many-to-many relation', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[name]=Test%20create%20course&include[]=lessons`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const createdCourse: TestCourseWithLessons = (await response.json()).result
+      .items[0];
+    const lessonIds: number[] = [];
+    for (const lesson of createdCourse.lessons) {
+      lessonIds.push(lesson.id);
+    }
+    expect(lessonIds.sort((a, b) => a - b)).toEqual([7, 8]);
   });
   it('should write an audit log entry for the course created in the DB', async () => {
     const dataPostCreate = await fetch(

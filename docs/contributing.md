@@ -6,7 +6,7 @@ How to build, check and test the NodeC monorepo. Contributions to the framework 
 
 - Node.js 22 or later, npm 12 or later
 - For the e2e tests and the reference app: MySQL (3306), ClickHouse (8123) and two Redis/Valkey instances (6379 and 6380)
-- Env files in `apps/test/envFiles/.<env>.env` (gitignored - see [Configuration](./Fundamentals/configuration.md) for the variable format)
+- Env files in `apps/test/envFiles/.<env>.env` (gitignored - see [Configuration](./Fundamentals/configuration.md) for the variable format). Copy `apps/test/envFiles/.template.env`, which lists every variable the test app reads, and fill in the values.
 
 ## Repository layout
 

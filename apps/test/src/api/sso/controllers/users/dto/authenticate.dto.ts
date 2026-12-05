@@ -61,6 +61,16 @@ export class SSOUsersAuthenticateAuthDto extends GenericObjectClass {
 
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
+  mfaCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  mfaRecoveryCode?: string;
+
+  @IsOptional()
+  @IsString()
   mfaType?: IAMMFAType;
 
   @IsOptional()

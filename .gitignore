@@ -1,5 +1,6 @@
 .DS_Store
 *.env
+!.template.env
 *.tsbuildinfo
 .claude
 !.claude/CLAUDE.md

@@ -8,6 +8,7 @@ export * from './common/definitions/common.errors.js';
 export * from './common/logger/logger.definitions.js';
 export * from './common/logger/logger.module.js';
 export * from './common/logger/logger.service.js';
+export * from './common/utils/base32/base32.method.js';
 export * from './common/utils/base64UrlEncode/base64UrlEncode.method.js';
 export * from './common/utils/getNested/getNested.definitions.js';
 export * from './common/utils/getNested/getNested.method.js';

@@ -5,10 +5,14 @@ import {
   Constants as CoreConstants,
   LoggerService
 } from '@node-c/core';
-import { IAMAuthenticationUserLocalService } from '@node-c/domain-iam';
+import {
+  IAMAuthenticationUserLocalService,
+  IAMMFAType
+} from '@node-c/domain-iam';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
 import { DataAuditUserLoginLogsService } from '../../../../data/audit/entities/userLoginLogs/userLoginLogs.service.js';
+import { DomainCoursePlatformStandaloneMFATOTPService } from '../mfaTOTP/mfaTOTP.service.js';
 
 import {
   DomainCoursePlatformStandaloneAuthenticationUserLocalCompleteData,
@@ -24,9 +28,11 @@ export class DomainCoursePlatformStandaloneAuthenticationUserLocalService extend
   DomainCoursePlatformStandaloneAuthenticationUserLocalUserFields,
   DomainCoursePlatformStandaloneAuthenticationUserLocalUserFields
 > {
+  // oxlint-disable-next-line eslint/max-params -- DI in constructor.
   constructor(
     configProvider: ConfigProviderService,
     logger: LoggerService,
+    mfaTOTPService: DomainCoursePlatformStandaloneMFATOTPService,
     @Inject(CoreConstants.DOMAIN_MODULE_NAME)
     moduleName: string,
     protected userLoginLogsService: DataAuditUserLoginLogsService
@@ -35,7 +41,8 @@ export class DomainCoursePlatformStandaloneAuthenticationUserLocalService extend
       configProvider,
       logger,
       moduleName,
-      Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME
+      Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME,
+      { [IAMMFAType.TOTP]: mfaTOTPService }
     );
   }
 

@@ -9,8 +9,10 @@ import {
   DataFindOnePrivateOptions,
   DataFindOptions,
   DataFindPrivateOptions,
+  DataRelationItem,
   DataUpdateOptions,
-  DataUpdatePrivateOptions
+  DataUpdatePrivateOptions,
+  GenericObject
 } from '@node-c/core';
 
 import { RDBEntityManager } from '../repository/rdb.repository.js';
@@ -50,17 +52,24 @@ export enum PostgresErrorCode {
 
 export interface ProcessManyToManyColumnSettingsItem {
   sourceColumnName: string;
-  targetColumnName?: string;
+  targetColumnName: string;
+}
+
+export interface RDBEntityServiceManyToManyData {
+  data: GenericObject;
+  hasRelationData: boolean;
+  relationData: Record<string, DataRelationItem<GenericObject>[]>;
+}
+
+export interface RDBEntityServiceManyToManyRelation {
+  counterpartColumns: ProcessManyToManyColumnSettingsItem[];
+  currentEntityColumns: ProcessManyToManyColumnSettingsItem[];
+  tableName: string;
 }
 
 export interface RDBEntityServiceRelationItem {
   propertyName: string;
   type: unknown;
-}
-
-export interface ProcessRelationsDataOptions<Entity> {
-  currentEntityItem: Entity;
-  transactionManager?: RDBEntityManager;
 }
 
 export interface UpdateOptions extends BaseOptions, DataUpdateOptions {}

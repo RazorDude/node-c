@@ -7,6 +7,7 @@ export * from './authenticationUserLocal/authenticationUserLocal.definitions.js'
 export * from './authenticationUserLocal/authenticationUserLocal.service.js';
 export * from './authorization/authorization.service.js';
 export * from './courses/courses.service.js';
+export * from './mfaTOTP/mfaTOTP.service.js';
 export * from './tokenManager/tokenManager.service.js';
 export * from './tokens/tokens.service.js';
 export * from './userLoginLogs/userLoginLogs.service.js';

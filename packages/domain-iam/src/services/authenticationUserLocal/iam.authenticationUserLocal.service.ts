@@ -39,7 +39,9 @@ export class IAMAuthenticationUserLocalService<
     logger: LoggerService,
     moduleName: string,
     serviceName: string,
-    protected mfaServices?: Record<IAMMFAType, IAMMFAService<object, object>>
+    protected mfaServices?: Partial<
+      Record<IAMMFAType, IAMMFAService<object, object>>
+    >
   ) {
     super(configProvider, logger, moduleName, serviceName);
     this.isLocal = true;
@@ -54,7 +56,7 @@ export class IAMAuthenticationUserLocalService<
     const { defaultUserIdentifierField } = configProvider.config.domain[
       moduleName
     ] as AppConfigDomainIAM;
-    const { mfaData, mfaType } = data;
+    const { mfaType } = data;
     const { context, initiateStepResult, mfaOptions } = options;
     const userIdentifierField =
       options.contextIdentifierField || defaultUserIdentifierField;
@@ -77,17 +79,17 @@ export class IAMAuthenticationUserLocalService<
       );
       throw new ApplicationError('Authentication failed.');
     }
-    if (!mfaData) {
-      logger.error(
-        `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - no MFA data provided.`
-      );
-      throw new ApplicationError('Authentication failed.');
-    }
-    const mfaResult = await mfaService.complete(mfaData, {
+    const mfaResult = await mfaService.complete(data, {
       ...(mfaOptions || {}),
       context
     });
-    return { mfaUsed: true, mfaValid: mfaResult.valid, valid: true };
+    return {
+      mfaPublicData: mfaResult.publicData,
+      mfaUsed: true,
+      mfaValid: mfaResult.valid,
+      userDataToUpdate: mfaResult.userDataToUpdate,
+      valid: true
+    };
   }
 
   getUserAuthenticationConfig(): IAMAuthenticationUserLocalGetUserAuthenticationConfigResult {
@@ -100,6 +102,8 @@ export class IAMAuthenticationUserLocalService<
       {
         [AppConfigDomainIAMAuthenticationStep.Complete]: {
           cache: {
+            deleteAfterUse: true,
+            required: true,
             settings: {
               // we call the user's id "state" here, since "state" is also used as the cache key for the oauth2 flow
               cacheFieldName: 'state',
@@ -111,6 +115,7 @@ export class IAMAuthenticationUserLocalService<
           },
           findUser: true,
           findUserBeforeAuth: true,
+          stepResultPublicFields: ['mfaPublicData'],
           validWithoutUser: false
         },
         [AppConfigDomainIAMAuthenticationStep.Initiate]: {
@@ -128,10 +133,20 @@ export class IAMAuthenticationUserLocalService<
           },
           findUser: true,
           findUserBeforeAuth: true,
+          stepResultPublicFields: ['mfaPublicData'],
           validWithoutUser: false
         }
       };
     return ld.merge(defaultConfig, steps);
+  }
+
+  getUserSecretFields(): string[] {
+    const userSecretFields = ['password'];
+    const mfaServiceList = Object.values(this.mfaServices || {});
+    for (const mfaService of mfaServiceList) {
+      userSecretFields.push(...mfaService.userSecretFields);
+    }
+    return userSecretFields;
   }
 
   async initiate(
@@ -145,7 +160,8 @@ export class IAMAuthenticationUserLocalService<
     ] as AppConfigDomainIAM;
     const { secretKeyHMACAlgorithm, hashingSecret } =
       moduleConfig.authServiceSettings![serviceName].secretKey!;
-    const { mfaData, mfaType, password: authPassword } = data;
+    const { password: authPassword, ...mfaData } = data;
+    const { mfaType } = mfaData;
     const {
       context,
       context: { password: userPassword },
@@ -155,8 +171,6 @@ export class IAMAuthenticationUserLocalService<
       options.contextIdentifierField || moduleConfig.defaultUserIdentifierField;
     const userIdentifierValue =
       context[userIdentifierField as keyof InitiateContext];
-    let mfaUsed = false;
-    let mfaValid = false;
     let wrongPassword = false;
     if (secretKeyHMACAlgorithm && hashingSecret && userPassword) {
       const computedPassword = crypto
@@ -179,27 +193,32 @@ export class IAMAuthenticationUserLocalService<
       );
       throw new ApplicationError('Authentication failed.');
     }
-    if (mfaType) {
-      const mfaService = mfaServices?.[mfaType];
-      if (!mfaService) {
+    if (!mfaType) {
+      if (context.mfaIsEnabled) {
         logger.error(
-          `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - MFA service ${mfaType} not configured.`
+          `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - the user has MFA enabled, but no MFA type was provided.`
         );
         throw new ApplicationError('Authentication failed.');
       }
-      if (!mfaData) {
-        logger.error(
-          `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - no MFA data provided.`
-        );
-        throw new ApplicationError('Authentication failed.');
-      }
-      const mfaResult = await mfaService.initiate(mfaData, {
-        ...(mfaOptions || {}),
-        context
-      });
-      mfaUsed = true;
-      mfaValid = mfaResult.valid;
+      return { mfaUsed: false, mfaValid: false, valid: true };
     }
-    return { mfaUsed, mfaValid, valid: true };
+    const mfaService = mfaServices?.[mfaType];
+    if (!mfaService) {
+      logger.error(
+        `[${moduleName}][${serviceName}]: Login attempt failed for user "${String(userIdentifierValue)}" - MFA service ${mfaType} not configured.`
+      );
+      throw new ApplicationError('Authentication failed.');
+    }
+    const mfaResult = await mfaService.initiate(mfaData, {
+      ...(mfaOptions || {}),
+      context
+    });
+    return {
+      mfaPublicData: mfaResult.publicData,
+      mfaUsed: true,
+      mfaValid: mfaResult.valid,
+      userDataToUpdate: mfaResult.userDataToUpdate,
+      valid: true
+    };
   }
 }

@@ -16,8 +16,8 @@ import {
   TestUserWithPermissions
 } from './common/e2e.common.definitions.js';
 import {
+  BASE_URL_AUTH_MOCK,
   BASE_URL_COURSE_PLATFORM_DELEGATED,
-  BASE_URL_OKTA_MOCK,
   BASE_URL_SSO,
   decodeTokenPayload,
   findUserByEmail,
@@ -250,10 +250,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     const now = Math.floor(Date.now() / 1000);
     const externalToken = signTestToken(
       {
-        aud: BASE_URL_OKTA_MOCK,
+        aud: BASE_URL_AUTH_MOCK,
         exp: now - 60,
         iat: now - 120,
-        iss: BASE_URL_OKTA_MOCK
+        iss: BASE_URL_AUTH_MOCK
       },
       'oktaSecret'
     );
@@ -293,10 +293,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     const now = Math.floor(Date.now() / 1000);
     const externalToken = signTestToken(
       {
-        aud: BASE_URL_OKTA_MOCK,
+        aud: BASE_URL_AUTH_MOCK,
         exp: now - 60,
         iat: now - 120,
-        iss: BASE_URL_OKTA_MOCK
+        iss: BASE_URL_AUTH_MOCK
       },
       'oktaSecret'
     );

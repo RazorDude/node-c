@@ -337,16 +337,16 @@ export async function setup(): Promise<void> {
       resolve();
     });
   });
-  console.info('[TestLogs]: Configs DB set up. Setting up the Okta mock DB...');
+  console.info('[TestLogs]: Configs DB set up. Setting up the auth mock DB...');
   await fs.rm(
-    path.resolve(import.meta.dirname, '../apps/test/okta-mock.sqlite'),
+    path.resolve(import.meta.dirname, '../apps/test/auth-mock.sqlite'),
     {
       force: true
     }
   );
   await new Promise<void>((resolve, reject) => {
     exec(
-      'cd apps/test && DATASOURCE_ENV=endToEndTests MODULE_NAMES=oktaMock npm run generate:datasource-files:local',
+      'cd apps/test && DATASOURCE_ENV=endToEndTests MODULE_NAMES=authMock npm run generate:datasource-files:local',
       (err, stdout, stderr) => {
         if (err) {
           reject(err);
@@ -364,7 +364,7 @@ export async function setup(): Promise<void> {
   });
   await new Promise<void>((resolve, reject) => {
     exec(
-      'cd apps/test && DATASOURCE_ENV=endToEndTests npm run typeorm:migration:run:oktaMock',
+      'cd apps/test && DATASOURCE_ENV=endToEndTests npm run typeorm:migration:run:authMock',
       (err, stdout, stderr) => {
         if (err) {
           reject(err);
@@ -380,7 +380,7 @@ export async function setup(): Promise<void> {
       }
     );
   });
-  console.info('[TestLogs]: Okta mock DB set up. Setting up the audit DB...');
+  console.info('[TestLogs]: auth mock DB set up. Setting up the audit DB...');
   const clickHouseDBName = envVars.DATA_AUDIT_DATABASE_NAME;
   const clickHouseClient = clickHouse.createClient({
     // database: clickHouseDBName,

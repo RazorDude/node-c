@@ -71,6 +71,7 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
   ): Promise<IAMAuthenticationManagerAuthenticateReturnData<DataDBUser>> {
     const authenticateResult = await super.authenticate(options);
     if (
+      'nextStepsRequired' in authenticateResult ||
       (options.step === AppConfigDomainIAMAuthenticationStep.Initiate &&
         options.auth.type ===
           Constants.DOMAIN_COURSE_PLATFORM_AUTH_OKTA_SERVICE_NAME) ||
@@ -95,6 +96,12 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
       });
       if ('user' in passthroughResult) {
         return {
+          ...ld.omit(authenticateResult, [
+            'accessToken',
+            'idToken',
+            'refreshToken',
+            'user'
+          ]),
           ...passthroughResult,
           user: ld.merge(authenticateResult.user, passthroughResult.user)
         };

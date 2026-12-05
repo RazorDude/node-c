@@ -27,6 +27,21 @@ export abstract class RDBRepository<Entity extends GenericObject<unknown>> {
   metadata: {
     columns?: { databaseName: string; propertyName: string }[];
     deleteDateColumn?: { databaseName: string; propertyName: string };
+    manyToManyRelations?: {
+      isOwning: boolean;
+      junctionEntityMetadata?: {
+        inverseColumns: {
+          databaseName: string;
+          referencedColumn?: { propertyName: string };
+        }[];
+        ownerColumns: {
+          databaseName: string;
+          referencedColumn?: { propertyName: string };
+        }[];
+        tableName: string;
+      };
+      propertyName: string;
+    }[];
     name: string;
     relations?: {
       joinTableName?: string;

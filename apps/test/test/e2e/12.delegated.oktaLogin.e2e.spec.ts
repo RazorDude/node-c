@@ -6,12 +6,15 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { TestRequest } from './common/e2e.common.definitions.js';
 import {
+  TestRequest,
+  TestUserWithRoles
+} from './common/e2e.common.definitions.js';
+import {
+  BASE_URL_AUTH_MOCK,
   BASE_URL_COURSE_PLATFORM_DELEGATED,
-  BASE_URL_OKTA_MOCK,
   BASE_URL_SSO,
-  authorizeWithOktaMock,
+  authorizeWithAuthMock,
   decodeTokenPayload,
   findUserByEmail,
   loginUser,
@@ -21,7 +24,7 @@ import {
 } from './common/e2e.common.js';
 
 // The delegated API has no login routes - its users log in through the SSO app. Here, they log in with Okta, which is
-// mocked by the oktaMock API (apps/test/src/api/oktaMock), and the tokens are then used in the delegated API.
+// mocked by the authMock API (apps/test/src/api/authMock), and the tokens are then used in the delegated API.
 describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO app', () => {
   let callbackUrl: URL;
   let user0AccessToken = '';
@@ -42,7 +45,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseBody).not.toHaveProperty('accessToken');
     const url = new URL(responseBody.authorizationCodeRequestURL);
     expect(`${url.origin}${url.pathname}`).toEqual(
-      `${BASE_URL_OKTA_MOCK}/oauth2/v1/authorize`
+      `${BASE_URL_AUTH_MOCK}/oauth2/authorize`
     );
     expect(url.searchParams.get('response_type')).toEqual('code');
     expect(url.searchParams.get('redirect_uri')).toEqual(
@@ -56,9 +59,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(url.searchParams.get('nonce')).toBeTruthy();
     expect(url.searchParams.get('state')).toBeTruthy();
   });
-  // log user 0 in with Okta - the Okta mock redirects to the SSO app's callback with a code, and the SSO app exchanges it
+  // log user 0 in with Okta - the auth mock redirects to the SSO app's callback with a code, and the SSO app exchanges it
   it('should log user 0 in with Okta', async () => {
-    callbackUrl = await authorizeWithOktaMock('user0@node-c.com');
+    callbackUrl = await authorizeWithAuthMock('user0@node-c.com');
     expect(`${callbackUrl.origin}${callbackUrl.pathname}`).toEqual(
       `${BASE_URL_SSO}/users/auth/okta`
     );
@@ -71,7 +74,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     user0OktaAccessToken = responseBody.accessToken;
     user0OktaIdToken = responseBody.idToken;
   });
-  // the local tokens get the lifetime of Okta's access token (expires_in is 3600 seconds in the Okta mock)
+  // the local tokens get the lifetime of Okta's access token (expires_in is 3600 seconds in the auth mock)
   it("should issue the local access and id tokens with the lifetime of Okta's access token", () => {
     const accessTokenPayload = decodeTokenPayload(user0OktaAccessToken);
     const idTokenPayload = decodeTokenPayload(user0OktaIdToken);
@@ -116,7 +119,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   });
   // fail to complete an Okta login with a state that the SSO app didn't issue - there's no stored PKCE verifier for it
   it("should fail to complete an Okta login with a state that the SSO app didn't issue", async () => {
-    const validCallbackUrl = await authorizeWithOktaMock('user0@node-c.com');
+    const validCallbackUrl = await authorizeWithAuthMock('user0@node-c.com');
     const code = validCallbackUrl.searchParams.get('code')!;
     const response = await fetch(
       `${BASE_URL_SSO}/users/auth/okta?code=${code}&state=unknownState`
@@ -129,7 +132,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   });
   // Okta redirects back with an error and no code for a user that can't log in - the SSO app rejects the callback
   it("should fail to complete an Okta login when Okta doesn't return an authorization code", async () => {
-    const errorCallbackUrl = await authorizeWithOktaMock('nobody@node-c.com');
+    const errorCallbackUrl = await authorizeWithAuthMock('nobody@node-c.com');
     expect(errorCallbackUrl.searchParams.get('error')).toEqual('access_denied');
     expect(errorCallbackUrl.searchParams.get('code')).toBeNull();
     const response = await fetch(errorCallbackUrl);
@@ -188,7 +191,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  it('should redirect back with an error when authorizing at the Okta mock without a login hint', async () => {
+  it('should redirect back with an error when authorizing at the auth mock without a login hint', async () => {
     const initiateResponse = await fetch(`${BASE_URL_SSO}/users/auth/okta`, {
       body: JSON.stringify({ auth: {} }),
       headers: { 'content-type': 'application/json' },
@@ -203,8 +206,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(redirectUrl.searchParams.get('error')).toEqual('access_denied');
     expect(redirectUrl.searchParams.get('code')).toBeNull();
   });
-  it('should fail to issue tokens at the Okta mock without an authorization code', async () => {
-    const response = await fetch(`${BASE_URL_OKTA_MOCK}/oauth2/v1/token`, {
+  it('should fail to issue tokens at the auth mock without an authorization code', async () => {
+    const response = await fetch(`${BASE_URL_AUTH_MOCK}/oauth2/token`, {
       body: new URLSearchParams({ grant_type: 'authorization_code' }),
       method: HttpMethod.POST
     });
@@ -230,7 +233,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
       }
     );
     expect((await usersPreLoginResponse.json()).result.items).toEqual([]);
-    const oktaOnlyCallbackUrl = await authorizeWithOktaMock(
+    const oktaOnlyCallbackUrl = await authorizeWithAuthMock(
       'oktaonly@node-c.com'
     );
     const response = await fetch(oktaOnlyCallbackUrl);
@@ -245,6 +248,21 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(decodeTokenPayload(responseBody.accessToken).data.userId).toEqual(
       createdUser.id
     );
+    const usersWithRolesResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=${createdUser.id}&include[]=assignedRoles`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const [createdUserWithRoles]: TestUserWithRoles[] = (
+      await usersWithRolesResponse.json()
+    ).result.items;
+    expect(createdUserWithRoles.assignedRoles).toHaveLength(1);
+    expect(createdUserWithRoles.assignedRoles[0].id).toEqual(2);
   });
   it('should fail to log the user created by the Okta login in with a password, since the user has no password', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
@@ -260,9 +278,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // the token responses of the users below are changed by the Okta mock (DomainOktaMockOAuth2Service.tokenResponseOverrides)
+  // the token responses of the users below are changed by the auth mock (DomainAuthMockOAuth2Service.tokenResponseOverrides)
   it("should fail to complete an Okta login when Okta doesn't return an access token", async () => {
-    const callbackWithoutAccessTokenUrl = await authorizeWithOktaMock(
+    const callbackWithoutAccessTokenUrl = await authorizeWithAuthMock(
       'oktanoaccesstoken@node-c.com'
     );
     const response = await fetch(callbackWithoutAccessTokenUrl);
@@ -272,7 +290,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseBody).not.toHaveProperty('accessToken');
   });
   it("should fail to complete an Okta login when Okta's access token is for a different audience", async () => {
-    const callbackWithOtherAudienceUrl = await authorizeWithOktaMock(
+    const callbackWithOtherAudienceUrl = await authorizeWithAuthMock(
       'oktaotheraudience@node-c.com'
     );
     const response = await fetch(callbackWithOtherAudienceUrl);
@@ -282,7 +300,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseBody).not.toHaveProperty('accessToken');
   });
   it("should fail to complete an Okta login of a user who exists only in Okta when Okta doesn't return an id token, since the user can't be created without its data", async () => {
-    const callbackWithoutIdTokenUrl = await authorizeWithOktaMock(
+    const callbackWithoutIdTokenUrl = await authorizeWithAuthMock(
       'oktanoidtoken@node-c.com'
     );
     const response = await fetch(callbackWithoutIdTokenUrl);
@@ -292,7 +310,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseBody).not.toHaveProperty('accessToken');
   });
   it('should log a user in with Okta when Okta returns no refresh token', async () => {
-    const callbackWithoutRefreshTokenUrl = await authorizeWithOktaMock(
+    const callbackWithoutRefreshTokenUrl = await authorizeWithAuthMock(
       'oktanorefreshtoken@node-c.com'
     );
     const response = await fetch(callbackWithoutRefreshTokenUrl);
@@ -303,7 +321,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   // the id token gets the lifetime of Okta's access token (2 seconds here), and the access token is signed again with a
   // longer lifetime
   it('should return an error with status 401 when the stored id token of the user has expired', async () => {
-    const shortLivedCallbackUrl = await authorizeWithOktaMock(
+    const shortLivedCallbackUrl = await authorizeWithAuthMock(
       'oktashortlived@node-c.com'
     );
     const loginResponse = await fetch(shortLivedCallbackUrl);
@@ -355,7 +373,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
           data: {
             externalToken: signTestToken(
               {
-                aud: BASE_URL_OKTA_MOCK,
+                aud: BASE_URL_AUTH_MOCK,
                 iat: now,
                 sub: 'user0@node-c.com',
                 ...externalTokenPayload
@@ -375,7 +393,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
         headers: {
-          authorization: `Bearer ${getAccessToken({ exp: (now + 60) * 10_000, iss: BASE_URL_OKTA_MOCK })}`
+          authorization: `Bearer ${getAccessToken({ exp: (now + 60) * 10_000, iss: BASE_URL_AUTH_MOCK })}`
         }
       }
     );
@@ -413,8 +431,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
-  it('should log user 0 in with the generic OAuth2 login, which uses the Okta mock as its provider', async () => {
-    const oauth2CallbackUrl = await authorizeWithOktaMock(
+  it('should log user 0 in with the generic OAuth2 login, which uses the auth mock as its provider', async () => {
+    const oauth2CallbackUrl = await authorizeWithAuthMock(
       'user0@node-c.com',
       'oauth2'
     );
@@ -519,11 +537,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     });
     expect(response.status).toEqual(HttpStatus.FORBIDDEN);
   });
-  it("should return an error with status 401 when calling a route of the Okta mock that isn't anonymous", async () => {
+  it("should return an error with status 401 when calling a route of the auth mock that isn't anonymous", async () => {
     // the first one matches the anonymous route with a parameter, which has no methods allowed
-    const paths = ['/oauth2/v1/keys', '/oauth2/v2/keys'];
+    const paths = ['/oauth2/keys', '/openid/keys'];
     for (const i in paths) {
-      const response = await fetch(`${BASE_URL_OKTA_MOCK}${paths[i]}`);
+      const response = await fetch(`${BASE_URL_AUTH_MOCK}${paths[i]}`);
       expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
     }
   });

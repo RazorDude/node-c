@@ -6,13 +6,17 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { TestRequest } from './common/e2e.common.definitions.js';
 import {
+  TestCourseItemResponseBody,
+  TestCourseListResponseBody,
+  TestRequest
+} from './common/e2e.common.definitions.js';
+import {
+  BASE_URL_AUTH_MOCK,
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_COURSE_PLATFORM_FEDERATED,
-  BASE_URL_OKTA_MOCK,
   BASE_URL_SSO,
-  authorizeWithOktaMock,
+  authorizeWithAuthMock,
   decodeTokenPayload,
   loginUser,
   readEndToEndTestsEnv,
@@ -169,6 +173,12 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
         method: HttpMethod.POST,
         path: '/users/auth/userLocalNoBaseUrl'
       },
+      // the completion step uses the auth cache, which the federated domain doesn't have
+      {
+        expectedStatus: HttpStatus.BAD_REQUEST,
+        method: HttpMethod.PATCH,
+        path: '/users/auth/userLocalNoBaseUrl'
+      },
       // no initiation endpoint method configured
       {
         expectedStatus: HttpStatus.BAD_REQUEST,
@@ -215,14 +225,14 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(responseBody).not.toHaveProperty('accessToken');
     const url = new URL(responseBody.authorizationCodeRequestURL);
     expect(`${url.origin}${url.pathname}`).toEqual(
-      `${BASE_URL_OKTA_MOCK}/oauth2/v1/authorize`
+      `${BASE_URL_AUTH_MOCK}/oauth2/authorize`
     );
     expect(url.searchParams.get('redirect_uri')).toEqual(
       `${BASE_URL_SSO}/users/auth/okta`
     );
   });
-  it("should log user 0 in with Okta through the federated API's callback route, with the code and state from the Okta mock", async () => {
-    const callbackUrl = await authorizeWithOktaMock(
+  it("should log user 0 in with Okta through the federated API's callback route, with the code and state from the auth mock", async () => {
+    const callbackUrl = await authorizeWithAuthMock(
       'user0@node-c.com',
       'okta',
       BASE_URL_COURSE_PLATFORM_FEDERATED
@@ -376,7 +386,7 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(responseBody.result.courseTypeId).toEqual(1);
     expect(responseBody.result.name).toEqual('Test federated course');
     createdCourseId = responseBody.result.id;
-    const delegatedResponse = await requestCourses(
+    const delegatedResponse = await requestCourses<TestCourseItemResponseBody>(
       BASE_URL_COURSE_PLATFORM_DELEGATED,
       adminAccessToken,
       `/item/${createdCourseId}`
@@ -406,7 +416,7 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     const responseBody = await response.json();
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.count).toEqual(1);
-    const delegatedResponse = await requestCourses(
+    const delegatedResponse = await requestCourses<TestCourseItemResponseBody>(
       BASE_URL_COURSE_PLATFORM_DELEGATED,
       adminAccessToken,
       `/item/${createdCourseId}`
@@ -437,7 +447,7 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     const responseBody = await response.json();
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.count).toEqual(1);
-    const delegatedResponse = await requestCourses(
+    const delegatedResponse = await requestCourses<TestCourseListResponseBody>(
       BASE_URL_COURSE_PLATFORM_DELEGATED,
       adminAccessToken,
       `?filters[id]=${createdCourseId}`

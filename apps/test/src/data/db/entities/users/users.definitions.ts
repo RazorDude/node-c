@@ -6,7 +6,7 @@ import {
 } from '@node-c/core';
 
 export interface DataDBUsersBaseSerachPrivateOptions {
-  withPassword?: boolean;
+  withSecretFields?: boolean;
 }
 
 export interface DataDBUsersCreateUserData {

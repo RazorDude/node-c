@@ -21,7 +21,7 @@
     "typeorm:migration:generate:dbConfigs": "npx @node-c/data-typeorm migration:generate -d datasource-dbConfigs-${DATASOURCE_ENV}.js ${MIGRATION_NAME}",
     "typeorm:migration:run:db": "npx @node-c/data-typeorm migration:run -d datasource-db-${DATASOURCE_ENV}.js",
     "typeorm:migration:run:dbConfigs": "npx @node-c/data-typeorm migration:run -d datasource-dbConfigs-${DATASOURCE_ENV}.js",
-    "typeorm:migration:run:oktaMock": "npx @node-c/data-typeorm migration:run -d datasource-oktaMock-${DATASOURCE_ENV}.js"
+    "typeorm:migration:run:authMock": "npx @node-c/data-typeorm migration:run -d datasource-authMock-${DATASOURCE_ENV}.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.3",

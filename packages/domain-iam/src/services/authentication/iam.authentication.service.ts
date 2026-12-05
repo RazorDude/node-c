@@ -103,6 +103,13 @@ export class IAMAuthenticationService<
   }
 
   /**
+   * The user fields with the service's secret data, which are removed from the user before it's returned to the client.
+   */
+  getUserSecretFields(): string[] {
+    return [];
+  }
+
+  /**
    * Step 1 of the authentication process. Mandatory.
    */
   async initiate(

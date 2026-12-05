@@ -22,6 +22,9 @@ export interface DataDBUser extends DBEntity {
   isVerified: boolean;
   lastName: string;
   mfaIsEnabled: boolean;
+  mfaTOTPLastUsedStep?: number | null;
+  mfaTOTPRecoveryCodes?: string | null;
+  mfaTOTPSecret?: string | null;
   password?: string;
   phoneNumber: string;
   profileImageKey?: string;
@@ -38,6 +41,9 @@ export const DataDBUserEntity = new EntitySchema<DataDBUser>({
     isVerified: { type: 'boolean', default: false },
     lastName: { type: 'varchar' },
     mfaIsEnabled: { type: 'boolean', default: false },
+    mfaTOTPLastUsedStep: { type: 'integer', nullable: true },
+    mfaTOTPRecoveryCodes: { type: 'text', nullable: true },
+    mfaTOTPSecret: { type: 'varchar', nullable: true },
     // TODO: fix this!!!
     password: { type: 'varchar', nullable: true /*, select: false*/ },
     phoneNumber: { type: 'varchar', nullable: true },

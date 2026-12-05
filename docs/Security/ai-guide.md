@@ -29,7 +29,7 @@ Checklists for working on authentication and permissions. See the [main AI guide
 1. Find the auth service's default step config (`getUserAuthenticationConfig`) - most behaviour is driven by it, and overrides go in `authServiceSettings.<authType>.steps`.
 2. New public routes (sign-up, callbacks) go in `anonymousAccessRoutes`.
 3. Keep every failure as `ApplicationError('Authentication failed.')` and log the reason - don't leak it to the client.
-4. MFA has no implementation - an `IAMMFAService` subclass has to be written and passed to the user-local auth service.
+4. TOTP is the only MFA implementation (`IAMMFATOTPService`). Other MFA types need an `IAMMFAService` subclass, passed to the userLocal auth service in its `mfaServices` map. Users with `mfaIsEnabled` can't log in with only a password.
 5. An API module without IAM providers only serves anonymous routes - adding protected routes means providing the authorization service, token manager and (to load users) authentication manager.
 
 ## Things that are easy to get wrong

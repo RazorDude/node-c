@@ -7,19 +7,25 @@
   - Dependecy vulnerability fixes.
   - End-to-end test fixes & more end-to-end tests.
   - Upgrade to vitest v4.
-  - Removal of istanbuljs, as it doesn't work with TypeScript 7. Switched to v8 instead.
+  - Removal of istanbuljs, as it doesn't work with TypeScript 7. Switched to v8 coverage instead.
   - Cleanup of old, unused unit tests.
   - Added documentation, as well as ai-generated ai guides for building apps based on the framework. Note: contributing should still be human based.
   - Added a VitePress site for the documentation (`npm run docs:dev`).
   - Migrated linting & formatting from eslint & prettier ot oxlint & oxfmt.
   - BREAKING: Upgraded to TypeORM 1 (`typeorm@^1.1.3`, `mysql2@^3.15.3`). See the migration guide.
+  - Overeall refactoring to lower cyclomatic complexity to <= 15.
 - `apps/first-steps`
-  - New package - the minimal SQLite-based app built in the First steps tutorial.
+  - New package - a minimal SQLite-based app built in the First steps tutorial.
   - Uses `better-sqlite3` instead of `sqlite3`, as TypeORM 1 dropped the `sqlite3` driver.
 - `apps/test`
   - The package now uses `@node-c/nestjs-pino`.
-  - Added the `oktaMock` API - a mock of Okta's authorization and token endpoints, used by the SSO app's Okta logins in the e2e tests.
+  - Added the `authMock` API - a mock of Okta's authorization and token endpoints, used by the SSO app's Okta logins in the e2e tests, and of a TOTP authenticator app, used by the TOTP MFA tests.
   - Added e2e tests for the federated and standalone APIs, and for the Okta login.
+  - The IAM domain uses TOTP as the MFA of the user & password (userLocal) login. The enrollment is part of the login: the initiation step of a user without TOTP returns the otpauth URI, and the completion step with a code confirms it and returns the recovery codes. Requires the new `DOMAIN_IAM_MFA_TOTP_SECRET_ENCRYPTION_KEY` and `DOMAIN_IAM_MFA_TOTP_RECOVERY_CODE_HASHING_SECRET` environment variables.
+  - The standalone domain uses TOTP too, with its own settings and its own enrollments, and the federated API passes the MFA fields on to the SSO app. Requires the new `DOMAIN_COURSE_PLATFORM_STANDALONE_MFA_TOTP_SECRET_ENCRYPTION_KEY` and `DOMAIN_COURSE_PLATFORM_STANDALONE_MFA_TOTP_RECOVERY_CODE_HASHING_SECRET` environment variables.
+  - Added e2e tests for the TOTP enrollment and login, including the standalone and federated logins.
+  - Added `envFiles/.template.env`, which lists all environment variables of the app.
+  - The users data service no longer saves the assigned roles itself, since the RDB entity service does it.
 - `packages/api-http`
   - The authorization, authentication manager and token manager providers of the HTTP API modules are now optional, so that an API module with only anonymous routes needs no IAM setup.
 - `packages/api-rest`
@@ -51,6 +57,8 @@
 - `packages/data-clickhouse`
   - SQL injection prevention fixes to the query builder.
 - `packages/data-rdb`
+  - The `create`, `bulkCreate` and `update` methods of the `RDBEntityService` now save the entity's many-to-many fields themselves, in a transaction together with the columns. The junction tables are read from the TypeORM metadata. Updates can have only many-to-many fields. If the same pair is both added and removed in one call, it's only removed.
+  - BREAKING: `processManyToMany` requires a `transactionManager`, its column settings require a `targetColumnName`, and its `extraColumns` option is removed. It now works for more than one entity item at a time.
   - Multiple fixes for the SQLQueryBuilder's parseRelations allowed include method.
   - Fixed the error handling, so that error 400 is now thrown for handled error codes.
   - Fixed the SQLQueryBuilder's parseFilters method - it now appends the entity name and the filter level to the param name, so that relation fields that have the same name as the parent are not having their values replaced.
@@ -67,6 +75,8 @@
 - `packages/data-typeorm`
   - BREAKING: Upgraded to TypeORM 1. `RDBType.SQLite` connections now use the `better-sqlite3` driver.
 - `packages/domain-iam`
+  - Added the TOTP MFA (`IAMMFATOTPService`), with the enrollment as part of the userLocal login.
+  - The MFA services only process the user data they receive, and return the changes to it as `userDataToUpdate`. The authentication manager saves them through its users domain service, and removes the secret user fields that the authentication services list in `getUserSecretFields` from the users it returns.
   - Fixed the default access token lifetime - without `accessTokenExpiryTimeInMinutes`, access tokens now expire after 24 hours, instead of 24 minutes.
   - Fixed the logins through consumer services with `useReturnedTokensAsLocal` (e.g. federated logins) - they failed when the provider didn't return a `refreshTokenExpiresIn`. The external refresh token is now always added to the local refresh token, and the default lifetime is used when the provider doesn't return one.
   - Fixed the token lifetimes from external providers. The `accessTokenExpiresIn` and `refreshTokenExpiresIn` step results (e.g. the OAuth2 `expires_in`) and the passthrough `externalAccessTokenExpiresIn` and `externalRefreshTokenExpiresIn` are in seconds, and were used as minutes - a one-hour Okta token resulted in a 60-hour local token.

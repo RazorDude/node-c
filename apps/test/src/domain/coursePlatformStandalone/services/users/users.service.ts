@@ -3,6 +3,9 @@ import {
   DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS,
   DomainDataEntityServiceType,
   DomainEntityService,
+  DomainUpdateOptions,
+  DomainUpdatePrivateOptions,
+  DomainUpdateResult,
   LoggerService
 } from '@node-c/core';
 
@@ -15,7 +18,8 @@ import { DataDBUsersService } from '../../../../data/db/entities/users/users.ser
 import {
   DomainCoursePlatformStandaloneUsersGetUserWithPermissionsDataOptions,
   DomainCoursePlatformStandaloneUsersGetUserWithPermissionsDataPrivateOptions,
-  DomainCoursePlatformStandaloneUsersServiceData
+  DomainCoursePlatformStandaloneUsersServiceData,
+  DomainCoursePlatformStandaloneUsersServiceUpdateData
 } from './users.definitions.js';
 
 @Injectable()
@@ -57,7 +61,7 @@ export class DomainCoursePlatformStandaloneUsersService extends DomainEntityServ
             }
           : { dataServices: ['cache'] })
       },
-      { withPassword: true }
+      { withSecretFields: true }
     );
     if (!user) {
       return null;
@@ -67,5 +71,18 @@ export class DomainCoursePlatformStandaloneUsersService extends DomainEntityServ
       user.password = undefined;
     }
     return user as DataCacheStandaloneUser;
+  }
+
+  async update(
+    data: DomainCoursePlatformStandaloneUsersServiceUpdateData<DataDBUser>,
+    options: DomainUpdateOptions,
+    privateOptions?: DomainUpdatePrivateOptions
+  ): Promise<DomainUpdateResult<DataDBUser>> {
+    const updateResult = await super.update(data, options, privateOptions);
+    const { id } = options.filters;
+    if (typeof id !== 'undefined') {
+      await this.dataCacheUsersService.delete({ filters: { id } });
+    }
+    return updateResult;
   }
 }

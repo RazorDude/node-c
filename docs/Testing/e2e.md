@@ -20,7 +20,7 @@ The config is [test/vitest.config.ts](https://github.com/RazorDude/node-c/blob/m
 flowchart LR
   A[Stop old app servers] --> B[Recreate MySQL DBs<br/>main + configs]
   B --> C[Run migrations + seeds<br/>from dist, by timestamp]
-  C --> O[Recreate the Okta mock's<br/>SQLite DB + seeds]
+  C --> O[Recreate the auth mock's<br/>SQLite DB + seeds]
   O --> D[Recreate ClickHouse<br/>audit DB]
   D --> E[Flush Valkey]
   E --> F[Start apps with<br/>NODE_V8_COVERAGE]
@@ -29,7 +29,7 @@ flowchart LR
 
 1. Stops any app/SSO servers still running from a previous run (by port).
 2. Drops and recreates the main and configs MySQL databases, regenerates the datasource files (`DATASOURCE_ENV=endToEndTests`) and runs the migrations - **seeds run together with the migrations**, ordered by timestamp.
-3. Deletes the Okta mock's SQLite database (`apps/test/okta-mock.sqlite`), regenerates its datasource file and runs its migrations and seeds.
+3. Deletes the auth mock's SQLite database (`apps/test/auth-mock.sqlite`), regenerates its datasource file and runs its migrations and seeds.
 4. Drops and recreates the ClickHouse audit database and its `userLoginLogs` table.
 5. Flushes both Valkey instances.
 6. Deletes the old log file and starts the apps (`npm run start:apps-test:direct`) with `NODE_V8_COVERAGE=coverage/results-data`.
@@ -53,12 +53,14 @@ apps/test/test/e2e/
   10.federated.loginAndDelegatedParity.e2e.spec.ts
   11.standalone.loginAndDelegatedParity.e2e.spec.ts
   12.delegated.oktaLogin.e2e.spec.ts
+  13.delegated.totpLogin.e2e.spec.ts
   common/
     e2e.common.ts              - BASE_URL_COURSE_PLATFORM_DELEGATED, BASE_URL_COURSE_PLATFORM_FEDERATED,
-                                 BASE_URL_COURSE_PLATFORM_STANDALONE, BASE_URL_OKTA_MOCK, BASE_URL_SSO, loginUser,
+                                 BASE_URL_COURSE_PLATFORM_STANDALONE, BASE_URL_AUTH_MOCK, BASE_URL_SSO, loginUser,
                                  findUserByEmail, findAllUserLoginLogs, findCourseAuditLogs, requestCourses,
-                                 decodeTokenPayload, authorizeWithOktaMock, readEndToEndTestsEnv, signTestToken,
-                                 runStartupVariant, sendRawHttpRequest
+                                 decodeTokenPayload, authorizeWithAuthMock, readEndToEndTestsEnv, signTestToken,
+                                 runStartupVariant, sendRawHttpRequest, enrollWithAuthMock, getTOTPCode,
+                                 initiateTOTPLogin, completeUserLocalLogin, waitForFreshTOTPStep
     e2e.common.definitions.ts  - TestCourse, TestTokenPayload, TestUser, TestUserLoginLog, TestRequest, ...
 ```
 
@@ -92,7 +94,11 @@ The permissions are in the seeds in `apps/test/src/data/db/seeds/common` - see [
 > [!TIP]
 > The suite is a good map of what the framework does: filters, relations, multi-service reads, permissions, local logins, Okta logins and token renewal all have tests in the numbered spec files.
 
-The Okta logins use the `oktaMock` API of the reference app (`apps/test/src/api/oktaMock`, port 2091) instead of Okta. It has no login page - the user is picked by the `login_hint` query param, and its tokens are signed with the client secret. Its users are in its own SQLite database: `admin@node-c.com` and `user0@node-c.com` are seeded by `apps/test/src/data/oktaMock/seeds/common/1795510000001-initialData.ts`, and the users that exist only in Okta by the seeds after it. The token responses of some of those users are changed by `DomainOktaMockOAuth2Service.tokenResponseOverrides` (no access, refresh or id token, another audience, a 2-second lifetime). Its token settings are in `config.domain.oktaMock`.
+The Okta logins use the `authMock` API of the reference app (`apps/test/src/api/authMock`, port 2091) instead of Okta. It has no login page - the user is picked by the `login_hint` query param, and its tokens are signed with the client secret. Its users are in its own SQLite database: `admin@node-c.com` and `user0@node-c.com` are seeded by `apps/test/src/data/authMock/seeds/common/1795510000001-initialData.ts`, and the users that exist only in Okta by the seeds after it. The token responses of some of those users are changed by `DomainAuthMockOAuth2Service.tokenResponseOverrides` (no access, refresh or id token, another audience, a 2-second lifetime). Its token settings are in `config.domain.authMock`.
+
+The TOTP logins use the same `authMock` API as the user's authenticator app (`DomainAuthMockTOTPService`). `POST /totp/enrollments` takes the otpauth URI that the SSO app returns when a TOTP enrollment starts, and `POST /totp/codes` returns the current code of an enrolled account. The codes endpoint also takes `offsetSteps` (codes of earlier or later time steps) and `timeInSeconds` (the codes at a fixed time). The enrollments are kept in memory, so they're gone after a restart. The mock generates the codes with `IAMMFATOTPService.generateCode`, the same method the IAM domain checks them with. The first test of `13.delegated.totpLogin` checks that method against the test vectors of RFC 6238, so the two sides can't share a bug unnoticed.
+
+A code is only valid during its 30-second time step (and one step before and after), so call `waitForFreshTOTPStep()` before a test that depends on the exact step of a code. A code is also only accepted if it's newer than the last accepted one, so a second successful code login in the same time step needs the code of the next step (`offsetSteps: 1`). `waitForFreshTOTPStep()` waits for up to 6 seconds, so the tests that call it need a longer timeout than vitest's default 5 seconds. Every TOTP completion step uses up the cache entry of its initiation step, so each completion attempt needs a new `initiateTOTPLogin` call. Until the enrollment is confirmed, every initiation step also generates a new secret, so its otpauth URI has to be registered with the auth mock again.
 
 ### Forged tokens
 

@@ -20,6 +20,8 @@ export class IAMMFAService<
   CompleteContext extends object,
   InitiateContext extends object = object
 > {
+  userSecretFields: string[] = [];
+
   constructor(
     protected configProvider: ConfigProviderService,
     protected logger: LoggerService,

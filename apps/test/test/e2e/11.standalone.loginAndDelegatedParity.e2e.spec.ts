@@ -9,10 +9,15 @@ import { HttpMethod } from '@node-c/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  TestCourseItemResponseBody,
+  TestCourseListResponseBody,
+  TestUserWithRoles
+} from './common/e2e.common.definitions.js';
+import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_COURSE_PLATFORM_STANDALONE,
   BASE_URL_SSO,
-  authorizeWithOktaMock,
+  authorizeWithAuthMock,
   decodeTokenPayload,
   loginUser,
   readEndToEndTestsEnv,
@@ -218,7 +223,7 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody).not.toHaveProperty('accessToken');
   });
   it("should fail to complete an Okta login through the standalone API, since its config has no audiences for Okta's access token", async () => {
-    const callbackUrl = await authorizeWithOktaMock(
+    const callbackUrl = await authorizeWithAuthMock(
       'user0@node-c.com',
       'okta',
       BASE_URL_COURSE_PLATFORM_STANDALONE
@@ -461,7 +466,7 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody.result.courseTypeId).toEqual(1);
     expect(responseBody.result.name).toEqual('Test standalone course');
     createdCourseId = responseBody.result.id;
-    const delegatedResponse = await requestCourses(
+    const delegatedResponse = await requestCourses<TestCourseItemResponseBody>(
       BASE_URL_COURSE_PLATFORM_DELEGATED,
       adminAccessToken,
       `/item/${createdCourseId}`
@@ -512,6 +517,46 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     const responseBody = await response.json();
     expect(responseBody.error).toContain('The password must contain');
   });
+  it('should create a user with a role through the standalone API, with the role saved through the many-to-many relation', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users`,
+      {
+        body: JSON.stringify({
+          data: {
+            accountStatusId: 1,
+            assignedRoles: [{ id: 2 }],
+            email: 'relationsuser@node-c.com',
+            firstName: 'Relations',
+            lastName: 'User',
+            plainTextPassword: 'RelationsUser1'
+          }
+        }),
+        headers: {
+          authorization: `Bearer ${adminStandaloneAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.CREATED);
+    const createdUserId = (await response.json()).result.id;
+    const usersResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=${createdUserId}&include[]=assignedRoles`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(usersResponse.status).toEqual(HttpStatus.OK);
+    const [createdUser]: TestUserWithRoles[] = (await usersResponse.json())
+      .result.items;
+    expect(createdUser.email).toEqual('relationsuser@node-c.com');
+    expect(createdUser.assignedRoles).toHaveLength(1);
+    expect(createdUser.assignedRoles[0].id).toEqual(2);
+  });
   // update the created course through the standalone API - the change is visible in the delegated API
   it('should update a course through the standalone API, visible in the delegated API', async () => {
     const response = await fetch(
@@ -532,7 +577,7 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     const responseBody = await response.json();
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.count).toEqual(1);
-    const delegatedResponse = await requestCourses(
+    const delegatedResponse = await requestCourses<TestCourseItemResponseBody>(
       BASE_URL_COURSE_PLATFORM_DELEGATED,
       adminAccessToken,
       `/item/${createdCourseId}`
@@ -563,7 +608,7 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     const responseBody = await response.json();
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.count).toEqual(1);
-    const delegatedResponse = await requestCourses(
+    const delegatedResponse = await requestCourses<TestCourseListResponseBody>(
       BASE_URL_COURSE_PLATFORM_DELEGATED,
       adminAccessToken,
       `?filters[id]=${createdCourseId}`

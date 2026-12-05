@@ -23,6 +23,8 @@ export * from './services/authorization/iam.authorization.definitions.js';
 export * from './services/authorization/iam.authorization.service.js';
 export * from './services/mfa/iam.mfa.definitions.js';
 export * from './services/mfa/iam.mfa.service.js';
+export * from './services/mfaTOTP/iam.mfaTOTP.definitions.js';
+export * from './services/mfaTOTP/iam.mfaTOTP.service.js';
 export * from './services/tokenManager/iam.tokenManager.definitions.js';
 export * from './services/tokenManager/iam.tokenManager.service.js';
 export * from './services/users/iam.users.definitions.js';

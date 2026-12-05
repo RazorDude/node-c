@@ -22,8 +22,20 @@ export interface TestUserWithPermissions extends TestUser {
   assignedRoles: { permissions: { resources: string[] | null }[] }[];
 }
 
+export interface TestCourseItemResponseBody {
+  result: TestCourse;
+}
+
+export interface TestCourseListResponseBody {
+  result: { items: TestCourse[] };
+}
+
 export interface TestCourseWithCourseType extends TestCourse {
   courseType: { name: string };
+}
+
+export interface TestCourseWithLessons extends TestCourse {
+  lessons: { id: number }[];
 }
 
 export interface TestEntityAuditLog {

@@ -25,8 +25,8 @@ data: {
 ## Behaviour
 
 - **Soft delete.** For entities with a deleted column (e.g. `deletedAt`), `delete` soft-deletes by default (`softDelete` defaults to `true`; pass `false` for a hard delete). Finds, counts and updates exclude soft-deleted rows unless the private option `withDeleted: true` is passed (not available through the REST API). Relation joins also exclude soft-deleted related rows, unless the relation is listed in `withDeletedPerRelation`.
-- **Update and delete** require at least one filter (`At least one filter field for update is required.` / `... for deletion is required.`), and update also needs at least one field to update.
-  - When the filters use relation fields, or `returnOriginalItems` is set, they first find the matching rows and then run the update/delete filtered by the found primary keys. If nothing matches, they return early with `count: 0` (and empty `items`/`originalItems`, if requested).
+- **Update and delete** require at least one filter (`At least one filter field for update is required.` / `... for deletion is required.`), and update also needs at least one field to update: a column or a many-to-many field (see [Many-to-many fields](#many-to-many-fields)).
+  - When the filters use relation fields, `returnOriginalItems` is set, or an update has many-to-many fields, they first find the matching rows and then run the update/delete filtered by the found primary keys. If nothing matches, they return early with `count: 0` (and empty `items`/`originalItems`, if requested).
   - Otherwise, the update/delete runs directly with the parsed filters.
 - **Errors.** Only some database errors are mapped to `ApplicationError`s with status 400:
   - `ER_DUP_ENTRY`, `ER_NO_DEFAULT_FOR_FIELD`, `ER_NO_REFERENCED_ROW`, `ER_NO_REFERENCED_ROW_2`, `SQLITE_CONSTRAINT` and its `_CHECK`, `_FOREIGNKEY`, `_NOTNULL`, `_PRIMARYKEY` and `_UNIQUE` variants → `[RBDEntityService][<CODE>]: <message>.`
@@ -36,18 +36,39 @@ data: {
 All RDB methods accept an optional `transactionManager` (a TypeORM `EntityManager`) in their options, and `forceTransaction: true` to open one if none is given. To run several operations in one transaction, open it once and pass the manager down:
 
 ```typescript
-async update(data: DataDBUsersUpdateUserData, options: UpdateOptions): Promise<DataUpdateResult<DataDBUser>> {
+async update(data: DataDBCoursesUpdateData, options: UpdateOptions): Promise<DataUpdateResult<DataDBCourse>> {
   const { transactionManager } = options || {};
   if (!transactionManager) {
     return this.repository.manager.transaction((tm) => this.update(data, { ...(options || {}), transactionManager: tm }));
   }
-  const updateResult = await TypeORMDBEntityService.prototype.update.call(this, data, options);
+  const updateResult = await super.update(data, options);
   // ... more queries with { transactionManager }
   return updateResult;
 }
 ```
 
-(From `apps/test/src/data/db/entities/users/users.service.ts`.) The protected `processManyToMany` helper syncs a many-to-many join table for a set of items, always inside a transaction.
+`create`, `bulkCreate` and `update` open a transaction on their own when the data has many-to-many fields.
+
+## Many-to-many fields
+
+`create`, `bulkCreate` and `update` save the entity's many-to-many relations together with its columns. The value of a many-to-many field is an array of relation items (`DataRelationItem`), each with the related entity's primary key:
+
+```typescript
+await coursesService.update(
+  { lessons: [{ id: 9 }, { deleted: true, id: 7 }], name: 'Cooking 101' },
+  { filters: { id: 1 } }
+);
+```
+
+- An item without `deleted` adds a row to the junction table, and an item with `deleted: true` removes one. The relations that aren't in the array stay as they are. If the same pair is both added and removed in one call, it's only removed.
+- The junction table and its columns come from the entity's TypeORM metadata, so they work on both sides of the relation (e.g. `course.lessons`, where the junction table is defined, and `user.assignedRoles`, where it's defined on the other side).
+- The columns and the junction rows are saved in one transaction. If a junction row can't be written, because the related entity doesn't exist or the pair already exists, nothing is saved and the call fails with a 400 (`ER_NO_REFERENCED_ROW_2` or `ER_DUP_ENTRY`).
+- An update can have only many-to-many fields. It then finds the items that match the filters and only changes their junction rows. With `returnData` or `returnOriginalItems`, it returns the found items.
+- An update with columns and many-to-many fields finds the matching items before it updates the columns, since the update can change the fields of the filters.
+- Many-to-many fields are allowed input even when `processInputAllowedFieldsEnabled` is on. Use the access control's `allowedInputData` to restrict them.
+- A many-to-many field whose value isn't an array fails with a 400.
+
+The protected `processManyToMany` method writes the junction rows. It takes the junction table, the column mappings and the items, and needs a `transactionManager`.
 
 ## Migrations and seeds
 

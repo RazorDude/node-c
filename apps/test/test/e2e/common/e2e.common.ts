@@ -23,13 +23,16 @@ import {
 export const BASE_URL_COURSE_PLATFORM_DELEGATED = 'http://localhost:2071';
 export const BASE_URL_COURSE_PLATFORM_FEDERATED = 'http://localhost:2061';
 export const BASE_URL_COURSE_PLATFORM_STANDALONE = 'http://localhost:2051';
-export const BASE_URL_OKTA_MOCK = 'http://localhost:2091';
+export const BASE_URL_AUTH_MOCK = 'http://localhost:2091';
 export const BASE_URL_SSO = 'http://localhost:2081';
+const MILLISECONDS_IN_A_SECOND = 1000;
+const TOTP_MIN_SECONDS_LEFT_IN_STEP = 5;
+const TOTP_PERIOD_IN_SECONDS = 30;
 
-// initiates an Okta login through the app at baseUrl (the SSO app by default), logs the user in at the Okta mock, and
-// returns the URL that the Okta mock redirects to - the configured callback, with the code and state (or an error) in
+// initiates an Okta login through the app at baseUrl (the SSO app by default), logs the user in at the auth mock, and
+// returns the URL that the auth mock redirects to - the configured callback, with the code and state (or an error) in
 // the query
-export async function authorizeWithOktaMock(
+export async function authorizeWithAuthMock(
   loginHint: string,
   authType = 'okta',
   baseUrl = BASE_URL_SSO
@@ -49,10 +52,32 @@ export async function authorizeWithOktaMock(
   return new URL(authorizeResponse.headers.get('location')!);
 }
 
+// sends the completion step of a userLocal login with the given auth data
+export function completeUserLocalLogin(
+  email: string,
+  auth: GenericObject,
+  baseUrl = BASE_URL_SSO
+): Promise<Response> {
+  return fetch(`${baseUrl}/users/auth/userLocal`, {
+    body: JSON.stringify({ auth, filters: { email } }),
+    headers: { 'content-type': 'application/json' },
+    method: HttpMethod.PATCH.toUpperCase()
+  });
+}
+
 // decodes a JWT's payload, without verifying it
 export function decodeTokenPayload(token: string): TestTokenPayload {
   const [, payload] = token.split('.');
   return JSON.parse(Buffer.from(payload, 'base64url').toString());
+}
+
+// registers an otpauth URI with the auth mock's authenticator app
+export function enrollWithAuthMock(otpauthUri: string): Promise<Response> {
+  return fetch(`${BASE_URL_AUTH_MOCK}/totp/enrollments`, {
+    body: JSON.stringify({ otpauthUri }),
+    headers: { 'content-type': 'application/json' },
+    method: HttpMethod.POST
+  });
 }
 
 export async function findCourseAuditLogs(
@@ -98,11 +123,11 @@ export async function findAllUserLoginLogs(
 }
 
 // sends a GET request to the courses routes of an API and returns the response's status and body
-export async function requestCourses(
+export async function requestCourses<ResponseBody = GenericObject>(
   baseUrl: string,
   accessToken: string,
   pathAndQuery: string
-): Promise<{ body: GenericObject; status: number }> {
+): Promise<{ body: ResponseBody; status: number }> {
   const response = await fetch(`${baseUrl}/courses${pathAndQuery}`, {
     headers: {
       authorization: `Bearer ${accessToken}`,
@@ -133,6 +158,37 @@ export async function findUserByEmail(
 }
 
 // logs a user in through the SSO app and returns the access token
+// returns the code of an account enrolled in the auth mock's authenticator app
+export async function getTOTPCode(
+  accountName: string,
+  options?: { offsetSteps?: number; timeInSeconds?: number }
+): Promise<string> {
+  const response = await fetch(`${BASE_URL_AUTH_MOCK}/totp/codes`, {
+    body: JSON.stringify({ accountName, ...options }),
+    headers: { 'content-type': 'application/json' },
+    method: HttpMethod.POST
+  });
+  expect(response.status).toEqual(HttpStatus.OK);
+  const responseBody = await response.json();
+  return responseBody.code;
+}
+
+// sends the initiation step of a userLocal login with TOTP as the MFA type
+export function initiateTOTPLogin(
+  email: string,
+  password: string,
+  baseUrl = BASE_URL_SSO
+): Promise<Response> {
+  return fetch(`${baseUrl}/users/auth/userLocal`, {
+    body: JSON.stringify({
+      auth: { mfaType: 'totp', password },
+      filters: { email }
+    }),
+    headers: { 'content-type': 'application/json' },
+    method: HttpMethod.POST
+  });
+}
+
 export async function loginUser(
   email: string,
   password: string
@@ -242,4 +298,17 @@ export function signTestToken(payload: GenericObject, secret: string): string {
     .update(`${header}.${body}`)
     .digest('base64url');
   return `${header}.${body}.${signature}`;
+}
+
+// a code is checked against the time step of the request, so a code fetched at the end of a step could already be
+// outdated when the app checks it - this waits for the next step if the current one ends soon
+export async function waitForFreshTOTPStep(): Promise<void> {
+  const secondsIntoStep =
+    (Date.now() / MILLISECONDS_IN_A_SECOND) % TOTP_PERIOD_IN_SECONDS;
+  const secondsLeftInStep = TOTP_PERIOD_IN_SECONDS - secondsIntoStep;
+  if (secondsLeftInStep < TOTP_MIN_SECONDS_LEFT_IN_STEP) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, (secondsLeftInStep + 1) * MILLISECONDS_IN_A_SECOND);
+    });
+  }
 }

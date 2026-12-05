@@ -2,6 +2,7 @@ import * as path from 'node:path';
 
 import {
   type AppConfigCommon,
+  AppConfigDomainIAMMFATOTPAlgorithm,
   EndpointSecurityMode,
   HttpMethod,
   NoSQLType,
@@ -12,6 +13,16 @@ import { Constants } from '../common/definitions/common.constants.js';
 
 export const appConfigCommon: AppConfigCommon = {
   api: {
+    authMock: {
+      anonymousAccessRoutes: {
+        // no methods, so it makes no route anonymous - it's here so that routes with parameters are checked
+        '/oauth2/:endpoint': [],
+        '/oauth2/authorize': [HttpMethod.GET],
+        '/oauth2/token': [HttpMethod.POST],
+        '/totp/codes': [HttpMethod.POST],
+        '/totp/enrollments': [HttpMethod.POST]
+      }
+    },
     coursePlatformDelegated: {
       endpointSecurityMode: EndpointSecurityMode.Strict,
       localSearchForUsersEnabledOnAuthorization: false
@@ -27,7 +38,7 @@ export const appConfigCommon: AppConfigCommon = {
         ],
         '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalGet': [HttpMethod.PATCH, HttpMethod.POST],
-        '/users/auth/userLocalNoBaseUrl': [HttpMethod.POST],
+        '/users/auth/userLocalNoBaseUrl': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalUnreachable': [HttpMethod.PATCH, HttpMethod.POST]
       }
     },
@@ -40,14 +51,6 @@ export const appConfigCommon: AppConfigCommon = {
           HttpMethod.POST
         ],
         '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.POST]
-      }
-    },
-    oktaMock: {
-      anonymousAccessRoutes: {
-        // no methods, so it makes no route anonymous - it's here so that routes with parameters are checked
-        '/oauth2/v1/:endpoint': [],
-        '/oauth2/v1/authorize': [HttpMethod.GET],
-        '/oauth2/v1/token': [HttpMethod.POST]
       }
     },
     sso: {
@@ -78,6 +81,11 @@ export const appConfigCommon: AppConfigCommon = {
     }
   },
   domain: {
+    authMock: {
+      accessTokenExpiresInSeconds: 3600,
+      authorizationCodeLengthInBytes: 16,
+      refreshTokenLengthInBytes: 32
+    },
     coursePlatformFederated: {
       authServiceSettings: {
         okta: {
@@ -102,15 +110,7 @@ export const appConfigCommon: AppConfigCommon = {
             refreshExternalAccessTokenEndpointMethod: HttpMethod.PUT
           },
           steps: {
-            complete: {
-              cache: {
-                settings: {
-                  cacheFieldName: 'state',
-                  inputFieldName: 'data.state'
-                },
-                use: { data: { use: true } }
-              }
-            },
+            complete: {},
             initiate: {}
           }
         },
@@ -125,6 +125,19 @@ export const appConfigCommon: AppConfigCommon = {
           nodeC: {
             initiateEndpoint: '/users/auth/userLocal',
             initiateEndpointMethod: HttpMethod.POST
+          },
+          steps: {
+            // the federated domain has no auth cache, so a completion step that uses it fails
+            complete: {
+              cache: {
+                settings: {
+                  cacheFieldName: 'state',
+                  inputFieldName: 'data.state'
+                },
+                use: { data: { use: true } }
+              }
+            },
+            initiate: {}
           }
         },
         userLocalUnreachable: {
@@ -168,6 +181,17 @@ export const appConfigCommon: AppConfigCommon = {
       },
       checkAccessTokenExistenceLocally: true,
       defaultUserIdentifierField: 'id',
+      mfaServiceSettings: {
+        totp: {
+          accountNameField: 'email',
+          algorithm: AppConfigDomainIAMMFATOTPAlgorithm.SHA1,
+          digits: 6,
+          issuer: 'node-c',
+          periodInSeconds: 30,
+          recoveryCodesCount: 8,
+          window: 1
+        }
+      },
       refreshTokenExpiryTimeInHours: 24
     },
     iam: {
@@ -192,7 +216,7 @@ export const appConfigCommon: AppConfigCommon = {
                   result: { use: false }
                 }
               },
-              // the Okta mock's access tokens have the user's email in "sub", not in the default "username"
+              // the auth mock's access tokens have the user's email in "sub", not in the default "username"
               findUserInAuthResultBy: {
                 resultFieldName: 'accessTokenPayload.sub',
                 userFieldName: 'email'
@@ -250,12 +274,18 @@ export const appConfigCommon: AppConfigCommon = {
       },
       checkAccessTokenExistenceLocally: true,
       defaultUserIdentifierField: 'id',
+      mfaServiceSettings: {
+        totp: {
+          accountNameField: 'email',
+          algorithm: AppConfigDomainIAMMFATOTPAlgorithm.SHA1,
+          digits: 6,
+          issuer: 'node-c',
+          periodInSeconds: 30,
+          recoveryCodesCount: 8,
+          window: 1
+        }
+      },
       refreshTokenExpiryTimeInHours: 24
-    },
-    oktaMock: {
-      accessTokenExpiresInSeconds: 3600,
-      authorizationCodeLengthInBytes: 16,
-      refreshTokenLengthInBytes: 32
     }
   },
   general: {
@@ -265,6 +295,11 @@ export const appConfigCommon: AppConfigCommon = {
   },
   data: {
     audit: { type: RDBType.ClickHouse },
+    authMock: {
+      connectionName: Constants.DATA_AUTH_MOCK_MODULE_CONNECTION_NAME,
+      database: path.resolve(import.meta.dirname, '../../auth-mock.sqlite'),
+      type: RDBType.SQLite
+    },
     cache: {
       defaultTTL: 3600,
       defaultIndividualSearchEnabled: true,
@@ -331,11 +366,6 @@ export const appConfigCommon: AppConfigCommon = {
       connectionName: Constants.DATA_DB_CONFIGS_MODULE_CONNECTION_NAME,
       // failOnConnectionError: false,
       type: RDBType.MySQL
-    },
-    oktaMock: {
-      connectionName: Constants.DATA_OKTA_MOCK_MODULE_CONNECTION_NAME,
-      database: path.resolve(import.meta.dirname, '../../okta-mock.sqlite'),
-      type: RDBType.SQLite
     }
     // pgDB: { type: RDBType.PG }
   }

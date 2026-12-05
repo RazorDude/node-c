@@ -1,6 +1,6 @@
 import type { AppConfig, AppConfigDomainIAM } from '@node-c/core';
 
-export interface AppConfigDomainOktaMock {
+export interface AppConfigDomainAuthMock {
   accessTokenExpiresInSeconds: number;
   authorizationCodeLengthInBytes: number;
   refreshTokenLengthInBytes: number;
@@ -8,8 +8,8 @@ export interface AppConfigDomainOktaMock {
 
 export type AppConfigTestApp = AppConfig & {
   domain: {
+    authMock: AppConfigDomainAuthMock;
     iam: AppConfigDomainIAM;
-    oktaMock: AppConfigDomainOktaMock;
   };
 };
 
