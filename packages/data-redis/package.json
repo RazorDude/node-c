@@ -14,7 +14,7 @@
     "format:check": "npx oxfmt -c ../../.oxfmtrc.json --check src",
     "lint": "npx oxlint -c ../../.oxlintrc.json src && npm run format:check",
     "lint:fix": "npx oxlint -c ../../.oxlintrc.json --fix src && npm run format",
-    "publish-package": "npm run build:clean && npm publish --access public"
+    "publish-package": "npm run build:clean && npm publish --access public --tag latest"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.3",

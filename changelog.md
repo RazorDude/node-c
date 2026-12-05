@@ -15,7 +15,7 @@
   - BREAKING: Upgraded to TypeORM 1 (`typeorm@^1.1.3`, `mysql2@^3.15.3`). See the migration guide.
   - Overeall refactoring to lower cyclomatic complexity to <= 15.
 - `apps/first-steps`
-  - New package - a minimal SQLite-based app built in the First steps tutorial.
+  - New package - a minimal SQLite-based app npbuilt in the First steps tutorial.
   - Uses `better-sqlite3` instead of `sqlite3`, as TypeORM 1 dropped the `sqlite3` driver.
 - `apps/test`
   - The package now uses `@node-c/nestjs-pino`.

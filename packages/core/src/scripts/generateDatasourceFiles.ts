@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /* oxlint-disable eslint/no-console -- CLI script context. */
 import path from 'node:path';
 import process, { cwd, env } from 'node:process';
