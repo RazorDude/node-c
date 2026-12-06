@@ -4,25 +4,102 @@ import { HttpStatus } from '@nestjs/common';
 
 import { HttpMethod } from '@node-c/core';
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { type Cluster, Redis } from 'ioredis';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestCourse,
+  TestCourseBookmark,
+  TestRedisTopology,
   TestUserLoginLog
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
+  REDIS_SENTINEL_MASTER_NAME,
+  REDIS_TOPOLOGY_MODULE_CASES,
+  connectToCacheHashmap,
+  connectToRedisCluster,
+  connectToRedisSentinel,
+  deleteStoredCourseBookmarks,
+  findAllCourseIds,
   findAllUserLoginLogs,
+  findCourse,
   findCourseAuditLogs,
-  loginUser
+  getCourseBookmarksTTL,
+  getRedisNodeList,
+  getStoredCourseBookmarks,
+  loginUser,
+  readEndToEndTestsEnv,
+  requestCourseBookmarks,
+  requestCoursesWithBody,
+  setStoredCourseBookmarks,
+  wait
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
+  const emptiedLibraryUserId = 999929;
+  const keptLibraryUserId = 999930;
+  const newUserId = 999922;
+  const nonArrayUserId = 999927;
+  const resetLibraryUserId = 999928;
+  const userId = 999921;
   let adminAccessToken = '';
   let adminLoginLogs: TestUserLoginLog[] = [];
+  let client: Redis;
+  let clusterClient: Cluster;
+  let sentinelClient: Redis;
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
     adminLoginLogs = await findAllUserLoginLogs(adminAccessToken);
+    client = await connectToCacheHashmap();
+    clusterClient = await connectToRedisCluster();
+    sentinelClient = await connectToRedisSentinel();
+  });
+  afterAll(async () => {
+    await deleteStoredCourseBookmarks(client, [
+      emptiedLibraryUserId,
+      keptLibraryUserId,
+      newUserId,
+      nonArrayUserId,
+      resetLibraryUserId,
+      userId
+    ]);
+    client.disconnect();
+    clusterClient.disconnect();
+    sentinelClient.disconnect();
+  });
+  // before the course deletes, since deleting the bookmarked courses removes them from the libraries
+  it('should find the bookmarks of a user in the nested container', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseBookmarks?findAll=true&filters[userId]=${userId}`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody: { result: { items: TestCourseBookmark[] } } =
+      await response.json();
+    expect(responseBody.result.items).toEqual([
+      { courseId: 1, label: 'Basics', userId },
+      { courseId: 2, label: 'Advanced topics', userId }
+    ]);
+  });
+  it('should delete a bookmark, keeping the other bookmarks, the other data and the TTL', async () => {
+    const { body, status } = await requestCourseBookmarks<{
+      result: { count: number };
+    }>(adminAccessToken, {
+      body: { filters: { courseId: 2, userId } },
+      method: HttpMethod.DELETE,
+      path: ''
+    });
+    expect(status).toEqual(HttpStatus.OK);
+    expect(body.result.count).toEqual(1);
+    expect(await getStoredCourseBookmarks(client, userId)).toEqual({
+      library: {
+        bookmarks: [{ courseId: 1, label: 'Basics', userId }],
+        lastOpenedCourseId: 1
+      },
+      userId
+    });
+    expect(await getCourseBookmarksTTL(client, userId)).toBeGreaterThan(3500);
   });
   // throw a not found error when trying to delete users, since the delete route is not enabled in the users controller
   it('should throw a not found error when trying to delete users, since the delete route is not enabled in the users controller', async () => {
@@ -429,6 +506,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toHaveProperty('count');
     expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.originalItems).toBeUndefined();
     const dataPostDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
       {
@@ -895,4 +973,210 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       dataPreDeleteBody.result.items
     );
   });
+  it('should throw an error when deleting a bookmark from a stored value without an array at the nested object container path', async () => {
+    const storedValue = {
+      library: { bookmarks: { courseId: 1, userId: nonArrayUserId } }
+    };
+    await setStoredCourseBookmarks(client, nonArrayUserId, storedValue);
+    const { body, status } = await requestCourseBookmarks<{ error: string }>(
+      adminAccessToken,
+      {
+        body: { filters: { courseId: 1, userId: nonArrayUserId } },
+        method: HttpMethod.DELETE,
+        path: ''
+      }
+    );
+    expect(status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(body.error).toEqual(
+      "[RedisRepositoryService courseBookmark][Delete Error]: The value at library.bookmarks isn't an array."
+    );
+    expect(await getStoredCourseBookmarks(client, nonArrayUserId)).toEqual(
+      storedValue
+    );
+  });
+  it('should reset, clean up and drop the libraries of the users in one transaction when deleting courses with operator filters', async () => {
+    const courseIds: number[] = [];
+    const courseNames = ['Library course A', 'Library course B', 'Kept course'];
+    for (const name of courseNames) {
+      const { body, status } = await requestCoursesWithBody<{
+        result: TestCourse;
+      }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+        body: { data: { courseTypeId: 1, name } },
+        method: HttpMethod.POST,
+        path: ''
+      });
+      expect(status).toEqual(HttpStatus.CREATED);
+      courseIds.push(body.result.id);
+    }
+    const [deletedCourseIdA, deletedCourseIdB, keptCourseId] = courseIds;
+    await setStoredCourseBookmarks(client, resetLibraryUserId, {
+      library: {
+        bookmarks: [
+          { courseId: keptCourseId, userId: resetLibraryUserId },
+          { courseId: deletedCourseIdA, userId: resetLibraryUserId }
+        ],
+        lastOpenedCourseId: deletedCourseIdA
+      },
+      userId: resetLibraryUserId
+    });
+    await setStoredCourseBookmarks(client, emptiedLibraryUserId, {
+      library: {
+        bookmarks: [
+          { courseId: deletedCourseIdA, userId: emptiedLibraryUserId },
+          { courseId: deletedCourseIdB, userId: emptiedLibraryUserId }
+        ]
+      },
+      userId: emptiedLibraryUserId
+    });
+    await setStoredCourseBookmarks(client, keptLibraryUserId, {
+      library: {
+        bookmarks: [
+          { courseId: deletedCourseIdB, userId: keptLibraryUserId },
+          { courseId: keptCourseId, userId: keptLibraryUserId }
+        ],
+        lastOpenedCourseId: keptCourseId
+      },
+      userId: keptLibraryUserId
+    });
+    const { body, status } = await requestCoursesWithBody<{
+      result: { count: number };
+    }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+      body: { filters: { name: { $like: 'Library course %' } } },
+      method: HttpMethod.DELETE,
+      path: ''
+    });
+    expect(status).toEqual(HttpStatus.OK);
+    expect(body.result.count).toEqual(2);
+    expect(
+      await getStoredCourseBookmarks(client, resetLibraryUserId)
+    ).toBeNull();
+    expect(
+      await getStoredCourseBookmarks(client, emptiedLibraryUserId)
+    ).toBeNull();
+    expect(await getStoredCourseBookmarks(client, keptLibraryUserId)).toEqual({
+      library: {
+        bookmarks: [{ courseId: keptCourseId, userId: keptLibraryUserId }],
+        lastOpenedCourseId: keptCourseId
+      },
+      userId: keptLibraryUserId
+    });
+  });
+  it('should reject a delete through the replica', async () => {
+    const primaryIdsBefore = await findAllCourseIds(
+      adminAccessToken,
+      'cacheSentinel'
+    );
+    const { status } = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          dataServices: ['cacheSentinelReplica'],
+          filters: { id: 1005 }
+        },
+        method: HttpMethod.DELETE,
+        path: ''
+      }
+    );
+    expect(status).toBeGreaterThanOrEqual(HttpStatus.BAD_REQUEST);
+    expect(await findAllCourseIds(adminAccessToken, 'cacheSentinel')).toEqual(
+      primaryIdsBefore
+    );
+  });
+  it('should delete one course, then several courses in one call, in the Redis cluster and sentinel modules', async () => {
+    const deleteRequests = [{ id: 1001 }, { id: [1002, 1003, 1004] }];
+    const expectedCounts = [1, 3];
+    for (const moduleCase of REDIS_TOPOLOGY_MODULE_CASES) {
+      const { dataServiceName, storeKeyPrefix, topology, useHashmap } =
+        moduleCase;
+      const idsBefore = await findAllCourseIds(
+        adminAccessToken,
+        dataServiceName
+      );
+      for (let i = 0; i < deleteRequests.length; i++) {
+        const { body, status } = await requestCoursesWithBody<{
+          result: { count: number };
+        }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+          body: {
+            dataServices: [dataServiceName],
+            filters: deleteRequests[i]
+          },
+          method: HttpMethod.DELETE,
+          path: ''
+        });
+        expect(status).toEqual(HttpStatus.OK);
+        expect(body.result.count).toEqual(expectedCounts[i]);
+      }
+      expect(await findAllCourseIds(adminAccessToken, dataServiceName)).toEqual(
+        idsBefore.slice(4)
+      );
+      const rawClient =
+        topology === TestRedisTopology.Cluster ? clusterClient : sentinelClient;
+      for (const id of [1001, 1002, 1003, 1004]) {
+        const exists = useHashmap
+          ? await rawClient.hexists(storeKeyPrefix, `course-${id}`)
+          : await rawClient.exists(`${storeKeyPrefix}-course-${id}`);
+        expect(exists).toEqual(0);
+      }
+    }
+  });
+  it('should keep reading and writing after a failover', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const [firstSentinel] = getRedisNodeList(
+      envVars.DATA_CACHE_SENTINEL_HOST,
+      envVars.DATA_CACHE_SENTINEL_PORT
+    );
+    const sentinelOptions = {
+      ...firstSentinel,
+      password: envVars.DATA_CACHE_SENTINEL_PASSWORD
+    };
+    const sentinelCommandClient = new Redis(sentinelOptions);
+    const sentinelSubscriber = new Redis(sentinelOptions);
+    const switchMasterPromise = new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        reject(new Error('No +switch-master event within 30 seconds.'));
+      }, 30_000);
+      sentinelSubscriber.on('message', () => {
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+    await sentinelSubscriber.subscribe('+switch-master');
+    await sentinelCommandClient.call(
+      'SENTINEL',
+      'FAILOVER',
+      REDIS_SENTINEL_MASTER_NAME
+    );
+    await switchMasterPromise;
+    sentinelCommandClient.disconnect();
+    sentinelSubscriber.disconnect();
+    for (const dataServiceName of ['cacheSentinel', 'cacheSentinelHashmap']) {
+      // the clients reconnect to the new primary once the old one drops their connections
+      let status = 0;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        status = (
+          await requestCoursesWithBody(
+            BASE_URL_COURSE_PLATFORM_DELEGATED,
+            adminAccessToken,
+            {
+              body: {
+                data: { courseTypeId: 1, id: 1600, name: 'Failover course' },
+                dataServices: [dataServiceName]
+              },
+              method: HttpMethod.POST,
+              path: ''
+            }
+          )
+        ).status;
+        if (status === HttpStatus.CREATED) {
+          break;
+        }
+        await wait(1000);
+      }
+      expect(status).toEqual(HttpStatus.CREATED);
+      expect(
+        (await findCourse(adminAccessToken, dataServiceName, 1600))?.name
+      ).toEqual('Failover course');
+    }
+  }, 60_000);
 });

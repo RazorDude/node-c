@@ -208,6 +208,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
         variantEnvKey: 'DATA_MODULE_VARIANT'
       },
       {
+        name: 'startWithRedisSchemaVariant',
+        variantEnvKey: 'REDIS_SCHEMA_VARIANT'
+      },
+      {
         name: 'startWithRedisStoreVariant',
         variantEnvKey: 'REDIS_STORE_VARIANT'
       }
@@ -218,6 +222,22 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       expect(exitCode).not.toEqual(0);
       expect(output).toContain(`Unknown ${variantEnvKey}`);
     }
+  }, 60000);
+  it('should fail to start when an isArray Redis schema has no isInnerPrimary column', async () => {
+    const { exitCode, output } = await runStartupVariant(
+      'startWithRedisSchemaVariant',
+      {
+        DATA_REDIS_SCHEMA_VARIANT_HOST: '127.0.0.1',
+        DATA_REDIS_SCHEMA_VARIANT_MODULE_TYPE: 'NOSQL',
+        DATA_REDIS_SCHEMA_VARIANT_PORT: '1',
+        REDIS_SCHEMA_VARIANT: 'isArrayWithoutInnerPrimary'
+      },
+      10000
+    );
+    expect(exitCode).not.toEqual(0);
+    expect(output).toContain(
+      'At schema "schemaVariantItem": isArray schemas require at least one isInnerPrimary column.'
+    );
   }, 60000);
   // the Redis store variants are in apps/test/test/e2e/scripts/startWithRedisStoreVariant.ts - none of them can connect
   it('should start when the Redis store fails to connect and failOnConnectionError is false', async () => {

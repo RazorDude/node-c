@@ -51,16 +51,8 @@ export class ClickHouseDBRepositoryModule {
       ],
       exports: [
         SQLQueryBuilderService,
-        {
-          provide: RDBConstants.RDB_ENTITY_REPOSITORY,
-          useExisting: ClickHouseDBRepository<Entity>
-        },
-        {
-          provide: Constants.CLICKHOUSE_CLIENT,
-          useFactory: (clickhouseClient: ClickHouseClient): ClickHouseClient =>
-            clickhouseClient,
-          inject: [clientName]
-        }
+        RDBConstants.RDB_ENTITY_REPOSITORY,
+        Constants.CLICKHOUSE_CLIENT
       ]
     };
   }

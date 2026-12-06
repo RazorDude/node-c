@@ -28,6 +28,21 @@ docs/               - this documentation: Overview, Fundamentals, Data, Security
                       (+ first-steps, faq, glossary, migration-guide); VitePress config in docs/.vitepress
 ```
 
+## Layering and encapsulation
+
+**This is the most important rule of the framework, and it has no exceptions.** Each part encapsulates the part below it, and only that part uses it (see [Layers and modules](./Overview/layers.md#encapsulation)):
+
+| Part | Encapsulates | Never uses |
+|---|---|---|
+| Controller | its domain service | data services, repositories, stores |
+| Domain service | data services, other domain services | repositories, stores |
+| Data service | its repository | the store, other data services |
+| Repository | the store | |
+
+- **Business logic goes in domain services.** That includes any logic that combines several data services, such as writes that must run in one transaction. A domain service opens the transaction with a data service's public `transaction(run)` method and passes what `run` receives (the `transactionManager` for RDB, the `transactionId` for Redis) to each data service call (see [Domain services](./Overview/domain-services.md#transactions)).
+- **Data services never inject each other.** It hides business logic in the data layer and leads to circular dependencies.
+- **When a lower part doesn't offer what you need, stop and report it** instead of reaching past it, overriding framework behavior or adding a workaround.
+
 ## Conventions
 
 - **Files** are named `<entity>.<kind>.ts` - `courses.entity.ts`, `courses.module.ts`, `courses.service.ts`, `courses.controller.ts`.
@@ -109,10 +124,12 @@ See [Access Control](./Security/access-control.md). In short: pick the id order 
 | `Method ClickHouseSelectQueryBuilder.X not implemented.` | ClickHouse doesn't support updates, deletes or joins |
 | `The primary key field X is required ...` (Redis) | Redis update/delete need the primary key filters |
 | Seed/migration change has no effect | `apps/test` wasn't rebuilt |
+| Nest reports a circular dependency between data modules | A data service injects another data service - move the logic that combines them into a domain service |
+| `originalItems` in a delete response that didn't ask for them | A domain subclass forced `returnOriginalItems` and returned the result without `omitUnrequestedOriginalItems` |
 | An e2e test passes alone but fails in the suite (or vice versa) | Earlier files changed the shared data - compare with the admin's result instead of hardcoded values |
 | A new entity, module or service isn't found by Nest | Not exported from the index file, or the export name lacks the `Module`/`Entity`/`Service`/`Controller` suffix |
 | `create` with `dataServices: ['main', 'cache']` doesn't write to the cache | Additional services are skipped when the first one returned a result - pass `runOnNoFirstServiceResultOnly: false` for the cache |
-| Redis items never expire | `useHashmap` is `true` (the default) - TTLs only apply with `useHashmap: false` |
+| Redis items never expire | No `defaultTTL` or per-entity `ttl`, or `useHashmap: true` (the default) on a server older than Redis 7.4 / Valkey 9.0, which lacks `HEXPIRE` |
 | A config value is `undefined` | Missing `<CATEGORY>_<MODULE>_MODULE_TYPE` env variable, or the module isn't in `envKeysParentNames` |
 | A numeric config value behaves like a string | Values from the environment are strings - parse them |
 | Permission/role changes have no effect for a logged-in user | The user is taken from the id token issued at login - log in again (and mind the users cache) |

@@ -16,6 +16,22 @@ import * as mysql from 'mysql2';
 
 process.env.NODE_ENV = 'endToEndTests';
 
+function getRedisNodeList(
+  hosts: string,
+  ports: string
+): { host: string; port: number }[] {
+  const hostList = hosts.split(',');
+  const portList = ports.split(',');
+  const nodeList: { host: string; port: number }[] = [];
+  for (let i = 0; i < hostList.length; i++) {
+    nodeList.push({
+      host: hostList[i],
+      port: Number.parseInt(portList[i] || portList[0], 10)
+    });
+  }
+  return nodeList;
+}
+
 export async function teardown(): Promise<void> {
   let coursePlatformDelegatedMatches: RegExpMatchArray | null = null;
   try {
@@ -441,6 +457,42 @@ export async function setup(): Promise<void> {
   await mainClient.connect();
   await mainClient.flushall();
   mainClient.disconnect();
+  console.info(
+    '[TestLogs]: Cleaning up valkey from data from previous runs (cluster masters)...'
+  );
+  const clusterClient = new Redis.Cluster(
+    getRedisNodeList(
+      envVars.DATA_CACHE_CLUSTER_HOST,
+      envVars.DATA_CACHE_CLUSTER_PORT
+    ),
+    {
+      lazyConnect: true,
+      redisOptions: { password: envVars.DATA_CACHE_CLUSTER_PASSWORD }
+    }
+  );
+  await clusterClient.connect();
+  const clusterFlushPromises: Promise<'OK'>[] = [];
+  for (const clusterNode of clusterClient.nodes('master')) {
+    clusterFlushPromises.push(clusterNode.flushall());
+  }
+  await Promise.all(clusterFlushPromises);
+  clusterClient.disconnect();
+  console.info(
+    '[TestLogs]: Cleaning up valkey from data from previous runs (sentinel primary)...'
+  );
+  const sentinelClient = new Redis({
+    lazyConnect: true,
+    name: 'mymaster',
+    password: envVars.DATA_CACHE_SENTINEL_PASSWORD,
+    sentinelPassword: envVars.DATA_CACHE_SENTINEL_PASSWORD,
+    sentinels: getRedisNodeList(
+      envVars.DATA_CACHE_SENTINEL_HOST,
+      envVars.DATA_CACHE_SENTINEL_PORT
+    )
+  });
+  await sentinelClient.connect();
+  await sentinelClient.flushall();
+  sentinelClient.disconnect();
   console.info('[TestLogs]: Valkey cleaned up. Setting up logs...');
   const logsFilePath = path.resolve(
     import.meta.dirname,

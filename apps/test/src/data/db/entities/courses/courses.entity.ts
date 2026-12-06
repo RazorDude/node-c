@@ -15,7 +15,7 @@ export interface DataDBCourse<
   categoryId?: number;
   courseType?: DataDBCourseType;
   courseTypeId: number;
-  lessons?: Lesson[];
+  lessons?: Partial<Lesson>[];
   name: string;
   users?: User[];
 }

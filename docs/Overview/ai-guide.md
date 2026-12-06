@@ -35,6 +35,9 @@ Checklists for adding or changing controllers, domain services and API modules. 
 1. Extend `DomainEntityService<Entity, MainDataService, Data?, AdditionalServices?>` and call `super(mainDataService, undefined, logger, { cache, ... })` - the second argument is the enabled methods, not the logger.
 2. Export it from the domain module's services index file (name ending with `Service`).
 3. For additional data services, remember `runOnNoFirstServiceResultOnly` defaults to `true` - creates don't reach them without an override.
+4. Put the business logic here: logic that combines several data services, and writes that must run in one transaction. Open the transaction with `dataEntityService.transaction(run)` and pass what `run` receives (the `transactionManager` for RDB, the `transactionId` for Redis) to every data service call inside `run`.
+5. Use only the data services' public methods - never a repository or a store - and don't move the logic into a data service that injects another data service (see [Layers and modules](./layers.md#encapsulation)).
+6. When an override forces options that the caller didn't send, don't return what they add. For a forced `returnOriginalItems` on `delete`, return `this.omitUnrequestedOriginalItems(deleteResult, options)`.
 
 ## Adding an API module
 

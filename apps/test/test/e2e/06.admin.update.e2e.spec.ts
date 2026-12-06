@@ -4,25 +4,39 @@ import { HttpStatus } from '@nestjs/common';
 
 import { type GenericObject, HttpMethod } from '@node-c/core';
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { type Redis } from 'ioredis';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestCourse,
+  TestCourseBookmark,
   TestCourseWithLessons,
   TestEntityAuditLog,
   TestUserWithRoles
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
+  REDIS_TOPOLOGY_MODULE_CASES,
+  connectToCacheHashmap,
+  findCourse,
   findCourseAuditLogs,
   findUserByEmail,
-  loginUser
+  getStoredCourseBookmarks,
+  loginUser,
+  requestCourseBookmarks,
+  requestCoursesWithBody
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
+  const userId = 999921;
   let adminAccessToken = '';
+  let client: Redis;
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
+    client = await connectToCacheHashmap();
+  });
+  afterAll(() => {
+    client.disconnect();
   });
   // update courses in the DB - filter by id only, 1 item - and return count only by default
   it('should update courses in the DB - filter by id only, 1 item - and return count only by default', async () => {
@@ -2174,5 +2188,80 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect((await findCoursesWithLessons(coursesQuery)).lessonIds).toEqual(
       preUpdate.lessonIds
     );
+  });
+  it('should update a bookmark in place, keeping the other bookmarks and the other data', async () => {
+    const { body, status } = await requestCourseBookmarks<{
+      result: { count: number; items: TestCourseBookmark[] };
+    }>(adminAccessToken, {
+      body: {
+        data: { label: 'Advanced topics' },
+        filters: { courseId: 2, userId },
+        returnData: true
+      },
+      method: HttpMethod.PATCH,
+      path: ''
+    });
+    expect(status).toEqual(HttpStatus.OK);
+    expect(body.result.count).toEqual(1);
+    expect(body.result.items).toEqual([
+      { courseId: 2, label: 'Advanced topics', userId }
+    ]);
+    expect(await getStoredCourseBookmarks(client, userId)).toEqual({
+      library: {
+        bookmarks: [
+          { courseId: 1, label: 'Basics', userId },
+          { courseId: 2, label: 'Advanced topics', userId }
+        ],
+        lastOpenedCourseId: 1
+      },
+      userId
+    });
+  });
+  it('should update a course and leave the others unchanged in the Redis cluster and sentinel modules', async () => {
+    for (const moduleCase of REDIS_TOPOLOGY_MODULE_CASES) {
+      const { dataServiceName } = moduleCase;
+      const { body, status } = await requestCoursesWithBody<{
+        result: { count: number };
+      }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+        body: {
+          data: { name: 'Updated course 1002' },
+          dataServices: [dataServiceName],
+          filters: { id: 1002 }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      });
+      expect(status).toEqual(HttpStatus.OK);
+      expect(body.result.count).toEqual(1);
+      const updatedCourse = await findCourse(
+        adminAccessToken,
+        dataServiceName,
+        1002
+      );
+      expect(updatedCourse?.name).toEqual('Updated course 1002');
+      expect(updatedCourse?.courseTypeId).toEqual(2);
+      expect(
+        (await findCourse(adminAccessToken, dataServiceName, 1003))?.name
+      ).toEqual('Course 1003');
+    }
+  });
+  it('should reject an update through the replica', async () => {
+    const { status } = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: { name: 'Replica update' },
+          dataServices: ['cacheSentinelReplica'],
+          filters: { id: 1005 }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
+    expect(status).toBeGreaterThanOrEqual(HttpStatus.BAD_REQUEST);
+    expect(
+      (await findCourse(adminAccessToken, 'cacheSentinel', 1005))?.name
+    ).toEqual('Course 1005');
   });
 });

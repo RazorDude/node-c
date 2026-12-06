@@ -33,7 +33,36 @@ data: {
 
 ## Transactions
 
-All RDB methods accept an optional `transactionManager` (a TypeORM `EntityManager`) in their options, and `forceTransaction: true` to open one if none is given. To run several operations in one transaction, open it once and pass the manager down:
+All RDB methods accept an optional `transactionManager` (a TypeORM `EntityManager`) in their options, and `forceTransaction: true` to open one if none is given.
+
+To run the operations of several data services in one transaction, a domain service opens it with the `transaction(run)` method of one of its RDB data services and passes the `transactionManager` to each data service call. `transaction` passes the manager to `run`, commits when `run` succeeds and rolls back when `run` throws. The manager works with every data service of the same data module. Combining the writes of several data services is business logic, so it belongs in the domain service. Data services never inject each other (see [Layers and modules](../Overview/layers.md#encapsulation)). From the delegated courses domain service of the reference app, which creates the new lessons of a course in the course's transaction:
+
+```typescript
+const createResult = await dataEntityService.transaction(async (transactionManager) => {
+  const courseLessons: Partial<DBEntity>[] = [];
+  const newLessons: Partial<DBEntity>[] = [];
+  for (const lesson of lessons) {
+    const { id } = lesson;
+    if (typeof id === 'undefined') {
+      newLessons.push(lesson);
+      continue;
+    }
+    courseLessons.push({ id });
+  }
+  if (newLessons.length > 0) {
+    const createdLessons = await lessonsService.bulkCreate(newLessons, { transactionManager });
+    for (const createdLesson of createdLessons) {
+      courseLessons.push({ id: createdLesson.id });
+    }
+  }
+  const createOptions: DomainCreateOptions<CreateOptions> = { ...options, transactionManager };
+  return await super.create({ ...data, lessons: courseLessons }, createOptions, privateOptions);
+});
+```
+
+ClickHouse has no transactions: its `transaction` runs `run` directly, without a rollback.
+
+Inside a data service, a method that runs several of its own operations opens the transaction once and passes the manager down:
 
 ```typescript
 async update(data: DataDBCoursesUpdateData, options: UpdateOptions): Promise<DataUpdateResult<DataDBCourse>> {

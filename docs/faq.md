@@ -34,7 +34,7 @@ It isn't exported from its folder's index file, or its export name doesn't end w
 Additional services are skipped when the first service returned a result - and a successful create always does. Pass `optionsOverridesByService: { cache: { runOnNoFirstServiceResultOnly: false } }`. See [Multiple data services](./Fundamentals/multiple-data-services.md).
 
 **Redis items never expire.**
-`useHashmap` is `true` (the default) on the data module - TTLs only apply with `useHashmap: false`. See [Redis / Valkey](./Data/redis.md#how-items-are-stored).
+Neither `defaultTTL` nor a per-entity `ttl` is set. With `useHashmap: true` (the default), the TTLs also need Redis 7.4+ or Valkey 9.0+, since they're set per hash field with `HEXPIRE`. See [Redis / Valkey](./Data/redis.md#how-items-are-stored).
 
 **`The primary key field X is required ...` from Redis.**
 Redis updates and deletes need the primary keys in the filters. See [Redis / Valkey](./Data/redis.md#behaviour).

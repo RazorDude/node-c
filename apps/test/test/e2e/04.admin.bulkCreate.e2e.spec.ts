@@ -4,22 +4,51 @@ import { HttpStatus } from '@nestjs/common';
 
 import { HttpMethod } from '@node-c/core';
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { type Cluster, type Redis } from 'ioredis';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestCourse,
-  TestCourseWithLessons
+  TestCourseBookmark,
+  TestCourseWithLessons,
+  TestRedisTopology
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
+  REDIS_TOPOLOGY_COURSE_IDS,
+  REDIS_TOPOLOGY_MODULE_CASES,
+  connectToCacheHashmap,
+  connectToRedisCluster,
+  connectToRedisSentinel,
+  deleteStoredCourseBookmarks,
+  findAllCourseIds,
   findCourseAuditLogs,
-  loginUser
+  getCourseIds,
+  getRedisHashSummary,
+  getRedisKeysSummary,
+  getStoredCourseBookmarks,
+  loginUser,
+  requestCourseBookmarks,
+  requestCoursesWithBody
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
+  const userId = 999923;
   let adminAccessToken = '';
+  let client: Redis;
+  let clusterClient: Cluster;
+  let sentinelClient: Redis;
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
+    client = await connectToCacheHashmap();
+    clusterClient = await connectToRedisCluster();
+    sentinelClient = await connectToRedisSentinel();
+  });
+  afterAll(async () => {
+    await deleteStoredCourseBookmarks(client, [userId]);
+    client.disconnect();
+    clusterClient.disconnect();
+    sentinelClient.disconnect();
   });
   // bulk create courses in the DB
   it('should bulk create courses in the DB', async () => {
@@ -655,5 +684,104 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
     expect(dataPostBulkCreateCacheBody.result.items.length).toEqual(
       dataPreBulkCreateCacheBody.result.items.length + 2
     );
+  });
+  it('should bulk create the bookmarks of a user in the library of the user', async () => {
+    const bookmarks = [
+      { courseId: 1, userId },
+      { courseId: 2, userId },
+      { courseId: 3, userId }
+    ];
+    const { body, status } = await requestCourseBookmarks<{
+      result: TestCourseBookmark[];
+    }>(adminAccessToken, {
+      body: { data: bookmarks },
+      method: HttpMethod.POST,
+      path: '/bulk'
+    });
+    expect(status).toEqual(HttpStatus.CREATED);
+    expect(body.result).toEqual(bookmarks);
+    expect(await getStoredCourseBookmarks(client, userId)).toEqual({
+      library: { bookmarks },
+      userId
+    });
+  });
+  it('should keep the bookmark of an already bookmarked course as it is when bulk creating bookmarks, and save the others', async () => {
+    const { body, status } = await requestCourseBookmarks<{
+      result: TestCourseBookmark[];
+    }>(adminAccessToken, {
+      body: {
+        data: [
+          { courseId: 4, userId },
+          { courseId: 3, label: 'Already bookmarked', userId }
+        ]
+      },
+      method: HttpMethod.POST,
+      path: '/bulk'
+    });
+    expect(status).toEqual(HttpStatus.CREATED);
+    expect(body.result).toEqual([
+      { courseId: 4, userId },
+      { courseId: 3, userId }
+    ]);
+    expect(await getStoredCourseBookmarks(client, userId)).toEqual({
+      library: {
+        bookmarks: [
+          { courseId: 1, userId },
+          { courseId: 2, userId },
+          { courseId: 3, userId },
+          { courseId: 4, userId }
+        ]
+      },
+      userId
+    });
+  });
+  it('should bulk create courses with generated ids in the Redis cluster and sentinel modules', async () => {
+    const data: { courseTypeId: number; name: string }[] = [];
+    for (let i = 0; i < 10; i++) {
+      data.push({ courseTypeId: 3, name: `Bulk course ${i}` });
+    }
+    for (const moduleCase of REDIS_TOPOLOGY_MODULE_CASES) {
+      const { dataServiceName } = moduleCase;
+      const { body, status } = await requestCoursesWithBody<{
+        result: TestCourse[];
+      }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+        body: { data, dataServices: [dataServiceName] },
+        method: HttpMethod.POST,
+        path: '/bulk'
+      });
+      expect(status).toEqual(HttpStatus.CREATED);
+      const bulkCreatedIds = getCourseIds(body.result, true);
+      expect(bulkCreatedIds).toHaveLength(10);
+      for (const id of bulkCreatedIds) {
+        expect(REDIS_TOPOLOGY_COURSE_IDS).not.toContain(id);
+      }
+      expect(await findAllCourseIds(adminAccessToken, dataServiceName)).toEqual(
+        [...REDIS_TOPOLOGY_COURSE_IDS, ...bulkCreatedIds].sort((a, b) => a - b)
+      );
+    }
+  });
+  it('should store the courses in the stores of the Redis cluster and sentinel modules', async () => {
+    for (const moduleCase of REDIS_TOPOLOGY_MODULE_CASES) {
+      const {
+        dataServiceName,
+        expectedStoreSummary,
+        storeKeyPrefix,
+        topology,
+        useHashmap
+      } = moduleCase;
+      const rawClient =
+        topology === TestRedisTopology.Cluster ? clusterClient : sentinelClient;
+      const storeSummary = useHashmap
+        ? await getRedisHashSummary(rawClient, storeKeyPrefix)
+        : await getRedisKeysSummary(rawClient, storeKeyPrefix);
+      const courseIds = await findAllCourseIds(
+        adminAccessToken,
+        dataServiceName
+      );
+      expect(storeSummary).toEqual({
+        ...expectedStoreSummary,
+        courseCount: courseIds.length
+      });
+    }
   });
 });

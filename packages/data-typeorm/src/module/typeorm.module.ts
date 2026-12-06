@@ -35,7 +35,10 @@ export class TypeORMDBModule {
       moduleRegisterOptions: options.entityModuleRegisterOptions,
       registerOptionsPerModule: options.registerOptionsPerEntityModule
     });
+    let failOnConnectionError = true;
     let lastRetryAt = Date.now();
+    // set by useFactory, which @nestjs/typeorm always runs before dataSourceFactory
+    let nodeCAppLoggerService!: LoggerService;
     return {
       global: true,
       module: moduleClass as DynamicModule['module'],
@@ -45,11 +48,6 @@ export class TypeORMDBModule {
           dataSourceFactory: async (
             dsfOptions: DataSourceOptions | undefined
           ) => {
-            const { failOnConnectionError = true, nodeCAppLoggerService } =
-              (dsfOptions || {}) as {
-                failOnConnectionError?: boolean;
-                nodeCAppLoggerService: LoggerService;
-              };
             let dataSource: DataSource;
             try {
               nodeCAppLoggerService.info(
@@ -80,7 +78,7 @@ export class TypeORMDBModule {
             // example : configProvider.config.data.db
             const {
               database,
-              failOnConnectionError,
+              failOnConnectionError: failOnConnectionErrorSetting,
               host,
               password,
               port,
@@ -90,10 +88,12 @@ export class TypeORMDBModule {
             } = dataConfig[
               moduleName as keyof typeof dataConfig
             ] as AppConfigDataRDB;
+            failOnConnectionError = failOnConnectionErrorSetting !== false;
+            nodeCAppLoggerService = logger;
             const dataSourceOptions: {
               toRetry?: TypeOrmModuleOptions['toRetry'];
             } = {};
-            if (!failOnConnectionError) {
+            if (!failOnConnectionErrorSetting) {
               dataSourceOptions.toRetry = (): boolean => {
                 const now = Date.now();
                 // 1 minute retry interval
@@ -109,11 +109,9 @@ export class TypeORMDBModule {
               database,
               // entities: entities as EntityClassOrSchema[],
               entities,
-              failOnConnectionError,
               host,
               manualInitialization: true,
               name: connectionName,
-              nodeCAppLoggerService: logger,
               password,
               port,
               synchronize: false,

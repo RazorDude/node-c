@@ -98,7 +98,12 @@ To expose a custom method over HTTP, add a custom route to the controller (see [
 
 ## Transactions
 
-Transactions belong to the data layer: RDB services take a `transactionManager` (or `forceTransaction: true`) and Redis services a `transactionId`, both in the public options. Domain services don't have access to the repositories, so logic that needs several writes in one transaction belongs in a data service method, which opens the transaction and passes it down (see [Relational databases](../Data/rdb.md#transactions)). A transaction never spans several data services.
+RDB data services take a `transactionManager` and Redis data services a `transactionId` in their public options, and both open a transaction with `forceTransaction: true`.
+
+Writes to several data services that must succeed or fail together are business logic, so they belong in the domain service. RDB and Redis data services have a public `transaction(run)` method: the domain service opens the transaction with it and passes what `run` receives (the `transactionManager` for RDB, the `transactionId` for Redis) to every data service call inside `run`. It works with all the data services of the same data module (see [Relational databases](../Data/rdb.md#transactions) and [Redis / Valkey](../Data/redis.md#transactions)).
+
+> [!IMPORTANT]
+> The domain service reaches the storage only through its data services' public methods. It never uses a repository or a store, and data services never inject each other. A data service that calls another one is the start of a circular dependency, and it hides business logic in the data layer (see [Layers and modules](./layers.md#encapsulation)).
 
 ---
 

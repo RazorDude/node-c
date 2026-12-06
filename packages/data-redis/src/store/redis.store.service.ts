@@ -20,12 +20,19 @@ import { Constants } from '../common/definitions/common.constants.js';
 import {
   GetOptions,
   RedisConnectionSettings,
+  RedisHashFieldTTLCommand,
+  RedisStoreTransaction,
   ScanOptions,
   ScanValue,
   SetOptions,
   StoreDeleteOptions
 } from './redis.store.definitions.js';
 
+const BITS_IN_A_BYTE = 8;
+const CLUSTER_HASH_SLOT_COUNT = 16_384;
+const CRC16_HIGH_BIT = 0x80_00;
+const CRC16_MASK = 0xff_ff;
+const CRC16_POLYNOMIAL = 0x10_21;
 const DEFAULT_REDIS_SERVER_PORT = 6379;
 const DEFAULT_SENTINEL_MASTER_NAME = 'mymaster';
 const DEFAULT_SENTINEL_ROLE = 'master';
@@ -37,11 +44,11 @@ const RETRY_INTERVAL_MS = 60_000;
 // TODO: support sets
 @Injectable()
 export class RedisStoreService {
+  protected clusterMode: boolean;
   protected defaultTTL?: number;
   protected storeDelimiter: string;
   protected storeKey: string;
-  // a transaction is removed when it ends
-  protected transactions: GenericObject<ChainableCommander | undefined>;
+  protected transactions: GenericObject<RedisStoreTransaction | undefined>;
   protected useHashmap: boolean;
 
   constructor(
@@ -52,13 +59,19 @@ export class RedisStoreService {
     protected dataModuleName: string,
     protected logger: LoggerService
   ) {
-    const { defaultTTL, storeDelimiter, storeKey, useHashmap } = configProvider
-      .config.data[dataModuleName] as AppConfigDataNoSQL;
+    const { clusterMode, defaultTTL, storeDelimiter, storeKey, useHashmap } =
+      configProvider.config.data[dataModuleName] as AppConfigDataNoSQL;
+    this.clusterMode = Boolean(clusterMode);
     this.defaultTTL = defaultTTL;
     this.storeDelimiter = storeDelimiter || Constants.DEFAULT_STORE_DELIMITER;
     this.storeKey = storeKey;
     this.transactions = {};
     this.useHashmap = typeof useHashmap === 'undefined' ? true : useHashmap;
+  }
+
+  // the queued commands are only sent to the server on exec, so dropping them discards the transaction
+  abortTransaction(transactionId: string): void {
+    delete this.transactions[transactionId];
   }
 
   protected static async connectClient(
@@ -235,7 +248,10 @@ export class RedisStoreService {
 
   createTransaction(): string {
     const transactionId = uuid();
-    this.transactions[transactionId] = this.client.multi();
+    this.transactions[transactionId] = {
+      commanders: new Map(),
+      values: new Map()
+    };
     return transactionId;
   }
 
@@ -243,69 +259,128 @@ export class RedisStoreService {
     handle: string | string[],
     options?: StoreDeleteOptions
   ): Promise<number> {
-    const { client, storeDelimiter, storeKey, transactions, useHashmap } = this;
+    const { client, clusterMode, storeKey, useHashmap } = this;
     const { transactionId } = options || ({} as StoreDeleteOptions);
     const handles = Array.isArray(handle) ? handle : [handle];
     if (transactionId) {
-      const transaction = transactions[transactionId];
-      if (!transaction) {
-        throw new ApplicationError(
-          `[RedisStoreService][Error]: Transaction with id "${transactionId}" not found.`
+      const transactionValues = this.getTransaction(transactionId).values;
+      // the transaction runs in endTransaction, so the count is of the entries that exist when the command is queued
+      const existencePromises: Promise<boolean>[] = [];
+      for (const handleItem of handles) {
+        const queuedValue = transactionValues.get(handleItem);
+        existencePromises.push(
+          typeof queuedValue === 'undefined'
+            ? this.get<boolean>(handleItem, { withValues: false })
+            : Promise.resolve(queuedValue !== null)
         );
-      }
-      transactions[transactionId] = useHashmap
-        ? transaction.hdel(storeKey, ...handles)
-        : transaction.del(
-            handles.map(
-              (handleItem) => `${storeKey}${storeDelimiter}${handleItem}`
-            )
+        transactionValues.set(handleItem, null);
+        if (useHashmap) {
+          this.getTransactionCommander(transactionId, storeKey).hdel(
+            storeKey,
+            handleItem
           );
-      // TODO: return the actual amount
-      return 0;
+          continue;
+        }
+        const key = this.getFullKey(handleItem);
+        this.getTransactionCommander(transactionId, key).del(key);
+      }
+      let count = 0;
+      const existenceResults = await Promise.all(existencePromises);
+      for (const exists of existenceResults) {
+        count += Number(exists);
+      }
+      return count;
     }
-    return useHashmap
-      ? await client.hdel(storeKey, ...handles)
-      : await client.del(
-          handles.map(
-            (handleItem) => `${storeKey}${storeDelimiter}${handleItem}`
-          )
-        );
+    if (useHashmap) {
+      return await client.hdel(storeKey, ...handles);
+    }
+    const keys: string[] = [];
+    for (const handleItem of handles) {
+      keys.push(this.getFullKey(handleItem));
+    }
+    if (!clusterMode) {
+      return await client.del(keys);
+    }
+    const keysBySlot = new Map<number, string[]>();
+    for (const key of keys) {
+      const slot = this.getHashSlot(key);
+      const slotKeys = keysBySlot.get(slot) || [];
+      slotKeys.push(key);
+      keysBySlot.set(slot, slotKeys);
+    }
+    const deletePromises: Promise<number>[] = [];
+    const slotKeyGroups = keysBySlot.values();
+    for (const slotKeys of slotKeyGroups) {
+      deletePromises.push(client.del(slotKeys));
+    }
+    const deletedCounts = await Promise.all(deletePromises);
+    let deletedCount = 0;
+    for (const count of deletedCounts) {
+      deletedCount += count;
+    }
+    return deletedCount;
   }
 
   async endTransaction(transactionId: string): Promise<void> {
-    const { transactions } = this;
-    const transaction = transactions[transactionId];
-    if (!transaction) {
+    const { commanders } = this.getTransaction(transactionId);
+    delete this.transactions[transactionId];
+    const execPromises: Promise<[Error | null, unknown][] | null>[] = [];
+    const groupKeys: (number | string)[] = [];
+    for (const transactionEntry of commanders) {
+      const [groupKey, commander] = transactionEntry;
+      execPromises.push(commander.exec());
+      groupKeys.push(groupKey);
+    }
+    const execResults = await Promise.all(execPromises);
+    const failedGroupKeys: (number | string)[] = [];
+    for (let i = 0; i < execResults.length; i++) {
+      // EXEC only returns null when a WATCHed key changed, and the store never uses WATCH
+      const execResult = execResults[i]!;
+      for (const commandResult of execResult) {
+        const [commandError] = commandResult;
+        if (commandError) {
+          failedGroupKeys.push(groupKeys[i]);
+          break;
+        }
+      }
+    }
+    if (failedGroupKeys.length > 0) {
       throw new ApplicationError(
-        `[RedisStoreService][Error]: Transaction with id "${transactionId}" not found.`
+        `[RedisStoreService][Error]: Transaction with id "${transactionId}" failed for the ${this.clusterMode ? 'hash slots' : 'store'}: ${failedGroupKeys.join(', ')}.`
       );
     }
-    // TODO: how will we know whether it's successful or not?
-    await transaction.exec();
-    delete transactions[transactionId];
   }
 
-  // TODO: support get from transaction data
   async get<Value = unknown>(
     handle: string,
     options?: GetOptions
   ): Promise<Value> {
-    const { client, storeDelimiter, storeKey, useHashmap } = this;
-    const { parseToJSON, withValues } = options || ({} as GetOptions);
+    const { client, storeKey, useHashmap } = this;
+    const { parseToJSON, transactionId, withValues } =
+      options || ({} as GetOptions);
+    const queuedValue = transactionId
+      ? this.getTransaction(transactionId).values.get(handle)
+      : undefined;
     if (withValues || typeof withValues === 'undefined') {
-      const value = useHashmap
-        ? await client.hget(storeKey, handle)
-        : await client.get(`${storeKey}${storeDelimiter}${handle}`);
+      let value = queuedValue;
+      if (typeof value === 'undefined') {
+        value = useHashmap
+          ? await client.hget(storeKey, handle)
+          : await client.get(this.getFullKey(handle));
+      }
       return parseToJSON && typeof value === 'string'
         ? JSON.parse(value)
         : (value as Value);
     }
-    if (useHashmap) {
-      return Boolean(await client.hexists(storeKey, handle)) as Value;
+    let exists = queuedValue !== null;
+    if (typeof queuedValue === 'undefined') {
+      exists = Boolean(
+        useHashmap
+          ? await client.hexists(storeKey, handle)
+          : await client.exists(this.getFullKey(handle))
+      );
     }
-    return Boolean(
-      await client.exists(`${storeKey}${storeDelimiter}${handle}`)
-    ) as Value;
+    return exists as Value;
   }
 
   protected static getConnectionSettings(
@@ -330,6 +405,10 @@ export class RedisStoreService {
     };
   }
 
+  protected getFullKey(handle: string): string {
+    return `${this.storeKey}${this.storeDelimiter}${handle}`;
+  }
+
   // HSCAN returns the fields and their values in one list - field, value, field, value...
   protected getHashFieldsAndValues(fieldsAndValues: string[]): ScanValue[] {
     const values: ScanValue[] = [];
@@ -337,6 +416,23 @@ export class RedisStoreService {
       values.push({ field: fieldsAndValues[i], value: fieldsAndValues[i + 1] });
     }
     return values;
+  }
+
+  // Redis Cluster's hash slot of a key: the CRC16 (XMODEM) of its hash tag, or of the whole key, modulo 16384
+  protected getHashSlot(key: string): number {
+    const tagStart = key.indexOf('{');
+    const tagEnd = tagStart === -1 ? -1 : key.indexOf('}', tagStart + 1);
+    const hashedKey =
+      tagEnd > tagStart + 1 ? key.slice(tagStart + 1, tagEnd) : key;
+    let crc = 0;
+    for (const byte of Buffer.from(hashedKey)) {
+      crc ^= byte << BITS_IN_A_BYTE;
+      for (let bit = 0; bit < BITS_IN_A_BYTE; bit++) {
+        crc = crc & CRC16_HIGH_BIT ? (crc << 1) ^ CRC16_POLYNOMIAL : crc << 1;
+        crc &= CRC16_MASK;
+      }
+    }
+    return crc % CLUSTER_HASH_SLOT_COUNT;
   }
 
   static getNodeList(
@@ -351,6 +447,43 @@ export class RedisStoreService {
         port: Number.parseInt(portList[hostIndex] || portList[0], 10)
       };
     });
+  }
+
+  // SCAN on a cluster client runs on a single node, so the keys of a cluster are scanned node by node
+  protected getScanClients(): (Redis.default | Cluster)[] {
+    const { client, useHashmap } = this;
+    if (useHashmap || !('nodes' in client)) {
+      return [client];
+    }
+    return client
+      .nodes('master')
+      .sort((node0, node1) =>
+        `${node0.options.host}:${node0.options.port}`.localeCompare(
+          `${node1.options.host}:${node1.options.port}`
+        )
+      );
+  }
+
+  protected getTransaction(transactionId: string): RedisStoreTransaction {
+    const transaction = this.transactions[transactionId];
+    if (!transaction) {
+      throw new ApplicationError(
+        `[RedisStoreService][Error]: Transaction with id "${transactionId}" not found.`
+      );
+    }
+    return transaction;
+  }
+
+  protected getTransactionCommander(
+    transactionId: string,
+    key: string
+  ): ChainableCommander {
+    const { client, clusterMode, storeKey } = this;
+    const { commanders } = this.getTransaction(transactionId);
+    const groupKey = clusterMode ? this.getHashSlot(key) : storeKey;
+    const commander = commanders.get(groupKey) || client.multi();
+    commanders.set(groupKey, commander);
+    return commander;
   }
 
   protected async getValuesForKeys(keys: string[]): Promise<ScanValue[]> {
@@ -378,64 +511,85 @@ export class RedisStoreService {
     return parsedValues;
   }
 
-  // TODO: support scan from transaction data
-  // TODO: optimize this method to reduce branches, ugly conidtional statements and repeatability
   async scan<Values = unknown[]>(
     handle: string,
     options: ScanOptions
-  ): Promise<{ cursor: number; values: Values }> {
+  ): Promise<{ cursor: number; nodeIndex: number; values: Values }> {
     const {
       count,
       cursor: optCursor,
+      nodeIndex: optNodeIndex,
       parseToJSON,
       scanAll,
       withValues
     } = options;
     const getValues = typeof withValues === 'undefined' || withValues === true;
+    const scanClients = this.getScanClients();
+    const lastNodeIndex = scanClients.length - 1;
     const values: ScanValue[] = [];
     let cursor = 0;
+    let nodeIndex = 0;
     if (scanAll) {
       // the non-hashmap full scan doesn't use COUNT
       const scanAllCount = this.useHashmap ? count : undefined;
-      do {
-        const stepData = await this.scanStep({
-          count: scanAllCount,
-          cursor,
-          getValues,
-          handle
-        });
-        cursor = stepData.cursor;
-        values.push(...stepData.values);
-      } while (cursor !== 0);
+      for (const scanClient of scanClients) {
+        do {
+          const stepData = await this.scanStep({
+            client: scanClient,
+            count: scanAllCount,
+            cursor,
+            getValues,
+            handle
+          });
+          cursor = stepData.cursor;
+          values.push(...stepData.values);
+        } while (cursor !== 0);
+      }
     } else {
       if (typeof count === 'undefined') {
         throw new ApplicationError(
           'The "count" options is required when the "findAll" options is not positive.'
         );
       }
-      const stepData = await this.scanStep({
+      nodeIndex = optNodeIndex || 0;
+      let stepData = await this.scanStep({
+        client: scanClients[nodeIndex],
         count,
         cursor: optCursor || 0,
         getValues,
         handle
       });
-      cursor = stepData.cursor;
       values.push(...stepData.values);
+      // a returned cursor of 0 means the end of the scan of all nodes, not only of the current one
+      while (stepData.cursor === 0 && nodeIndex < lastNodeIndex) {
+        nodeIndex++;
+        stepData = await this.scanStep({
+          client: scanClients[nodeIndex],
+          count,
+          cursor: 0,
+          getValues,
+          handle
+        });
+        values.push(...stepData.values);
+      }
+      cursor = stepData.cursor;
     }
     return {
       cursor,
+      nodeIndex,
       values: this.parseScanValues(values, parseToJSON) as Values
     };
   }
 
   protected async scanStep(options: {
+    client: Redis.default | Cluster;
     count?: number;
     cursor: number;
     getValues: boolean;
     handle: string;
   }): Promise<{ cursor: number; values: ScanValue[] }> {
-    const { client, storeDelimiter, storeKey, useHashmap } = this;
-    const { count, cursor, getValues, handle } = options;
+    const { storeKey, useHashmap } = this;
+    const { client, count, cursor, getValues, handle } = options;
     if (useHashmap) {
       const [newCursor, fieldsAndValues] =
         typeof count === 'undefined'
@@ -453,7 +607,7 @@ export class RedisStoreService {
         values: getValues ? this.getHashFieldsAndValues(fieldsAndValues) : []
       };
     }
-    const pattern = `${storeKey}${storeDelimiter}${handle}`;
+    const pattern = this.getFullKey(handle);
     const [newCursor, newKeys] =
       typeof count === 'undefined'
         ? await client.scan(cursor, 'MATCH', pattern)
@@ -464,74 +618,84 @@ export class RedisStoreService {
     };
   }
 
-  // TODO: fix hExpire
-  // TODO: optimize this method to reduce branches, ugly conidtional statements and repeatability
   async set<Entry = unknown>(
     handle: string,
     entry: Entry,
     options?: SetOptions
   ): Promise<void> {
-    const {
-      client,
-      defaultTTL,
-      storeDelimiter,
-      storeKey,
-      transactions,
-      useHashmap
-    } = this;
-    const { transactionId, ttl } = options || ({} as SetOptions);
-    const actualTTL = ttl || defaultTTL;
+    const { client, defaultTTL, storeKey, useHashmap } = this;
+    const { keepTTL, transactionId, ttl } = options || ({} as SetOptions);
+    const actualTTL = keepTTL ? undefined : ttl || defaultTTL;
+    const key = useHashmap ? storeKey : this.getFullKey(handle);
     const valueToSet =
       typeof entry === 'string' ? entry : JSON.stringify(entry);
-    if (transactionId) {
-      const transaction = transactions[transactionId];
-      if (!transaction) {
-        throw new ApplicationError(
-          `[RedisStoreService][Error]: Transaction with id "${transactionId}" not found.`
-        );
-      }
-      if (useHashmap) {
-        transactions[transactionId] = transaction.hset(
-          this.storeKey,
+    const commander = transactionId
+      ? this.getTransactionCommander(transactionId, key)
+      : client.multi();
+    // iovalkey has no methods for the hash field TTL commands, so they're sent with call
+    if (useHashmap) {
+      if (keepTTL) {
+        commander.call(
+          RedisHashFieldTTLCommand.HSetEx,
+          key,
+          'KEEPTTL',
+          'FIELDS',
+          1,
           handle,
           valueToSet
         );
-        // if (actualTTL) {
-        //   transactions[transactionId] = transactions[transactionId].hExpire(this.storeKey, handle, actualTTL, 'NX');
-        // }
       } else {
-        const fullKey = `${storeKey}${storeDelimiter}${handle}`;
-        let updatedTransaction = transaction.set(fullKey, valueToSet);
-        if (actualTTL) {
-          updatedTransaction = updatedTransaction.expire(
-            fullKey,
-            actualTTL,
-            'NX'
-          );
-        }
-        transactions[transactionId] = updatedTransaction;
+        commander.hset(key, handle, valueToSet);
       }
+      if (actualTTL) {
+        commander.call(
+          RedisHashFieldTTLCommand.HExpire,
+          key,
+          actualTTL,
+          'NX',
+          'FIELDS',
+          1,
+          handle
+        );
+      }
+    } else {
+      if (keepTTL) {
+        commander.set(key, valueToSet, 'KEEPTTL');
+      } else {
+        commander.set(key, valueToSet);
+      }
+      if (actualTTL) {
+        commander.expire(key, actualTTL, 'NX');
+      }
+    }
+    if (transactionId) {
+      this.getTransaction(transactionId).values.set(handle, valueToSet);
       return;
     }
-    let result: unknown;
-    if (useHashmap) {
-      result = await client.hset(storeKey, handle, valueToSet);
-      // if (actualTTL) {
-      //   await client.hexpire(storeKey, handle, actualTTL, 'NX');
-      // // await client.expire(storeKey, actualTTL, 'NX');
-      // }
-    } else {
-      const fullKey = `${storeKey}${storeDelimiter}${handle}`;
-      result = await client.set(fullKey, valueToSet);
-      if (actualTTL) {
-        await client.expire(fullKey, actualTTL, 'NX');
+    // EXEC only returns null when a WATCHed key changed, and the store never uses WATCH
+    const execResults = (await commander.exec())!;
+    for (const commandResult of execResults) {
+      const [commandError] = commandResult;
+      if (commandError) {
+        throw new ApplicationError(
+          `[RedisStoreService][Error]: Value not set for handle "${handle}". Error: ${commandError.message}`
+        );
       }
     }
-    // HSET returns the number of added fields, which is 0 when an existing field is overwritten
-    if (useHashmap ? typeof result !== 'number' : result !== 'OK') {
-      throw new ApplicationError(
-        `[RedisStoreService][Error]: Value not set for handle "${handle}". Result: ${String(result)}`
-      );
+  }
+
+  async transaction<Result>(
+    run: (transactionId: string) => Promise<Result>
+  ): Promise<Result> {
+    const transactionId = this.createTransaction();
+    let result: Result;
+    try {
+      result = await run(transactionId);
+    } catch (error) {
+      this.abortTransaction(transactionId);
+      throw error;
     }
+    await this.endTransaction(transactionId);
+    return result;
   }
 }

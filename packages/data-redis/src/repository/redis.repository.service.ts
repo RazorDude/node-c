@@ -56,7 +56,6 @@ export class RedisRepositoryService<Entity> {
   protected _primaryKeysMap: GenericObject<boolean>;
   protected defaultTTL?: number;
   protected defaultIndividualSearchEnabled: boolean;
-  protected experimentalDeletionEnabled = false;
   protected storeDelimiter: string;
   protected validationClass: new () => object;
   protected validationSettings: AppConfigCommonDataNoSQLValidationSettings;
@@ -100,63 +99,97 @@ export class RedisRepositoryService<Entity> {
       settingsPerEntity,
       validationSettings
     } = configProvider.config.data[_dataModuleName] as AppConfigDataNoSQL;
-    const { columns, name: entityName } = schema;
+    const { name: entityName } = schema;
     const settingsForEntity = settingsPerEntity?.[entityName] || {};
-    const columnNames: string[] = [];
-    const innerPrimaryKeys: string[] = [];
-    const innerPrimaryKeysMap: GenericObject<boolean> = {};
-    const primaryKeys: string[] = [];
-    const primaryKeysMap: GenericObject<boolean> = {};
     // registerSchema's metadata is global and breaks the validation of every decorated class, such as the DTOs
     const validationClass = { [entityName]: class {} }[entityName];
-    for (const columnName in columns) {
-      const columnOptions = columns[columnName];
-      const { isInnerPrimary, primary, primaryOrder } = columnOptions;
-      const validationProperties = columnOptions.validationProperties || [];
-      columnNames.push(columnName);
-      if (primary) {
-        if (typeof primaryOrder === 'undefined') {
-          throw new ApplicationError(
-            `At schema "${entityName}", column "${columnName}": the field "primaryOrder" is required for primary key columns.`
-          );
-        }
-        primaryKeys.push(columnName);
-        primaryKeysMap[columnName] = true;
-      } else if (isInnerPrimary) {
-        innerPrimaryKeys.push(columnName);
-        innerPrimaryKeysMap[columnName] = true;
-      }
-      for (const validationItem of validationProperties) {
-        RedisRepositoryService.getValidationDecorator(
-          entityName,
-          columnName,
-          validationItem
-        )(validationClass.prototype, columnName);
-      }
-    }
+    const {
+      columnNames,
+      innerPrimaryKeys,
+      innerPrimaryKeysMap,
+      primaryKeys,
+      primaryKeysMap
+    } = this.parseSchemaColumns(validationClass);
     this._columnNames = columnNames;
     this._innerPrimaryKeys = innerPrimaryKeys;
     this._innerPrimaryKeysMap = innerPrimaryKeysMap;
-    this._primaryKeys = primaryKeys.sort(
-      (columnName0, columnName1) =>
-        columns[columnName0].primaryOrder! - columns[columnName1].primaryOrder!
-    );
+    this._primaryKeys = primaryKeys;
     this._primaryKeysMap = primaryKeysMap;
     this.defaultTTL = settingsForEntity.ttl || defaultTTL;
     const entityDefaultIndividualSearchEnabled =
       settingsForEntity.defaultIndividualSearchEnabled;
-    if (typeof entityDefaultIndividualSearchEnabled !== 'undefined') {
-      this.defaultIndividualSearchEnabled =
-        entityDefaultIndividualSearchEnabled;
-    } else if (typeof defaultIndividualSearchEnabled === 'undefined') {
-      this.defaultIndividualSearchEnabled = false;
-    } else {
-      this.defaultIndividualSearchEnabled = defaultIndividualSearchEnabled;
-    }
+    this.defaultIndividualSearchEnabled = Boolean(
+      typeof entityDefaultIndividualSearchEnabled === 'undefined'
+        ? defaultIndividualSearchEnabled
+        : entityDefaultIndividualSearchEnabled
+    );
     this.storeDelimiter = storeDelimiter || Constants.DEFAULT_STORE_DELIMITER;
     this.validationClass = validationClass;
     this.validationSettings =
       settingsForEntity.validationSettings || validationSettings || {};
+  }
+
+  protected async deleteInnerItems(
+    itemsToDeleteByHandle: Map<string, Entity[]>,
+    transactionId?: string
+  ): Promise<void> {
+    const { schema, store } = this;
+    const { name: entityName, nestedObjectContainerPath } = schema;
+    const nestedFieldOptions = { removeNestedFieldEscapeSign: true };
+    const handlesToDelete: string[] = [];
+    for (const handleEntry of itemsToDeleteByHandle) {
+      const [handle, itemsToDelete] = handleEntry;
+      const storedValue = await store.get<unknown>(handle, {
+        parseToJSON: true,
+        transactionId
+      });
+      if (!storedValue) {
+        continue;
+      }
+      if (!nestedObjectContainerPath) {
+        if (!Array.isArray(storedValue)) {
+          throw new ApplicationError(
+            `[RedisRepositoryService ${entityName}][Delete Error]: The value at the root isn't an array.`
+          );
+        }
+        const remainingItems = this.removeInnerItems(
+          storedValue,
+          itemsToDelete
+        );
+        if (remainingItems.length === 0) {
+          handlesToDelete.push(handle);
+          continue;
+        }
+        await store.set(handle, remainingItems, {
+          keepTTL: true,
+          transactionId
+        });
+        continue;
+      }
+      const { paths, values } = getNested<GenericObject<unknown>[]>(
+        storedValue,
+        nestedObjectContainerPath,
+        nestedFieldOptions
+      );
+      for (let i = 0; i < values.length; i++) {
+        const innerItems = values[i];
+        if (!Array.isArray(innerItems)) {
+          throw new ApplicationError(
+            `[RedisRepositoryService ${entityName}][Delete Error]: The value at ${paths[i]} isn't an array.`
+          );
+        }
+        setNested(
+          storedValue,
+          paths[i],
+          this.removeInnerItems(innerItems, itemsToDelete),
+          nestedFieldOptions
+        );
+      }
+      await store.set(handle, storedValue, { keepTTL: true, transactionId });
+    }
+    if (handlesToDelete.length > 0) {
+      await store.delete(handlesToDelete, { transactionId });
+    }
   }
 
   protected filterItem<Item>(
@@ -167,17 +200,21 @@ export class RedisRepositoryService<Entity> {
     if (typeof item === 'undefined' || item === null) {
       return false;
     }
-    const { keysToSkip, skippableKeysToForceCheck } = options || {};
+    const { keysToCheck, keysToSkip, skippableKeysToForceCheck } =
+      options || {};
+    const keys = Object.keys(keysToCheck || filters);
     let filterResult = true;
-    for (const key in filters) {
+    for (const key of keys) {
       if (keysToSkip?.[key] && !skippableKeysToForceCheck?.[key]) {
         continue;
       }
       const filterValue = filters[key];
       const itemValue = (item as GenericObject<unknown>)[key];
       if (Array.isArray(filterValue)) {
-        // query string filters arrive as strings, while the stored values keep their types,
-        // so compare them as strings - the same way SQL databases coerce the values
+        /*
+         * query string filters arrive as strings, while the stored values keep their types,
+         * so compare them as strings - the same way SQL databases coerce the values
+         */
         let hasMatch = false;
         for (const i in filterValue) {
           if (`${filterValue[i]}` === `${String(itemValue)}`) {
@@ -319,13 +356,15 @@ export class RedisRepositoryService<Entity> {
     return this.findPage<ResultItem>(context, options);
   }
 
-  // findAll logic:
-  // if doing an inidividual search, go through the store keys one by one; all PKs are required;
-  // if doing a wildcard search, iterate a cursor through the whole database until returned to the start
+  /*
+   * findAll logic:
+   * if doing an inidividual search, go through the store keys one by one; all PKs are required;
+   * if doing a wildcard search, iterate a cursor through the whole database until returned to the start
+   */
   protected async findAllItems<ResultItem extends Entity | string>(
     context: RepositoryFindContext
   ): Promise<ResultItem[]> {
-    const { primaryKeys, schema, store } = this;
+    const { primaryKeys, schema, store, storeDelimiter } = this;
     const { name: entityName, storeKey: entityStoreKey } = schema;
     const {
       filters,
@@ -357,7 +396,7 @@ export class RedisRepositoryService<Entity> {
       )) as ResultItem[];
     } else {
       const scanData = await store.scan(
-        `${entityStoreKey}${storeEntityKeys[0] || '*'}`,
+        `${entityStoreKey}${storeEntityKeys[0] || `${storeDelimiter}*`}`,
         {
           parseToJSON: true,
           scanAll: true,
@@ -374,9 +413,11 @@ export class RedisRepositoryService<Entity> {
     }).resultItems;
   }
 
-  // non-findAll logic:
-  // if doing an inidividual search, go through the store keys one by one; all PKs are required;
-  // if doing a wildcard search, iterate a cursor through the whole database until the pagination end is reached
+  /*
+   * non-findAll logic:
+   * if doing an inidividual search, go through the store keys one by one; all PKs are required;
+   * if doing a wildcard search, iterate a cursor through the whole database until the pagination end is reached;
+   */
   protected async findPage<ResultItem extends Entity | string>(
     context: RepositoryFindContext,
     pagination: { page?: number; perPage?: number }
@@ -396,69 +437,66 @@ export class RedisRepositoryService<Entity> {
     // TODO: check whether the above is true nad apply it to findAll if it isn't
     const [storeEntityKey] = storeEntityKeys;
     const count: number = perPage || DEFAULT_PER_PAGE_COUNT;
-    const limit = count + 1;
-    let cursor = (page ? page - 1 : 0) * count;
-    let more = false;
+    const offset = (page ? page - 1 : 0) * count;
+    const limit = offset + count + 1;
+    const getValuesFromResultsOptions = {
+      filters,
+      hasNonPrimaryKeyFilters,
+      primaryKeyFiltersToForceCheck
+    };
     let results: ResultItem[] = [];
-    while (results.length < limit) {
-      let endReached = false;
-      let iterationResults: ResultItem[] = [];
-      // get the base results
-      if (individualSearchEnabled) {
-        const iterationLimit = cursor + limit;
+    if (individualSearchEnabled) {
+      let keyIndex = 0;
+      while (results.length < limit && keyIndex < storeEntityKeys.length) {
+        const iterationLimit = Math.min(
+          keyIndex + limit - results.length,
+          storeEntityKeys.length
+        );
         const iterationPromises: Promise<ResultItem>[] = [];
-        for (let i = cursor; i < iterationLimit; i++) {
-          const key = storeEntityKeys[i];
-          if (!key) {
-            endReached = true;
-            break;
-          }
+        for (let i = keyIndex; i < iterationLimit; i++) {
           iterationPromises.push(
-            store.get(`${entityStoreKey}${key}`, { parseToJSON: true })
+            store.get(`${entityStoreKey}${storeEntityKeys[i]}`, {
+              parseToJSON: true
+            })
           );
         }
-        iterationResults = (await Promise.all(
-          iterationPromises
-        )) as ResultItem[];
-        cursor = iterationLimit;
-      } else {
-        const { cursor: newCursor, values: innerResults } = await store.scan(
+        keyIndex = iterationLimit;
+        results = results.concat(
+          this.getValuesFromResults(
+            await Promise.all(iterationPromises),
+            getValuesFromResultsOptions
+          ).resultItems
+        );
+      }
+    } else {
+      let cursor = 0;
+      let nodeIndex = 0;
+      do {
+        const scanData = await store.scan<ResultItem[]>(
           `${entityStoreKey}${storeEntityKey}`,
           {
             count,
             cursor,
+            nodeIndex,
             parseToJSON: true,
             scanAll: false,
             withValues
           }
         );
-        iterationResults = innerResults as ResultItem[];
-        if (newCursor === 0) {
-          endReached = true;
-        } else {
-          cursor = newCursor;
-        }
-      }
-      // filter the base results by inner keys, as well as retrieve items from arrays and nested items;
-      // the beauty of this approach is that it follows the rules of the pagination regardless of whether
-      // the results are coming from nested items or not
-      results = results.concat(
-        this.getValuesFromResults(iterationResults, {
-          filters,
-          hasNonPrimaryKeyFilters,
-          primaryKeyFiltersToForceCheck
-        }).resultItems
-      );
-      if (endReached) {
-        break;
-      }
+        cursor = scanData.cursor;
+        nodeIndex = scanData.nodeIndex;
+        results = results.concat(
+          this.getValuesFromResults(
+            scanData.values,
+            getValuesFromResultsOptions
+          ).resultItems
+        );
+      } while (cursor !== 0 && results.length < limit);
     }
-    // determine whether this is the end of the pagination
-    if (results.length > count) {
-      more = true;
-      results = results.slice(0, count);
-    }
-    return { items: results, more };
+    return {
+      items: results.slice(offset, offset + count),
+      more: results.length > offset + count
+    };
   }
 
   protected async generatePrimaryKeyValue(
@@ -541,53 +579,50 @@ export class RedisRepositoryService<Entity> {
   protected getValuesFromResults<ResultItem>(
     inputData: ResultItem[],
     options?: GetValuesFromResultsOptions
-  ): { indexes: number[]; resultItems: ResultItem[] } {
+  ): { resultItems: ResultItem[] } {
     const { primaryKeysMap, schema } = this;
     const { isArray, nestedObjectContainerPath } = schema;
-    const {
-      filters,
-      flattenArray,
-      hasNonPrimaryKeyFilters,
-      primaryKeyFiltersToForceCheck
-    } = options || {};
-    const filteredResultIndexes: number[] = [];
+    const { filters, hasNonPrimaryKeyFilters, primaryKeyFiltersToForceCheck } =
+      options || {};
     const filteredResults: ResultItem[] = [];
     let initialResults = [...inputData];
     if (nestedObjectContainerPath) {
-      initialResults = initialResults.map((item) => {
+      const containerValues: unknown[] = [];
+      for (const item of initialResults) {
         if (item && typeof item === 'object' && !(item instanceof Date)) {
-          return getNested(item, nestedObjectContainerPath, {
-            removeNestedFieldEscapeSign: true
-          }).unifiedValue;
+          containerValues.push(
+            ...getNested(item, nestedObjectContainerPath, {
+              removeNestedFieldEscapeSign: true
+            }).values
+          );
+          continue;
         }
-        return item;
-      }) as ResultItem[];
+        containerValues.push(item);
+      }
+      initialResults = containerValues as ResultItem[];
     }
-    // TODO: account for the indexes when flattenning
-    if (isArray && (flattenArray || typeof flattenArray === 'undefined')) {
+    if (isArray) {
       initialResults = initialResults.flat() as ResultItem[];
     }
     if (hasNonPrimaryKeyFilters && filters) {
       // filter by the results' object data
-      initialResults.forEach((resultItem, resultItemIndex) => {
+      initialResults.forEach((resultItem) => {
         const filtered = this.filterItem<ResultItem>(resultItem, filters, {
           keysToSkip: primaryKeysMap,
           skippableKeysToForceCheck: primaryKeyFiltersToForceCheck
         });
         if (filtered) {
-          filteredResultIndexes.push(resultItemIndex);
           filteredResults.push(resultItem);
         }
       });
     } else {
-      initialResults.forEach((resultItem, resultItemIndex) => {
+      initialResults.forEach((resultItem) => {
         if (typeof resultItem !== 'undefined' && resultItem !== null) {
-          filteredResultIndexes.push(resultItemIndex);
           filteredResults.push(resultItem);
         }
       });
     }
-    return { indexes: filteredResultIndexes, resultItems: filteredResults };
+    return { resultItems: filteredResults };
   }
 
   // the primary key values are UUID strings or integers
@@ -598,51 +633,96 @@ export class RedisRepositoryService<Entity> {
     );
   }
 
+  protected parseSchemaColumns(validationClass: new () => object): {
+    columnNames: string[];
+    innerPrimaryKeys: string[];
+    innerPrimaryKeysMap: GenericObject<boolean>;
+    primaryKeys: string[];
+    primaryKeysMap: GenericObject<boolean>;
+  } {
+    const { columns, isArray, name: entityName } = this.schema;
+    const columnNames: string[] = [];
+    const innerPrimaryKeys: string[] = [];
+    const innerPrimaryKeysMap: GenericObject<boolean> = {};
+    const primaryKeys: string[] = [];
+    const primaryKeysMap: GenericObject<boolean> = {};
+    for (const columnName in columns) {
+      const columnOptions = columns[columnName];
+      const { isInnerPrimary, primary, primaryOrder } = columnOptions;
+      const validationProperties = columnOptions.validationProperties || [];
+      columnNames.push(columnName);
+      if (primary) {
+        if (typeof primaryOrder === 'undefined') {
+          throw new ApplicationError(
+            `At schema "${entityName}", column "${columnName}": the field "primaryOrder" is required for primary key columns.`
+          );
+        }
+        primaryKeys.push(columnName);
+        primaryKeysMap[columnName] = true;
+      } else if (isInnerPrimary) {
+        innerPrimaryKeys.push(columnName);
+        innerPrimaryKeysMap[columnName] = true;
+      }
+      for (const validationItem of validationProperties) {
+        RedisRepositoryService.getValidationDecorator(
+          entityName,
+          columnName,
+          validationItem
+        )(validationClass.prototype, columnName);
+      }
+    }
+    if (isArray && innerPrimaryKeys.length === 0) {
+      throw new ApplicationError(
+        `At schema "${entityName}": isArray schemas require at least one isInnerPrimary column.`
+      );
+    }
+    return {
+      columnNames,
+      innerPrimaryKeys,
+      innerPrimaryKeysMap,
+      primaryKeys: primaryKeys.sort(
+        (columnName0, columnName1) =>
+          columns[columnName0].primaryOrder! -
+          columns[columnName1].primaryOrder!
+      ),
+      primaryKeysMap
+    };
+  }
+
   protected async prepare(
-    data: Entity | Entity[],
+    data: Entity,
     options?: PrepareOptions
-  ): Promise<{ data: Entity | Entity[]; storeEntityKey: string }> {
-    const { isArray } = this.schema;
+  ): Promise<{ data: Entity; storeEntityKey: string }> {
     const opt = options || ({} as PrepareOptions);
     const {
       generatePrimaryKeys,
       onConflict: optOnConflict,
+      transactionId,
       validate: optValidate
     } = opt;
     // a string, since an invalid value can come from the options - it's handled below
     const onConflict: string =
       optOnConflict || SaveOptionsOnConflict.ThrowError;
-    let preparedData = ld.cloneDeep(data) as GenericObject | GenericObject[];
-    // TODO: check this, doesn't look right
-    const preparedDataForPrimaryKeyFilters = (
-      isArray && Array.isArray(data) ? data[0] : data
-    ) as GenericObject;
-    // set up the construction of the store keys by primary keys
-    // additionally, perform the generation of primary keys, if doing a create opearation
-    // TODO: this doesn't work properly with isArray
+    let preparedData = ld.cloneDeep(data) as GenericObject;
+    /*
+     * set up the construction of the store keys by primary keys
+     * additionally, perform the generation of primary keys, if doing a create opearation
+     */
     const { allPKValuesExist, generatedValues, storeEntityKey } =
-      await this.preparePrimaryKeys(
-        preparedDataForPrimaryKeyFilters,
-        generatePrimaryKeys
-      );
-    // TODO: this will fail if data is an array
+      await this.preparePrimaryKeys(preparedData, generatePrimaryKeys);
     Object.assign(preparedData, generatedValues);
     if (optValidate) {
-      preparedData = await this.validateItems(preparedData);
+      preparedData = await this.validateItem(preparedData);
     }
-    // TODO: make cases other than SaveOptionsOnConflict.DoNothing work with isArray
-    if (
-      (onConflict !== SaveOptionsOnConflict.DoNothing || isArray) &&
-      allPKValuesExist
-    ) {
+    if (onConflict !== SaveOptionsOnConflict.DoNothing && allPKValuesExist) {
       preparedData = await this.resolveConflict({
-        data,
         onConflict,
         preparedData,
-        storeEntityKey
+        storeEntityKey,
+        transactionId
       });
     }
-    return { data: preparedData as Entity | Entity[], storeEntityKey };
+    return { data: preparedData as Entity, storeEntityKey };
   }
 
   protected async preparePrimaryKeys(
@@ -699,17 +779,43 @@ export class RedisRepositoryService<Entity> {
     };
   }
 
+  protected removeInnerItems(
+    innerItems: GenericObject<unknown>[],
+    itemsToRemove: Entity[]
+  ): GenericObject<unknown>[] {
+    const { innerPrimaryKeysMap } = this;
+    const remainingItems: GenericObject<unknown>[] = [];
+    for (const innerItem of innerItems) {
+      let matches = false;
+      for (const itemToRemove of itemsToRemove) {
+        if (
+          this.filterItem(itemToRemove, innerItem, {
+            keysToCheck: innerPrimaryKeysMap
+          })
+        ) {
+          matches = true;
+          break;
+        }
+      }
+      if (!matches) {
+        remainingItems.push(innerItem);
+      }
+    }
+    return remainingItems;
+  }
+
   protected async resolveConflict(options: {
-    data: Entity | Entity[];
     onConflict: string;
-    preparedData: GenericObject | GenericObject[];
+    preparedData: GenericObject;
     storeEntityKey: string;
-  }): Promise<GenericObject | GenericObject[]> {
-    const { columnNames, schema, store, storeDelimiter } = this;
-    const { isArray, name: entityName, storeKey: entityStoreKey } = schema;
-    const { data, onConflict, preparedData, storeEntityKey } = options;
+    transactionId?: string;
+  }): Promise<GenericObject> {
+    const { schema, store, storeDelimiter } = this;
+    const { name: entityName, storeKey: entityStoreKey } = schema;
+    const { onConflict, preparedData, storeEntityKey, transactionId } = options;
     const fullStoreEntityKey = `${entityStoreKey}${storeDelimiter}${storeEntityKey}`;
-    const hasValue = await store.get<string | undefined>(fullStoreEntityKey, {
+    const hasValue = await store.get<boolean>(fullStoreEntityKey, {
+      transactionId,
       withValues: false
     });
     if (!hasValue) {
@@ -720,78 +826,26 @@ export class RedisRepositoryService<Entity> {
         `[RedisRepositoryService ${entityName}][Unique Error]: An entry already exists for key ${storeEntityKey}.`
       );
     }
-    const existingData = await store.get<
-      GenericObject<unknown> | GenericObject<unknown>[]
-    >(fullStoreEntityKey, {
-      parseToJSON: true
-    });
-    if (onConflict === SaveOptionsOnConflict.Update) {
-      // TODO: make this work using getValuesFromResults
-      return ld.merge(existingData, preparedData);
-    }
-    if (onConflict !== SaveOptionsOnConflict.DoNothing || !isArray) {
+    if (onConflict !== SaveOptionsOnConflict.Update) {
       throw new ApplicationError(
         `[RedisRepositoryService ${entityName}][Execution Error]: ` +
           `Invalid value "${onConflict}" provided for onConflict.`
       );
     }
-    if (Array.isArray(existingData) && existingData.length > 0) {
-      const innerFilters: GenericObject = {};
-      columnNames.forEach((fieldName) => {
-        const fieldValue = data[fieldName as keyof typeof data];
-        if (
-          typeof fieldValue !== 'undefined' &&
-          fieldValue !== null &&
-          (typeof fieldValue !== 'string' || fieldValue.length)
-        ) {
-          innerFilters[fieldName] = fieldValue;
-        }
-      });
-      if (Object.keys(innerFilters).length === 0) {
-        throw new ApplicationError(
-          `[RedisRepositoryService ${entityName}][Execution Error]: ` +
-            'Inner filters are required when search inside nested arrays.'
-        );
-      }
-      const innerData = this.getValuesFromResults(existingData, {
-        filters: innerFilters,
-        flattenArray: false
-      });
-      if (innerData.resultItems.length > 0) {
-        innerData.resultItems.forEach((resultItem, resultItemIndex) => {
-          ld.set(existingData, innerData.indexes[resultItemIndex], resultItem);
-        });
-        return existingData;
-      }
-      return existingData.concat(
-        Array.isArray(preparedData) ? preparedData : [preparedData]
-      );
-    }
-    // WARNING: this disregards the current values if they're not an array
-    if (!Array.isArray(preparedData)) {
-      return [preparedData];
-    }
-    return preparedData;
+    const existingData = await store.get<GenericObject<unknown>>(
+      fullStoreEntityKey,
+      { parseToJSON: true, transactionId }
+    );
+    return ld.merge(existingData, preparedData);
   }
 
   async save<ResultItem extends Entity | string = Entity>(
     data: Entity | Entity[],
     options?: SaveOptions
   ): Promise<ResultItem[]> {
-    const {
-      defaultTTL,
-      experimentalDeletionEnabled,
-      innerPrimaryKeys,
-      primaryKeysMap,
-      schema,
-      store,
-      storeDelimiter
-    } = this;
-    const {
-      isArray,
-      nestedObjectContainerPath,
-      storeKey: entityStoreKey
-    } = schema;
+    const { defaultTTL, schema, store, storeDelimiter } = this;
+    const { isArray, storeKey: entityStoreKey } = schema;
+    const actualOptions = options || ({} as SaveOptions);
     const {
       delete: optDelete,
       generatePrimaryKeys,
@@ -799,7 +853,7 @@ export class RedisRepositoryService<Entity> {
       transactionId,
       ttl,
       validate: performValidation
-    } = options || ({} as SaveOptions);
+    } = actualOptions;
     const actualData = Array.isArray(data) ? data : [data];
     if (optDelete) {
       const prepareOptions: PrepareOptions = {
@@ -808,110 +862,41 @@ export class RedisRepositoryService<Entity> {
         validate: false
       };
       const deleteKeys: string[] = [];
-      for (const i in actualData) {
-        deleteKeys.push(
-          `${entityStoreKey}${storeDelimiter}${(await this.prepare(actualData[i], prepareOptions)).storeEntityKey}`
-        );
+      const itemsToDeleteByKey = new Map<string, Entity[]>();
+      for (const item of actualData) {
+        const key = `${entityStoreKey}${storeDelimiter}${(await this.prepare(item, prepareOptions)).storeEntityKey}`;
+        const keyItems = itemsToDeleteByKey.get(key) || [];
+        keyItems.push(item);
+        itemsToDeleteByKey.set(key, keyItems);
+        deleteKeys.push(key);
       }
-      // delete from arrays and nestedObjects;
-      // this is kind of a repeat of find, but with the key paths included and with dedicated
-      // filtering by inner primary keys
-      if (
-        experimentalDeletionEnabled &&
-        (isArray || nestedObjectContainerPath) &&
-        innerPrimaryKeys.length > 0 &&
-        deleteKeys.length > 0
-      ) {
-        const results = await Promise.all(
-          deleteKeys.map((key) =>
-            store.get<ResultItem>(key, { parseToJSON: true })
-          )
-        );
-        // const deletePromises: Promise<unknown>[] = [];
-        const newResults: ResultItem[] = [];
-        results.forEach((resultItem, resultItemIndex) => {
-          if (
-            !resultItem ||
-            typeof resultItem !== 'object' ||
-            resultItem instanceof Date
-          ) {
-            newResults.push(resultItem);
-            return;
-          }
-          let innerPaths: string[] = [];
-          let innerValues: ResultItem[] = [];
-          if (nestedObjectContainerPath) {
-            const { paths, values } = getNested(
-              resultItem,
-              nestedObjectContainerPath,
-              {
-                removeNestedFieldEscapeSign: true
-              }
-            );
-            innerPaths = paths;
-            innerValues = values as ResultItem[];
-            // TODO: combine with isArray
-          } else if (isArray) {
-            innerValues = resultItem as ResultItem[];
-          } else {
-            innerValues = [resultItem];
-          }
-          // TODO: complete this logic
-          innerValues.forEach((innerValue, innerValueIndex) => {
-            const shouldDelete = this.filterItem<ResultItem>(
-              innerValue,
-              actualData[resultItemIndex] as GenericObject<unknown>,
-              {
-                keysToSkip: primaryKeysMap
-              }
-            );
-            if (!shouldDelete) {
-              return;
-            }
-            if (innerPaths[innerValueIndex]) {
-              setNested(
-                results[resultItemIndex],
-                innerPaths[innerValueIndex],
-                undefined,
-                {
-                  removeNestedFieldEscapeSign: true
-                }
-              );
-              return;
-            }
-            if (isArray) {
-              setNested(
-                results,
-                `${resultItemIndex}`,
-                (resultItem as ResultItem[]).splice(innerValueIndex, 1),
-                {
-                  removeNestedFieldEscapeSign: true
-                }
-              );
-              return;
-            }
-            results.splice(resultItemIndex, 1);
-          });
-        });
+      if (deleteKeys.length === 0) {
         return [];
       }
-      // default use case - regular people storing regular objects in redis
-      if (deleteKeys.length > 0) {
+      if (isArray) {
+        await this.deleteInnerItems(itemsToDeleteByKey, transactionId);
+      } else {
         await store.delete(deleteKeys, { transactionId });
       }
       return deleteKeys as ResultItem[];
     }
-    // TODO: create and update in arrays and nestedObjects
+    if (isArray) {
+      return (await this.saveInnerItems(
+        actualData,
+        actualOptions
+      )) as ResultItem[];
+    }
     // TODO: differenatiate between create and update based on generatePrimaryKeys
     const prepareOptions: PrepareOptions = {
       generatePrimaryKeys,
       onConflict,
+      transactionId,
       validate: performValidation
     };
-    let results: Entity[] = [];
-    if (isArray) {
+    const results: Entity[] = [];
+    for (const item of actualData) {
       const { data: validatedEntity, storeEntityKey } = await this.prepare(
-        actualData,
+        item,
         prepareOptions
       );
       await store.set(
@@ -922,25 +907,131 @@ export class RedisRepositoryService<Entity> {
           ttl: ttl || defaultTTL
         }
       );
-      results = validatedEntity as Entity[];
-    } else {
-      for (const i in actualData) {
-        const { data: validatedEntity, storeEntityKey } = await this.prepare(
-          actualData[i],
-          prepareOptions
-        );
-        await store.set(
-          `${entityStoreKey}${storeDelimiter}${storeEntityKey}`,
-          validatedEntity,
-          {
-            transactionId,
-            ttl: ttl || defaultTTL
-          }
-        );
-        results.push(validatedEntity as Entity);
-      }
+      results.push(validatedEntity);
     }
     return results as ResultItem[];
+  }
+
+  protected saveInnerItem(
+    storedValue: unknown,
+    item: Entity,
+    onConflict?: SaveOptionsOnConflict
+  ): unknown {
+    const { innerPrimaryKeysMap, schema } = this;
+    const { name: entityName, nestedObjectContainerPath } = schema;
+    const nestedFieldOptions = { removeNestedFieldEscapeSign: true };
+    let paths = [''];
+    let values: unknown[] = [storedValue];
+    if (nestedObjectContainerPath) {
+      ({ paths, values } = getNested(
+        storedValue,
+        nestedObjectContainerPath,
+        nestedFieldOptions
+      ));
+    }
+    const newItemPaths: string[] = [];
+    for (let i = 0; i < values.length; i++) {
+      const innerItems = values[i];
+      const innerItemsLocation = paths[i] || 'the root';
+      const pathPrefix = paths[i] ? `${paths[i]}.` : '';
+      if (!Array.isArray(innerItems)) {
+        throw new ApplicationError(
+          `[RedisRepositoryService ${entityName}][Save Error]: The value at ${innerItemsLocation} isn't an array.`
+        );
+      }
+      for (let j = 0; j < innerItems.length; j++) {
+        const innerItem = innerItems[j];
+        if (
+          !this.filterItem(item, innerItem, {
+            keysToCheck: innerPrimaryKeysMap
+          })
+        ) {
+          continue;
+        }
+        if (onConflict === SaveOptionsOnConflict.Update) {
+          const updatedItem = ld.merge({}, innerItem, item);
+          setNested(
+            storedValue,
+            `${pathPrefix}${j}`,
+            updatedItem,
+            nestedFieldOptions
+          );
+          return updatedItem;
+        }
+        if (onConflict === SaveOptionsOnConflict.DoNothing) {
+          return innerItem;
+        }
+        throw new ApplicationError(
+          `[RedisRepositoryService ${entityName}][Unique Error]: An inner item with the same inner primary keys already exists at ${innerItemsLocation}.`
+        );
+      }
+      newItemPaths.push(`${pathPrefix}${innerItems.length}`);
+    }
+    if (newItemPaths.length > 1) {
+      throw new ApplicationError(
+        `[RedisRepositoryService ${entityName}][Save Error]: The item can't be created, since the nested object container path matches ${newItemPaths.length} arrays.`
+      );
+    }
+    if (newItemPaths.length === 1) {
+      setNested(storedValue, newItemPaths[0], item, nestedFieldOptions);
+      return item;
+    }
+    if (
+      !nestedObjectContainerPath ||
+      !setNested(
+        storedValue,
+        nestedObjectContainerPath,
+        [item],
+        nestedFieldOptions
+      )
+    ) {
+      throw new ApplicationError(
+        `[RedisRepositoryService ${entityName}][Save Error]: The inner item array at ${nestedObjectContainerPath} can't be created.`
+      );
+    }
+    return item;
+  }
+
+  protected async saveInnerItems(
+    items: Entity[],
+    options: SaveOptions
+  ): Promise<unknown[]> {
+    const { defaultTTL, schema, store, storeDelimiter } = this;
+    const { nestedObjectContainerPath, storeKey: entityStoreKey } = schema;
+    const { onConflict, transactionId, ttl, validate } = options;
+    const prepareOptions: PrepareOptions = {
+      generatePrimaryKeys: false,
+      onConflict: SaveOptionsOnConflict.DoNothing,
+      validate
+    };
+    const itemsByHandle = new Map<string, Entity[]>();
+    for (const item of items) {
+      const { data: preparedItem, storeEntityKey } = await this.prepare(
+        item,
+        prepareOptions
+      );
+      const handle = `${entityStoreKey}${storeDelimiter}${storeEntityKey}`;
+      const handleItems = itemsByHandle.get(handle) || [];
+      handleItems.push(preparedItem);
+      itemsByHandle.set(handle, handleItems);
+    }
+    const savedItems: unknown[] = [];
+    for (const handleEntry of itemsByHandle) {
+      const [handle, handleItems] = handleEntry;
+      const storedValue = await store.get<unknown>(handle, {
+        parseToJSON: true,
+        transactionId
+      });
+      const valueToSave = storedValue || (nestedObjectContainerPath ? {} : []);
+      for (const item of handleItems) {
+        savedItems.push(this.saveInnerItem(valueToSave, item, onConflict));
+      }
+      await store.set(handle, valueToSave, {
+        transactionId,
+        ttl: ttl || defaultTTL
+      });
+    }
+    return savedItems;
   }
 
   protected async syncIncrementIndex(
@@ -958,57 +1049,56 @@ export class RedisRepositoryService<Entity> {
     }
   }
 
-  protected async validateItems(
-    preparedData: GenericObject | GenericObject[]
-  ): Promise<GenericObject | GenericObject[]> {
+  async transaction<Result>(
+    run: (transactionId: string) => Promise<Result>
+  ): Promise<Result> {
+    return await this.store.transaction(run);
+  }
+
+  protected async validateItem(
+    itemToValidate: GenericObject
+  ): Promise<GenericObject> {
     const { columns, name: entityName } = this.schema;
     const {
       forbidUnknownValues,
       throwErrorOnExtraProperies,
       whitelistProperties
     } = this.validationSettings;
-    const itemsToValidate = Array.isArray(preparedData)
-      ? preparedData
-      : [preparedData];
-    const validatedItems: GenericObject[] = [];
-    for (const itemToValidate of itemsToValidate) {
-      // class-validator's whitelisting would also reject the fields of the nested objects
-      const extraProperties: string[] = [];
-      for (const key in itemToValidate) {
-        if (!Object.hasOwn(columns, key)) {
-          extraProperties.push(key);
-        }
+    // class-validator's whitelisting would also reject the fields of the nested objects
+    const extraProperties: string[] = [];
+    for (const key in itemToValidate) {
+      if (!Object.hasOwn(columns, key)) {
+        extraProperties.push(key);
       }
-      if (throwErrorOnExtraProperies && extraProperties.length > 0) {
-        throw new ApplicationError(
-          `[RedisRepositoryService ${entityName}][Validation Error]: The properties ${extraProperties.join(', ')} aren't columns of the schema.`
-        );
-      }
-      const instance = Object.assign(
-        new this.validationClass(),
-        whitelistProperties
-          ? ld.omit(itemToValidate, extraProperties)
-          : itemToValidate
-      );
-      const validationErrors = await validate(instance, {
-        forbidUnknownValues
-      });
-      if (validationErrors.length > 0) {
-        let validationErrorMessages = '';
-        for (const validationError of validationErrors) {
-          validationErrorMessages += validationError.toString(
-            false,
-            false,
-            '',
-            true
-          );
-        }
-        throw new ApplicationError(
-          `[RedisRepositoryService ${entityName}][Validation Error]: ${validationErrorMessages}`
-        );
-      }
-      validatedItems.push({ ...instance });
     }
-    return Array.isArray(preparedData) ? validatedItems : validatedItems[0];
+    if (throwErrorOnExtraProperies && extraProperties.length > 0) {
+      throw new ApplicationError(
+        `[RedisRepositoryService ${entityName}][Validation Error]: The properties ${extraProperties.join(', ')} aren't columns of the schema.`
+      );
+    }
+    const instance = Object.assign(
+      new this.validationClass(),
+      whitelistProperties
+        ? ld.omit(itemToValidate, extraProperties)
+        : itemToValidate
+    );
+    const validationErrors = await validate(instance, {
+      forbidUnknownValues
+    });
+    if (validationErrors.length > 0) {
+      let validationErrorMessages = '';
+      for (const validationError of validationErrors) {
+        validationErrorMessages += validationError.toString(
+          false,
+          false,
+          '',
+          true
+        );
+      }
+      throw new ApplicationError(
+        `[RedisRepositoryService ${entityName}][Validation Error]: ${validationErrorMessages}`
+      );
+    }
+    return { ...instance };
   }
 }

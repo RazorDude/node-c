@@ -25,11 +25,15 @@ Checklists for working with the data layer. See the [main AI guide](../ai-guide.
 | include (joins) | yes | no | no |
 | soft delete | yes, if the entity has a deleted column | no | no |
 
+## Encapsulation
+
+The data service encapsulates its repository, and the repository encapsulates the store. A data service uses only its own repository - never the store - and never injects another data service. Logic that combines several data services, including a transaction across them, belongs in a domain service (see [Layers and modules](../Overview/layers.md#encapsulation)).
+
 ## Before adding an entity
 
 1. Follow the export name suffixes - `...Entity` (TypeORM schema), `...Module`, `...Service` - and export all of them from the data module's index file.
 2. TypeORM: use `EntitySchema`, spread `DBEntitySchema.columns` for the shared columns, and give the entity a `name` - other entities' relations target it.
-3. Redis: every primary key needs `primaryOrder`. Set `useHashmap: false` on the data module if items must expire.
+3. Redis: every primary key needs `primaryOrder`. If items must expire on a server older than Redis 7.4 / Valkey 9.0, set `useHashmap: false` on the data module, since hash field TTLs need `HEXPIRE`.
 4. ClickHouse: create the table yourself - there are no migrations - and list every column you filter or sort by in the schema.
 5. Rebuild and generate the datasource files before generating a migration.
 

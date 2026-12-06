@@ -54,6 +54,12 @@ flowchart TD
 > [!TIP]
 > Additional services get a deep copy of the options, so changes the first service makes to them don't leak into the others.
 
+## Original items that a subclass needs
+
+A domain service subclass can need the deleted items for its own logic, such as cleaning up other data after a delete. It then calls `super.delete` with `returnOriginalItems: true` and passes its result and the caller's options to the protected `omitUnrequestedOriginalItems(deleteResult, requestOptions)` before returning it. The method removes `originalItems` from `result` unless the caller set `returnOriginalItems`, and from each entry of `resultsByService` unless the caller set it at the top level or in that service's `optionsOverridesByService` entry. This keeps the found items, and the relation data that an RDB delete loads for its filters, out of responses that didn't ask for them. The reference app's delegated courses domain service does this when deleting courses through the main service.
+
+`returnOriginalItems` also gives `filterByFirstServiceResultFields` the first service's items, so forcing it makes that option work for the additional services of the delete.
+
 All three options can also come from the REST API's request body or query string (see [Controllers](../Overview/controllers.md)). For a complete example with a Redis cache, see the [Caching recipe](../Recipes/caching.md).
 
 ---

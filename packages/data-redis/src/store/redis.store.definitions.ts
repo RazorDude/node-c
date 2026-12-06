@@ -1,7 +1,10 @@
 import { AppConfigDataNoSQL } from '@node-c/core';
 
+import { ChainableCommander } from 'ioredis';
+
 export interface GetOptions {
   parseToJSON?: boolean;
+  transactionId?: string;
   withValues?: boolean;
 }
 
@@ -14,13 +17,28 @@ export interface RedisConnectionSettings {
   user?: string;
 }
 
+export enum RedisHashFieldTTLCommand {
+  HExpire = 'HEXPIRE',
+  HSetEx = 'HSETEX'
+}
+
 export interface RedisStoreModuleOptions {
   dataModuleName: string;
+}
+
+export interface RedisStoreTransaction {
+  commanders: Map<number | string, ChainableCommander>;
+  /*
+   * the commands only run when the transaction ends, so the reads inside it get the queued values from here
+   * (null for a deleted handle)
+   */
+  values: Map<string, string | null>;
 }
 
 export interface ScanOptions {
   count?: number;
   cursor?: number;
+  nodeIndex?: number;
   parseToJSON?: boolean;
   scanAll?: boolean;
   withValues?: boolean;
@@ -32,6 +50,7 @@ export interface ScanValue {
 }
 
 export interface SetOptions {
+  keepTTL?: boolean;
   transactionId?: string;
   ttl?: number;
 }

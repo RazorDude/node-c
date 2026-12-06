@@ -1,11 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { ConfigProviderService, LoggerService } from '@node-c/core';
-import {
-  RedisEntityService,
-  RedisRepositoryService,
-  RedisStoreService
-} from '@node-c/data-redis';
+import { RedisEntityService, RedisRepositoryService } from '@node-c/data-redis';
 
 import { DataCacheStandaloneToken } from './tokens.entity.js';
 
@@ -14,9 +10,8 @@ export class DataCacheStandaloneTokensEntityService extends RedisEntityService<D
   constructor(
     configProvider: ConfigProviderService,
     logger: LoggerService,
-    repository: RedisRepositoryService<DataCacheStandaloneToken>,
-    store: RedisStoreService
+    repository: RedisRepositoryService<DataCacheStandaloneToken>
   ) {
-    super(configProvider, logger, repository, store);
+    super(configProvider, logger, repository);
   }
 }

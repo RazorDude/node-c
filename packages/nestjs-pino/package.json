@@ -1,6 +1,6 @@
 {
   "name": "@node-c/nestjs-pino",
-  "version": "1.0.0-beta9",
+  "version": "1.0.0-beta10",
   "license": "MIT",
   "main": "./dist/index.js",
   "description": "Identical copy of nestjs-pino 5.2.0 with an ESM build.",

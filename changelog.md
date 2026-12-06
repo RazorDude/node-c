@@ -1,3 +1,57 @@
+# 1.0.0-beta10
+- Common
+  - Vulnerability fixes, based on npm audit.
+- `apps/test`
+  - Added e2e tests for the deletion of a single token from a user's stored tokens, and of the stored tokens when the last one is deleted.
+  - Added the `courseBookmarks` Redis entity to the `cacheHashmap` data module, with each user's bookmarks in the `library.bookmarks` array of the user's stored value, and the `bulkCreate`, `create`, `delete`, `find` and `update` routes of `/courseBookmarks` on the delegated course platform API, with their permission seed. Added e2e tests for creating (including bulk creates and stored values without a single array at the path), updating, finding and deleting the bookmarks while keeping the rest of the stored value and its TTL.
+  - Added the `courseLibrary` Redis entity to the `cacheHashmap` data module: the whole stored value of a user's library, which holds the bookmarks. Both entities use the `courseLibraries` store key.
+    - The `courseBookmarks` domain service of the delegated course platform writes the user's library, with the `userId` at its root, through the `courseLibrary` data service, in the same Redis transaction as each `create` and `bulkCreate`.
+    - A bookmarks `bulkCreate` imports the bookmarks: the courses that are already bookmarked keep their bookmarks as they are (`onConflict: doNothing`).
+    - Deleting courses through the main data service of the delegated courses domain (with any filters) updates the libraries in one transaction, through the `removeBookmarksOfCourses` method of the `courseBookmarks` domain service. The courses domain service forces `returnOriginalItems` on these deletes, so the deleted courses are the items that the delete found in its own transaction, and removes the original items that the caller didn't ask for from the response. The library transaction resets the libraries whose last opened course is deleted, removes the deleted courses from the bookmarks, and drops the libraries left without data.
+    - Added e2e tests for the import and the library updates.
+  - Creating a course through the delegated courses domain creates the lessons in its `lessons` that have no `id` with one bulk create of the lessons data service, in the same DB transaction as the course, and links them to the course with the existing lessons. Added e2e tests for the create, and for a failed course create that leaves no new lessons.
+  - Added the `startWithRedisSchemaVariant` startup script and an e2e test for an `isArray` schema without `isInnerPrimary` columns.
+  - Every spec has a single `describe` block, without nested ones. The pagination tests of spec 02 are defined by a function that the block calls.
+  - Added the `cacheCluster`, `cacheClusterHashmap`, `cacheSentinel`, `cacheSentinelHashmap` and `cacheSentinelReplica` data modules, which run the courses cache against a Valkey cluster and a Valkey Sentinel setup. They require the new `DATA_CACHE_CLUSTER*` and `DATA_CACHE_SENTINEL*` environment variables.
+  - Added e2e tests for the reads and writes of the Redis entity service in cluster and sentinel mode, for the replica reads and rejected replica writes, and for a Sentinel failover. They are in the create, bulk create, update and delete specs (02, 04, 06 and 07).
+  - Added e2e tests for the pagination and the `totalCount` of the Redis entity service, in key and hashmap mode, with individual and wildcard search.
+  - The global setup flushes the cluster masters and the Sentinel primary.
+- `packages/core`
+  - BREAKING: The CRUD methods of `DataEntityService` (`bulkCreate`, `count`, `create`, `delete`, `find`, `findOne` and `update`) are abstract, instead of throwing a "not implemented" error.
+  - `DataEntityService.getEntityName` returns the entity's name, so the errors of `DomainEntityService` show it, instead of "(no entity name)". It no longer takes the `noError` argument.
+  - The `nestedFieldPath` types and functions (`joinFieldNames` and `parseEscapedFieldName`) are exported.
+  - Added the protected `DomainEntityService.omitUnrequestedOriginalItems`, for subclasses that force `returnOriginalItems` on a `delete`. It removes `originalItems` from the result, and from each entry of `resultsByService`, unless the caller asked for them at the top level or in the service's `optionsOverridesByService` entry.
+- `packages/data-clickhouse`
+  - `ClickHouseDBRepositoryModule` exports the ClickHouse client token, instead of declaring a second provider for it.
+  - `ClickHouseEntityManager.transaction` returns the result type of its callback, instead of `unknown`.
+- `packages/data-rdb`
+  - Fixed `RDBEntityService.delete` with relation filters, which returned the deleted items as `originalItems` without `returnOriginalItems`.
+  - Added `RDBEntityService.transaction`, which runs a function in a new transaction of the entity's repository and passes it the `transactionManager`, so that a domain service can run the operations of several entity services of the same data module in one transaction.
+  - `RDBEntityManager.transaction` returns the result type of its callback, instead of `unknown`.
+- `packages/data-typeorm`
+  - `TypeORMDBRepositoryModule` exports the datasource token, instead of declaring a second provider for it.
+  - `TypeORMDBModule` no longer passes `failOnConnectionError` and the logger to TypeORM in the datasource options.
+- `packages/data-redis`
+  - The deletion of inner items from `isArray` entities, including the arrays in their `nestedObjectContainerPath`, is complete and always on. For schemas with `isInnerPrimary` columns, `delete` removes only the inner items whose inner primary key values match (compared through `innerPrimaryKeysMap`), writes the rest back with their TTL kept, and deletes a stored array left without items. With it, the IAM token deletions remove only the given token, instead of all tokens of its type of the user.
+  - BREAKING: `create` and `update` of `isArray` entities write each item into the stored array, or into the array of the `nestedObjectContainerPath` inside the stored value, matching the existing inner items by their `isInnerPrimary` columns, instead of replacing the stored value with the given items. `onConflict` applies to the matched inner item, and an item that matches none is added. A new item is rejected when the path matches more than one array.
+  - BREAKING: `isArray` schemas require at least one `isInnerPrimary` column, and the repository throws an error at startup without one.
+  - BREAKING: Removed the `experimentalDeletionEnabled` flag of `RedisRepositoryService`.
+  - `RedisStoreService` keeps the values that a transaction has set or deleted until it ends, and `get` takes a `transactionId` to read them, so the saves and deletes of a transaction see its earlier ones. The repository passes the `transactionId` to its reads.
+  - Added `RedisStoreService.abortTransaction`, which discards a transaction's queued commands and values, and `RedisStoreService.transaction`, which runs a function in a new transaction, ends it when the function succeeds and aborts it when the function throws. `RedisRepositoryService.transaction` runs it on the repository's store, and `RedisEntityService.transaction` runs it through the repository, so that a domain service can run the operations of several entity services of the same data module in one transaction. The forced transactions (`forceTransaction`) of `RedisEntityService` use it, so a failed save or delete no longer leaves its transaction in the store.
+  - BREAKING: `RedisEntityService` no longer takes the store in its constructor, and `RedisRepositoryModule` no longer exports `RedisStoreService`. The entity services work with the store only through their repository.
+  - BREAKING: Removed the `flattenArray` option of `getValuesFromResults` and the `indexes` of its result, and replaced `validateItems` with `validateItem`, which validates one item.
+  - `filterItem` takes a `keysToCheck` option, which limits the comparison to the given keys.
+  - Fixed the pagination of `find`. The page offset was used as the `SCAN`/`HSCAN` cursor, so the pages after the first one skipped or repeated items, and the individual search counted the offset in handles instead of matched items. Every page is now read from the start of the store and counts the matched items.
+  - Fixed `find` with `findAll` and no filters, which scanned `<storeKey>*` and also returned the items of entities whose store key starts with the same text (such as `courseBookmarks` for `course`). It scans `<storeKey><delimiter>*`.
+  - Fixed the `totalCount` of a paged `find`, which counted only the matches of its first 100 items. It now counts with `findAll`.
+  - In cluster mode, the scans run on every master node, instead of only on one.
+  - In cluster mode, the commands of a transaction are grouped by the hash slots of their keys, with one `MULTI` block per slot, and a multi-key delete runs one `DEL` per slot, since Redis Cluster rejects them across slots.
+  - `endTransaction` now checks the results of `EXEC` and throws an error with the failed `MULTI` blocks, instead of ignoring them.
+  - `RedisStoreService.delete` inside a transaction returns the number of items that exist when it's queued, instead of 0.
+  - With `useHashmap`, the TTL is applied to each field with `HEXPIRE` (Redis 7.4+, Valkey 9.0+), instead of not at all.
+  - `RedisStoreService.set` runs its commands in one `MULTI` block outside transactions too, so that a value and its TTL are set together, and takes a `keepTTL` option.
+  - `RedisStoreService.scan` takes and returns a `nodeIndex`, which continues a cluster scan on the right node.
+
 # 1.0.0-beta9
 
 - Common

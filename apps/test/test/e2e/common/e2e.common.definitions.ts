@@ -10,16 +10,10 @@ export interface TestCourse {
   updatedAt?: string;
 }
 
-export interface TestUserWithAssignedCourses extends TestUser {
-  assignedCourses: TestCourse[];
-}
-
-export interface TestUserWithRoles extends TestUser {
-  assignedRoles: { id: number }[];
-}
-
-export interface TestUserWithPermissions extends TestUser {
-  assignedRoles: { permissions: { resources: string[] | null }[] }[];
+export interface TestCourseBookmark {
+  courseId: number;
+  label?: string;
+  userId: number;
 }
 
 export interface TestCourseItemResponseBody {
@@ -30,12 +24,22 @@ export interface TestCourseListResponseBody {
   result: { items: TestCourse[] };
 }
 
+export interface TestCoursePageResponseBody {
+  result: {
+    items: TestCourse[];
+    more: boolean;
+    page: number;
+    perPage: number;
+    totalCount: number;
+  };
+}
+
 export interface TestCourseWithCourseType extends TestCourse {
   courseType: { name: string };
 }
 
 export interface TestCourseWithLessons extends TestCourse {
-  lessons: { id: number }[];
+  lessons: { id: number; name: string }[];
 }
 
 export interface TestEntityAuditLog {
@@ -47,6 +51,25 @@ export interface TestEntityAuditLog {
   entityPrimaryKeyValue: string;
   entityPrimaryKeysAdditionalData: GenericObject;
   id: string;
+}
+
+export interface TestRedisModuleCase {
+  dataServiceName: string;
+  expectedStoreSummary: Omit<TestRedisStoreSummary, 'courseCount'>;
+  storeKeyPrefix: string;
+  topology: TestRedisTopology;
+  useHashmap: boolean;
+}
+
+export interface TestRedisStoreSummary {
+  courseCount: number;
+  coursesExpire: boolean;
+  nodesWithCourses: number;
+}
+
+export enum TestRedisTopology {
+  Cluster = 'cluster',
+  Sentinel = 'sentinel'
 }
 
 export interface TestRequest {
@@ -65,6 +88,12 @@ export interface TestRouteRequest {
 export interface TestStartupVariantResult {
   exitCode: number | null;
   output: string;
+}
+
+export interface TestStoredToken {
+  token: string;
+  type: string;
+  userId: string;
 }
 
 // the decoded payload of a token issued by the IAM module
@@ -86,4 +115,16 @@ export interface TestUser {
 export interface TestUserLoginLog {
   datetime: string;
   userId: number | string;
+}
+
+export interface TestUserWithAssignedCourses extends TestUser {
+  assignedCourses: TestCourse[];
+}
+
+export interface TestUserWithPermissions extends TestUser {
+  assignedRoles: { permissions: { resources: string[] | null }[] }[];
+}
+
+export interface TestUserWithRoles extends TestUser {
+  assignedRoles: { id: number }[];
 }

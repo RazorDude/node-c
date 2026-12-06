@@ -11,8 +11,7 @@ import {
   DeleteOptions,
   DeletePrivateOptions,
   RedisEntityService,
-  RedisRepositoryService,
-  RedisStoreService
+  RedisRepositoryService
 } from '@node-c/data-redis';
 
 import { DataCacheHashmapCourse } from './courses.entity.js';
@@ -23,10 +22,9 @@ export class DataCacheHashmapCoursesEntityService extends RedisEntityService<Dat
   constructor(
     configProvider: ConfigProviderService,
     logger: LoggerService,
-    repository: RedisRepositoryService<DataCacheHashmapCourse>,
-    store: RedisStoreService
+    repository: RedisRepositoryService<DataCacheHashmapCourse>
   ) {
-    super(configProvider, logger, repository, store);
+    super(configProvider, logger, repository);
   }
 
   create(

@@ -12,9 +12,9 @@ export abstract class RDBEntityManager {
     _data: Partial<Entity> | Partial<Entity[]>,
     _options?: unknown
   ): Promise<unknown>;
-  abstract transaction(
-    _callback: (_em: RDBEntityManager) => Promise<unknown>
-  ): Promise<unknown>;
+  abstract transaction<Result>(
+    _callback: (_em: RDBEntityManager) => Promise<Result>
+  ): Promise<Result>;
 }
 
 export type RDBEntityTarget<Entity> =

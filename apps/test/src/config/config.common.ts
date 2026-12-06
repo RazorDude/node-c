@@ -311,6 +311,35 @@ export const appConfigCommon: AppConfigCommon = {
       type: NoSQLType.Redis,
       useHashmap: false
     },
+    cacheAuth: {
+      defaultIndividualSearchEnabled: true,
+      defaultTTL: 600,
+      storeDelimiter: ':',
+      storeKey: Constants.DATA_CACHE_AUTH_STORE_KEY,
+      type: NoSQLType.Valkey,
+      useHashmap: false
+    },
+    cacheCluster: {
+      clusterMode: true,
+      defaultTTL: 3600,
+      storeKey: Constants.DATA_CACHE_CLUSTER_STORE_KEY,
+      type: NoSQLType.Valkey,
+      useHashmap: false
+    },
+    cacheClusterHashmap: {
+      clusterMode: true,
+      defaultTTL: 3600,
+      storeKey: Constants.DATA_CACHE_CLUSTER_HASHMAP_STORE_KEY,
+      type: NoSQLType.Valkey
+    },
+    cacheFederated: {
+      defaultTTL: 3600,
+      defaultIndividualSearchEnabled: true,
+      storeKey: Constants.DATA_CACHE_FEDERATED_STORE_KEY,
+      ttlPerEntity: { users: 60_000 },
+      type: NoSQLType.Valkey,
+      useHashmap: false
+    },
     cacheHashmap: {
       defaultTTL: 3600,
       settingsPerEntity: {
@@ -326,24 +355,33 @@ export const appConfigCommon: AppConfigCommon = {
       storeKey: Constants.DATA_CACHE_HASHMAP_STORE_KEY,
       type: NoSQLType.Redis
     },
-    cacheAuth: {
-      // clusterMode: true,
-      defaultIndividualSearchEnabled: true,
-      defaultTTL: 600,
-      // failOnConnectionError: false,
-      // sentinelMode: true,
-      storeDelimiter: ':',
-      storeKey: Constants.DATA_CACHE_AUTH_STORE_KEY,
-      type: NoSQLType.Valkey,
-      useHashmap: false
-    },
-    cacheFederated: {
+    cacheSentinel: {
       defaultTTL: 3600,
-      defaultIndividualSearchEnabled: true,
-      storeKey: Constants.DATA_CACHE_FEDERATED_STORE_KEY,
-      ttlPerEntity: { users: 60_000 },
+      sentinelMasterName: 'mymaster',
+      sentinelMode: true,
+      sentinelRole: 'master',
+      storeKey: Constants.DATA_CACHE_SENTINEL_STORE_KEY,
       type: NoSQLType.Valkey,
-      useHashmap: false
+      useHashmap: false,
+      usePasswordForSentinelPassword: true
+    },
+    cacheSentinelHashmap: {
+      defaultTTL: 3600,
+      sentinelMasterName: 'mymaster',
+      sentinelMode: true,
+      sentinelRole: 'master',
+      storeKey: Constants.DATA_CACHE_SENTINEL_HASHMAP_STORE_KEY,
+      type: NoSQLType.Valkey,
+      usePasswordForSentinelPassword: true
+    },
+    cacheSentinelReplica: {
+      sentinelMasterName: 'mymaster',
+      sentinelMode: true,
+      sentinelRole: 'slave',
+      storeKey: Constants.DATA_CACHE_SENTINEL_STORE_KEY,
+      type: NoSQLType.Valkey,
+      useHashmap: false,
+      usePasswordForSentinelPassword: true
     },
     cacheStandalone: {
       defaultTTL: 3600,

@@ -49,15 +49,8 @@ export class TypeORMDBRepositoryModule {
       exports: [
         TypeOrmModule,
         SQLQueryBuilderService,
-        {
-          provide: Constants.RDB_ENTITY_REPOSITORY,
-          useExisting: TypeORMDBRepository<Entity>
-        },
-        {
-          provide: Constants.RDB_REPOSITORY_DATASOURCE,
-          useFactory: (dataSource: DataSource): DataSource => dataSource,
-          inject: [getDataSourceToken(connectionName)]
-        }
+        Constants.RDB_ENTITY_REPOSITORY,
+        Constants.RDB_REPOSITORY_DATASOURCE
       ]
     };
   }

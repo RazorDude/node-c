@@ -1,6 +1,6 @@
 {
   "name": "@node-c/domain-iam-okta",
-  "version": "1.0.0-beta9",
+  "version": "1.0.0-beta10",
   "license": "MIT",
   "main": "dist/domainIAMOkta.js",
   "type": "module",
@@ -18,8 +18,8 @@
   },
   "dependencies": {
     "@nestjs/common": "^12.0.3",
-    "@node-c/core": "^1.0.0-beta9",
-    "@node-c/domain-iam": "^1.0.0-beta9",
+    "@node-c/core": "^1.0.0-beta10",
+    "@node-c/domain-iam": "^1.0.0-beta10",
     "lodash": "^4.18.1"
   }
 }

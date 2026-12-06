@@ -12,6 +12,7 @@ import { Redis } from 'ioredis';
 import { describe, expect, it } from 'vitest';
 
 import {
+  TestStoredToken,
   TestUserLoginLog,
   TestUserWithPermissions
 } from './common/e2e.common.definitions.js';
@@ -130,6 +131,81 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       { headers: { authorization: `Bearer ${accessToken}` } }
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it("should delete only the expired access token from the user's stored access tokens, keeping their TTL", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const userId = '999911';
+    const accessToken = signTestToken(
+      { data: { userId }, exp: now - 60, iat: now - 120, iss },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const remainingToken: TestStoredToken = {
+      token: 'other-access-token',
+      type: 'access',
+      userId
+    };
+    const storeKey = `store-cache-auth:token:${userId}:access`;
+    const client = new Redis({
+      host: envVars.DATA_CACHE_AUTH_HOST,
+      password: envVars.DATA_CACHE_AUTH_PASSWORD,
+      port: Number.parseInt(envVars.DATA_CACHE_AUTH_PORT!, 10)
+    });
+    await client.set(
+      storeKey,
+      JSON.stringify([
+        { token: accessToken, type: 'access', userId },
+        remainingToken
+      ]),
+      'EX',
+      3600
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    const storedTokens = JSON.parse((await client.get(storeKey))!);
+    const ttl = await client.ttl(storeKey);
+    await client.del(storeKey);
+    client.disconnect();
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    expect(storedTokens).toEqual([remainingToken]);
+    expect(ttl).toBeGreaterThan(3500);
+  });
+  it('should delete the stored refresh tokens of a user when their only refresh token has expired', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const userId = '999912';
+    const refreshToken = signTestToken(
+      { data: { userId }, exp: now - 60, iat: now - 120, iss },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const accessToken = signTestToken(
+      { data: { refreshToken, userId }, exp: now - 60, iat: now - 120, iss },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const storeKey = `store-cache-auth:token:${userId}:refresh`;
+    const client = new Redis({
+      host: envVars.DATA_CACHE_AUTH_HOST,
+      password: envVars.DATA_CACHE_AUTH_PASSWORD,
+      port: Number.parseInt(envVars.DATA_CACHE_AUTH_PORT!, 10)
+    });
+    await client.set(
+      storeKey,
+      JSON.stringify([{ token: refreshToken, type: 'refresh', userId }]),
+      'EX',
+      3600
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    const keyExists = await client.exists(storeKey);
+    client.disconnect();
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    expect(keyExists).toEqual(0);
   });
   it('should return an error with status 401 when calling the API with an expired access token without data', async () => {
     const envVars = await readEndToEndTestsEnv();

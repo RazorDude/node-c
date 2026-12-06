@@ -12,7 +12,7 @@ An item's **handle** is built from the entity's `storeKey` and its primary key v
 
 Where the item is saved depends on the data module's `useHashmap` setting, which defaults to `true`.
 
-With `useHashmap: true`, the data module keeps all of its items in a single Redis hash, and the name of that hash is the module's `storeKey`. Each item is saved as a field of the hash - the field's name is the item's handle, and the field's value is the item itself. TTLs are **not applied** in this mode, so the items never expire.
+With `useHashmap: true`, the data module keeps all of its items in a single Redis hash, and the name of that hash is the module's `storeKey`. Each item is saved as a field of the hash - the field's name is the item's handle, and the field's value is the item itself. In this mode, the TTL is applied to each field with `HEXPIRE`, which needs Redis 7.4+ or Valkey 9.0+.
 
 With `useHashmap: false`, every item is saved under its own Redis key. The key is made of the module's `storeKey`, the delimiter and the item's handle (`<module storeKey><delimiter><handle>`). In this mode, the TTL is applied to each key with `EXPIRE`, in seconds.
 
@@ -32,22 +32,22 @@ flowchart LR
 
 `config.data.<moduleName>`:
 
-| Option | Meaning |
+| Option | Description |
 |---|---|
-| `type` | `redis` or `valkey` |
-| `storeKey` | The module's key prefix (or the hash name, with `useHashmap`) |
-| `storeDelimiter` | Separator used in keys. Default `-` |
-| `useHashmap` | See above. Default `true` |
-| `defaultTTL` | Item TTL in seconds (only without `useHashmap`) |
-| `defaultIndividualSearchEnabled` | Default for `individualSearch` |
-| `settingsPerEntity.<entityName>` | Per-entity settings: `ttl` and `defaultIndividualSearchEnabled` (overriding the module's values), `validationSettings` and the allowed-fields settings |
-| `settingsPerEntity.<entityName>.validationSettings.isEnabled` | Validate the items against the schema's `validationProperties` on create and update |
-| `settingsPerEntity.<entityName>.validationSettings.whitelistProperties` | Remove the item fields that aren't columns of the schema before saving |
-| `settingsPerEntity.<entityName>.validationSettings.throwErrorOnExtraProperies` | Reject items with fields that aren't columns of the schema |
-| `settingsPerEntity.<entityName>.validationSettings.forbidUnknownValues` | class-validator's `forbidUnknownValues`. Set it to `false` for columns with `nestedValidation`, since nested plain objects have no validation metadata |
 | `clusterMode` | Connect to a Redis cluster |
-| `sentinelMode`, `sentinelMasterName`, `sentinelRole`, `usePasswordForSentinelPassword` | Connect through Sentinel |
+| `defaultIndividualSearchEnabled` | Default for `individualSearch` |
+| `defaultTTL` | Item TTL in seconds |
 | `failOnConnectionError` | Fail startup when the connection fails |
+| `sentinelMode`, `sentinelMasterName`, `sentinelRole`, `usePasswordForSentinelPassword` | Connect through Sentinel |
+| `settingsPerEntity.<entityName>` | Per-entity settings: `ttl` and `defaultIndividualSearchEnabled` (overriding the module's values), `validationSettings` and the allowed-fields settings |
+| `settingsPerEntity.<entityName>.validationSettings.forbidUnknownValues` | class-validator's `forbidUnknownValues`. Set it to `false` for columns with `nestedValidation`, since nested plain objects have no validation metadata |
+| `settingsPerEntity.<entityName>.validationSettings.isEnabled` | Validate the items against the schema's `validationProperties` on create and update |
+| `settingsPerEntity.<entityName>.validationSettings.throwErrorOnExtraProperies` | Reject items with fields that aren't columns of the schema |
+| `settingsPerEntity.<entityName>.validationSettings.whitelistProperties` | Remove the item fields that aren't columns of the schema before saving |
+| `storeDelimiter` | Separator used in keys. Default `-` |
+| `storeKey` | The module's key prefix (or the hash name, with `useHashmap`) |
+| `type` | `redis` or `valkey` |
+| `useHashmap` | See above. Default `true` |
 
 The host, port, user, password and sentinel password come from the environment (see [Configuration](../Fundamentals/configuration.md)).
 
@@ -56,12 +56,53 @@ The host, port, user, password and sentinel password come from the environment (
 - **Primary keys required.** `update` and `delete` require the primary key filters by default (`requirePrimaryKeys: true`). Without them, the call fails with `The primary key field <name> is required when requirePrimaryKeys is set to true.`
 - **`individualSearch`** (defaults to the repository's setting) - when enabled, every item is read directly by its handle, built from the primary key filters, and all primary keys are required. If a primary key filter is an array of values, a separate handle is built for each of the values. When disabled, missing or array primary keys become `*` wildcards and the store is scanned with a cursor.
 - `find` needs either `filters` or `findAll: true`. Non-primary-key filters are applied to the loaded items.
-- **Generated primary keys** - `integer` keys use a counter stored at `increment<delimiter><storeKey><delimiter><column>`; `uuidv4` keys get a new UUID (with `-` replaced by `_` when the delimiter is `-`). `isArray` entities need their primary keys provided.
-- Transactions use a `transactionId` (Redis `MULTI`), not a transaction manager.
-- Typically used through multi-data-service options - e.g. `dataServices: ['cache', 'main']` with `saveAdditionalResultsInFirstService` - see [Multiple data services](../Fundamentals/multiple-data-services.md).
+- **Pagination** counts the items that match the filters. Every page is read from the start of the store (or of the handle list, with `individualSearch`) until `page * perPage + 1` matches are found, so deep pages cost more than early ones. With `individualSearch: false`, the order is the order of the store's `SCAN`, which stays the same only while the stored data doesn't change.
+- **Generated primary keys** - `integer` keys use a counter stored at `increment<delimiter><storeKey><delimiter><column>`; `uuidv4` keys get a new UUID (with `-` replaced by `_` when the delimiter is `-`). An item created with an explicit primary key above the counter moves the counter past it. `isArray` entities need their primary keys provided.
+- **Items of `isArray` entities.** The items are stored as inner items: in an array stored under the handle, or in the array that the schema's `nestedObjectContainerPath` points to inside the stored value (for example `library.bookmarks` in `{ "library": { "bookmarks": [...], "lastOpenedCourseId": 1 } }`). The inner items are matched by the values of their `isInnerPrimary` columns, and the rest of the stored value is kept.
+  - An `isArray` schema needs at least one `isInnerPrimary` column. Without one, the repository fails at startup.
+  - `create` adds the item to the array, and creates the array (and the path to it) when there's no stored value. With an existing inner item, `onConflict` decides: an error (the default), `update` (merge into it) or `doNothing`. When the path matches more than one array, such as `lists.bookmarks` with several lists, a new item is rejected, since it's unclear which array it belongs to.
+  - `create`, `update` and `delete` throw an error when the path points to a value that isn't an array.
+  - `delete` removes the matching inner items from every array that the path matches and writes the rest back with their TTL kept (`SET ... KEEPTTL`, or `HSETEX ... KEEPTTL` with `useHashmap`, which needs Redis 8.0+ or Valkey 9.0+). A stored array left without items is deleted.
 
-> [!WARNING]
-> With the default `useHashmap: true`, nothing expires - set `useHashmap: false` for anything that relies on a TTL, such as tokens and caches.
+## Transactions
+
+Transactions use a `transactionId` (Redis `MULTI`) in the options of the entity service methods, and `forceTransaction: true` opens one when no `transactionId` is given. The store manages them: a transaction's commands are queued and only sent when it ends. The entity services of a data module share its store, so a `transactionId` works with every entity service of the module.
+
+To run the operations of several data services in one transaction, a domain service opens it with the `transaction(run)` method of one of its Redis data services and passes the id to each data service call. `transaction` passes the id to `run`, ends the transaction when `run` succeeds and aborts it when `run` throws. Combining the writes of several data services is business logic, so it belongs in the domain service. Data services never inject each other, and they reach the store only through their repository (see [Layers and modules](../Overview/layers.md#encapsulation)). From the bookmarks domain service of the reference app:
+
+```typescript
+async create(
+  data: Partial<DataCacheHashmapCourseBookmark>,
+  options?: DomainCreateOptions,
+  privateOptions?: DomainCreatePrivateOptions
+): Promise<DomainCreateResult<DataCacheHashmapCourseBookmark>> {
+  const { courseLibrariesService, dataEntityService } = this;
+  return await dataEntityService.transaction(async (transactionId) => {
+    await courseLibrariesService.create({ userId: data.userId }, { onConflict: DataSaveOnConflict.Update, transactionId });
+    const createOptions: DomainCreateOptions<CreateOptions> = { ...options, transactionId };
+    return await super.create(data, createOptions, privateOptions);
+  });
+}
+```
+
+- When any command of a transaction fails, ending it throws an error that lists the failed `MULTI` blocks.
+- A `delete` inside a transaction returns the number of items that exist when it's queued, since the commands only run when the transaction ends.
+- The store keeps the values that a transaction has set or deleted until it ends, and `get` with the `transactionId` returns them, so the saves of a transaction see its earlier saves (for example, two creates of inner items in the same stored value). `find` and `count` read only the stored data.
+- An aborted transaction is discarded without touching the stored data.
+
+## Cluster and Sentinel
+
+With `clusterMode`, the host and port env variables are comma-separated lists of the cluster's nodes. Redis Cluster runs a `MULTI` block and a multi-key `DEL` only when all of their keys are in the same hash slot, so the module groups the commands of each transaction and each multi-key `DEL` by the hash slots of their keys:
+
+| Mode | Transactions and multi-key `DEL` | Where the keys are |
+|---|---|---|
+| `clusterMode` without `useHashmap` | One `MULTI` block (and one `DEL`) per hash slot of the keys. The keys of one slot are written atomically; a write of keys in several slots can partly succeed | Spread over the nodes |
+| `clusterMode` with `useHashmap` | One `MULTI` block, since the hash is a single key | On the node of the hash's slot |
+
+Scans (`individualSearch: false` and `findAll`) run on every master node in turn, so they find the keys of all nodes.
+
+With `sentinelMode`, the host and port env variables list the Sentinel instances, and `sentinelMasterName` is the name the Sentinels monitor (`mymaster` by default). `sentinelRole: 'slave'` connects to a replica: reads work, and every write fails, since replicas are read-only.
+- Typically used through multi-data-service options - e.g. `dataServices: ['cache', 'main']` with `saveAdditionalResultsInFirstService` - see [Multiple data services](../Fundamentals/multiple-data-services.md).
 
 > [!TIP]
 > Cached data isn't invalidated by changes made directly in the database (seeds, SQL). Flush Redis/Valkey, or wait for the TTL.

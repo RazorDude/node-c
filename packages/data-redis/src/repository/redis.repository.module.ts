@@ -34,7 +34,7 @@ export class RedisRepositoryModule {
         },
         RedisRepositoryService<Entity>
       ],
-      exports: [RedisRepositoryService<Entity>, RedisStoreService]
+      exports: [RedisRepositoryService<Entity>]
     };
   }
 }

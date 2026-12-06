@@ -17,6 +17,8 @@ export * from './common/utils/getRequestSignatureContent/getRequestSignatureCont
 export * from './common/utils/httpRequest/httpRequest.definitions.js';
 export * from './common/utils/httpRequest/httpRequest.method.js';
 export * from './common/utils/loadDynamicModules/utils.loadDynamicModules.js';
+export * from './common/utils/nestedFieldPath/nestedFieldPath.definitions.js';
+export * from './common/utils/nestedFieldPath/nestedFieldPath.method.js';
 export * from './common/utils/setNested/setNested.definitions.js';
 export * from './common/utils/setNested/setNested.method.js';
 export * from './data/entityService/data.entity.service.definitions.js';

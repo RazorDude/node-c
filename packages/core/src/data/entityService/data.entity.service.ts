@@ -3,7 +3,6 @@ import {
   AppConfigCommonDataEntityServiceSettings
 } from '../../common/configProvider/configProvider.definitions.js';
 import { ConfigProviderService } from '../../common/configProvider/configProvider.service.js';
-import { ApplicationError } from '../../common/definitions/common.errors.js';
 import { LoggerService } from '../../common/logger/logger.service.js';
 
 import {
@@ -50,69 +49,40 @@ export abstract class DataEntityService<
     }
   }
 
-  public bulkCreate(
-    _data: Data['BulkCreate'],
-    _options?: unknown,
-    _privateOptions?: DataBulkCreatePrivateOptions
-  ): Promise<Entity[]> {
-    throw new ApplicationError(
-      `Method bulkCreate not implemented for class ${typeof this}.`
-    );
-  }
+  public abstract bulkCreate(
+    data: Data['BulkCreate'],
+    options?: unknown,
+    privateOptions?: DataBulkCreatePrivateOptions
+  ): Promise<Entity[]>;
 
-  public count(
-    _options: DataFindOptions,
-    _privateOptions?: DataCountPrivateOptions
-  ): Promise<number | undefined> {
-    throw new ApplicationError(
-      `Method count not implemented for class ${typeof this}.`
-    );
-  }
+  public abstract count(
+    options: DataFindOptions,
+    privateOptions?: DataCountPrivateOptions
+  ): Promise<number | undefined>;
 
-  public create(
-    _data: Data['Create'],
-    _options?: unknown,
-    _privateOptions?: DataCreatePrivateOptions
-  ): Promise<Entity> {
-    throw new ApplicationError(
-      `Method create not implemented for class ${typeof this}.`
-    );
-  }
+  public abstract create(
+    data: Data['Create'],
+    options?: unknown,
+    privateOptions?: DataCreatePrivateOptions
+  ): Promise<Entity>;
 
-  public delete(
-    _options: DataDeleteOptions,
-    _privateOptions?: DataDeletePrivateOptions
-  ): Promise<DataDeleteResult<Entity>> {
-    throw new ApplicationError(
-      `Method delete not implemented for class ${typeof this}.`
-    );
-  }
+  public abstract delete(
+    options: DataDeleteOptions,
+    privateOptions?: DataDeletePrivateOptions
+  ): Promise<DataDeleteResult<Entity>>;
 
-  public find(
-    _options: DataFindOptions,
-    _privateOptions?: DataFindPrivateOptions
-  ): Promise<DataFindResults<Entity>> {
-    throw new ApplicationError(
-      `Method find not implemented for class ${typeof this}.`
-    );
-  }
+  public abstract find(
+    options: DataFindOptions,
+    privateOptions?: DataFindPrivateOptions
+  ): Promise<DataFindResults<Entity>>;
 
-  public findOne(
-    _options: DataFindOneOptions,
-    _privateOptions?: DataFindOnePrivateOptions
-  ): Promise<Entity | null> {
-    throw new ApplicationError(
-      `Method findOne not implemented for class ${typeof this}.`
-    );
-  }
+  public abstract findOne(
+    options: DataFindOneOptions,
+    privateOptions?: DataFindOnePrivateOptions
+  ): Promise<Entity | null>;
 
-  public getEntityName(noError?: boolean): string | null {
-    if (noError) {
-      return null;
-    }
-    throw new ApplicationError(
-      `Method getEntityName not implemented for class ${typeof this}.`
-    );
+  public getEntityName(): string {
+    return this.entityName;
   }
 
   // TODO: handle relations' fields
@@ -146,13 +116,9 @@ export abstract class DataEntityService<
     return processedData.length === 1 ? processedData[0] : processedData;
   }
 
-  public update(
-    _data: Data['Update'],
-    _options: DataUpdateOptions,
-    _privateOptions?: DataUpdatePrivateOptions
-  ): Promise<DataUpdateResult<Entity>> {
-    throw new ApplicationError(
-      `Method update not implemented for class ${typeof this}.`
-    );
-  }
+  public abstract update(
+    data: Data['Update'],
+    options: DataUpdateOptions,
+    privateOptions?: DataUpdatePrivateOptions
+  ): Promise<DataUpdateResult<Entity>>;
 }

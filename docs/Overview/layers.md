@@ -27,6 +27,23 @@ flowchart TD
 | **Domain** | Domain entity services, which hold your business logic. Every entity has its own domain service in each domain module that uses it | data services, other domain services |
 | **API** | Controllers, plus the request pipeline (authorization, access control, validation, errors) | domain services only - never the data layer |
 
+## Encapsulation
+
+Every part of the stack encapsulates the part below it, and is the only one that uses it. Inside the data layer, a data service encapsulates its repository, which encapsulates the store (the storage client, such as `RedisStoreService`):
+
+| Part | Encapsulates | Used only by |
+|---|---|---|
+| Controller | its domain service | the request pipeline |
+| Domain service | data services, other domain services | controllers, other domain services |
+| Data service | its repository | domain services |
+| Repository | the store | its data service |
+| Store | the storage connection | repositories |
+
+> [!IMPORTANT]
+> This rule holds everywhere in the framework, with no exceptions:
+> - A part only calls the public methods of the part right below it. A controller never uses a data service, a domain service never uses a repository or a store, and a data service never uses the store.
+> - Data services never inject each other. Logic that combines several data services, including writes that must run in one transaction, is business logic and belongs in a domain service (see [Domain services](./domain-services.md#transactions)).
+
 ## One entity through all three layers
 
 From the [First steps](../first-steps.md) app:

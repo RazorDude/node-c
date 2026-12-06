@@ -64,9 +64,9 @@ export class ClickHouseEntityManager implements RDBEntityManager {
   }
 
   // TODO: actual transactions
-  transaction(
-    callback: (_em: ClickHouseEntityManager) => Promise<unknown>
-  ): Promise<unknown> {
+  transaction<Result>(
+    callback: (_em: ClickHouseEntityManager) => Promise<Result>
+  ): Promise<Result> {
     return callback(this);
   }
 }

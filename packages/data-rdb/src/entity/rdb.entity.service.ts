@@ -438,7 +438,9 @@ export class RDBEntityService<
       }
       const { field, value } = this.buildPrimaryKeyWhereClause(findData.items);
       where[field] = value;
-      dataToReturn.originalItems = findData.items;
+      if (returnOriginalItems) {
+        dataToReturn.originalItems = findData.items;
+      }
     } else {
       where = parsedWhere;
     }
@@ -1147,6 +1149,12 @@ export class RDBEntityService<
       });
       return item;
     });
+  }
+
+  async transaction<Result>(
+    run: (transactionManager: RDBEntityManager) => Promise<Result>
+  ): Promise<Result> {
+    return await this.repository.manager.transaction(run);
   }
 
   async update(

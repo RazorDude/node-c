@@ -15,7 +15,6 @@ import {
   DeletePrivateOptions,
   RedisEntityService,
   RedisRepositoryService,
-  RedisStoreService,
   UpdateOptions,
   UpdatePrivateOptions
 } from '@node-c/data-redis';
@@ -28,10 +27,9 @@ export class DataCacheCoursesEntityService extends RedisEntityService<DataCacheC
   constructor(
     configProvider: ConfigProviderService,
     logger: LoggerService,
-    repository: RedisRepositoryService<DataCacheCourse>,
-    store: RedisStoreService
+    repository: RedisRepositoryService<DataCacheCourse>
   ) {
-    super(configProvider, logger, repository, store);
+    super(configProvider, logger, repository);
   }
 
   bulkCreate(

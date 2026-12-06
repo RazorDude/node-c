@@ -1,6 +1,6 @@
 {
   "name": "@node-c/api-rest",
-  "version": "1.0.0-beta9",
+  "version": "1.0.0-beta10",
   "license": "MIT",
   "main": "dist/apiREST.js",
   "type": "module",
@@ -19,8 +19,8 @@
   "dependencies": {
     "@nestjs/common": "^12.0.3",
     "@nestjs/core": "^12.1.2",
-    "@node-c/api-http": "^1.0.0-beta9",
-    "@node-c/core": "^1.0.0-beta9",
+    "@node-c/api-http": "^1.0.0-beta10",
+    "@node-c/core": "^1.0.0-beta10",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "lodash": "^4.18.1"

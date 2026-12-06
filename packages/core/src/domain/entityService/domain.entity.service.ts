@@ -5,6 +5,7 @@ import { ApplicationError } from '../../common/definitions/common.errors.js';
 import { LoggerService } from '../../common/logger/logger.service.js';
 import {
   DataDefaultData,
+  DataDeleteResult,
   DataFindResults,
   DataSelectOperator
 } from '../../data/entityService/data.entity.service.definitions.js';
@@ -321,14 +322,10 @@ export class DomainEntityService<
     const service = this.additionalDataEntityServices?.[serviceName];
     if (!service) {
       throw new ApplicationError(
-        `DataEntityService ${serviceName} does not exist for DomainEntityService ${this.getEntityNameForErrors()}.`
+        `DataEntityService ${serviceName} does not exist for DomainEntityService ${this.dataEntityService.getEntityName()}.`
       );
     }
     return service as DataEntityService<Entity>;
-  }
-
-  protected getEntityNameForErrors(): string {
-    return this.dataEntityService.getEntityName(true) || '(no entity name)';
   }
 
   protected getFiltersFromFirstServiceResult(
@@ -392,6 +389,37 @@ export class DomainEntityService<
     return serviceMethodArgs;
   }
 
+  protected omitUnrequestedOriginalItems(
+    deleteResult: DomainDeleteResult<Entity>,
+    requestOptions: DomainDeleteOptions
+  ): DomainDeleteResult<Entity> {
+    const { optionsOverridesByService, returnOriginalItems } = requestOptions;
+    const { result, resultsByService } = deleteResult;
+    const resultToReturn = returnOriginalItems
+      ? result
+      : ld.omit(result, ['originalItems']);
+    if (!resultsByService) {
+      return { result: resultToReturn };
+    }
+    const resultsByServiceToReturn: GenericObject<
+      DataDeleteResult<Entity> | undefined
+    > = {};
+    for (const serviceName in resultsByService) {
+      const serviceResult = resultsByService[serviceName];
+      const serviceReturnOriginalItems =
+        optionsOverridesByService?.[serviceName]?.returnOriginalItems ??
+        returnOriginalItems;
+      resultsByServiceToReturn[serviceName] =
+        serviceResult && !serviceReturnOriginalItems
+          ? ld.omit(serviceResult, ['originalItems'])
+          : serviceResult;
+    }
+    return {
+      result: resultToReturn,
+      resultsByService: resultsByServiceToReturn
+    };
+  }
+
   protected async runMethodInAdditionalServices<ServiceReturnData>(
     serviceNames: string[],
     options: DomainRunMethodInAdditionalServicesOptions<unknown>
@@ -411,7 +439,7 @@ export class DomainEntityService<
       {};
     if (!this.additionalDataEntityServices) {
       throw new ApplicationError(
-        `No additional DataEntityServices exist for DomainEntityService ${this.getEntityNameForErrors()}.`
+        `No additional DataEntityServices exist for DomainEntityService ${this.dataEntityService.getEntityName()}.`
       );
     }
     this.validateOptionsArgIndex(
@@ -533,7 +561,7 @@ export class DomainEntityService<
         optionsArgIndex > methodArgs.length - 1)
     ) {
       throw new ApplicationError(
-        `Invalid optionsArgIndex value ${optionsArgIndex} provided for DomainEntityService ${this.getEntityNameForErrors()}.}.`
+        `Invalid optionsArgIndex value ${optionsArgIndex} provided for DomainEntityService ${this.dataEntityService.getEntityName()}.`
       );
     }
   }

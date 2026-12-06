@@ -50,13 +50,13 @@ export enum EntitySchemaColumnValidationType {
 }
 
 export interface FilterItemOptions {
+  keysToCheck?: GenericObject<boolean>;
   keysToSkip?: GenericObject<boolean>;
   skippableKeysToForceCheck?: GenericObject<boolean>;
 }
 
 export interface GetValuesFromResultsOptions {
   filters?: GenericObject<unknown>;
-  flattenArray?: boolean;
   hasNonPrimaryKeyFilters?: boolean;
   primaryKeyFiltersToForceCheck?: GenericObject<boolean>;
 }
@@ -64,6 +64,7 @@ export interface GetValuesFromResultsOptions {
 export interface PrepareOptions {
   generatePrimaryKeys: boolean;
   onConflict?: SaveOptionsOnConflict;
+  transactionId?: string;
   validate?: boolean;
 }
 

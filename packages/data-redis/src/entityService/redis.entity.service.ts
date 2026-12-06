@@ -17,7 +17,6 @@ import ld from 'lodash';
 
 import { Constants } from '../common/definitions/common.constants.js';
 import { RedisRepositoryService } from '../repository/redis.repository.service.js';
-import { RedisStoreService } from '../store/redis.store.service.js';
 
 import {
   BulkCreateOptions,
@@ -47,8 +46,7 @@ export class RedisEntityService<
   constructor(
     protected configProvider: ConfigProviderService,
     protected logger: LoggerService,
-    protected repository: RedisRepositoryService<Entity>,
-    protected store: RedisStoreService
+    protected repository: RedisRepositoryService<Entity>
   ) {
     super(
       configProvider,
@@ -63,19 +61,17 @@ export class RedisEntityService<
     options?: BulkCreateOptions,
     privateOptions?: BulkCreatePrivateOptions
   ): Promise<Entity[]> {
-    const { store } = this;
     const actualOptions = options || {};
     const actualPrivateOptions = privateOptions || {};
     const { forceTransaction, onConflict, transactionId } = actualOptions;
     if (!transactionId && forceTransaction) {
-      const tId = store.createTransaction();
-      const result = await this.bulkCreate(
-        data,
-        { ...actualOptions, transactionId: tId },
-        actualPrivateOptions
+      return await this.repository.transaction((tId) =>
+        this.bulkCreate(
+          data,
+          { ...actualOptions, transactionId: tId },
+          actualPrivateOptions
+        )
       );
-      await store.endTransaction(tId);
-      return result;
     }
     const { processInputAllowedFieldsEnabled, ttl, validate } =
       actualPrivateOptions;
@@ -124,19 +120,17 @@ export class RedisEntityService<
     options?: CreateOptions,
     privateOptions?: CreatePrivateOptions
   ): Promise<Entity> {
-    const { store } = this;
     const actualOptions = options || {};
     const actualPrivateOptions = privateOptions || {};
     const { forceTransaction, onConflict, transactionId } = actualOptions;
     if (!transactionId && forceTransaction) {
-      const tId = store.createTransaction();
-      const result = await this.create(
-        data,
-        { ...actualOptions, transactionId: tId },
-        actualPrivateOptions
+      return await this.repository.transaction((tId) =>
+        this.create(
+          data,
+          { ...actualOptions, transactionId: tId },
+          actualPrivateOptions
+        )
       );
-      await store.endTransaction(tId);
-      return result;
     }
     const { processInputAllowedFieldsEnabled, ttl, validate } =
       actualPrivateOptions;
@@ -158,18 +152,14 @@ export class RedisEntityService<
     options: DeleteOptions,
     privateOptions?: DeletePrivateOptions
   ): Promise<DataDeleteResult<Entity>> {
-    const { repository, store } = this;
+    const { repository } = this;
     const { filters, forceTransaction, returnOriginalItems, transactionId } =
       options;
     const actualPrivateOptions = privateOptions || {};
     if (!transactionId && forceTransaction) {
-      const tId = store.createTransaction();
-      const result = await this.delete(
-        { ...options, transactionId: tId },
-        actualPrivateOptions
+      return await repository.transaction((tId) =>
+        this.delete({ ...options, transactionId: tId }, actualPrivateOptions)
       );
-      await store.endTransaction(tId);
-      return result;
     }
     const { processFiltersAllowedFieldsEnabled, requirePrimaryKeys = true } =
       actualPrivateOptions;
@@ -289,9 +279,10 @@ export class RedisEntityService<
       findResults.items = items;
       findResults.more = more;
       if (getTotalCount) {
-        findResults.totalCount = await this.count(options, {
-          allowCountWithoutFilters: true
-        });
+        findResults.totalCount = await this.count(
+          { ...options, findAll: true },
+          { allowCountWithoutFilters: true }
+        );
       }
     }
     return findResults;
@@ -365,6 +356,12 @@ export class RedisEntityService<
     })) as ReturnData;
   }
 
+  async transaction<Result>(
+    run: (transactionId: string) => Promise<Result>
+  ): Promise<Result> {
+    return await this.repository.transaction(run);
+  }
+
   // TODO: reduce to need to double 2 finds (one here and one in the repository's save method)
   // by refactoring both methods
   async update(
@@ -372,7 +369,6 @@ export class RedisEntityService<
     options: UpdateOptions,
     privateOptions?: UpdatePrivateOptions
   ): Promise<DataUpdateResult<Entity>> {
-    const { store } = this;
     const {
       filters,
       forceTransaction,
@@ -382,14 +378,13 @@ export class RedisEntityService<
     } = options;
     const actualPrivateOptions = privateOptions || {};
     if (!transactionId && forceTransaction) {
-      const tId = store.createTransaction();
-      const result = await this.update(
-        data,
-        { ...options, transactionId: tId },
-        actualPrivateOptions
+      return await this.repository.transaction((tId) =>
+        this.update(
+          data,
+          { ...options, transactionId: tId },
+          actualPrivateOptions
+        )
       );
-      await store.endTransaction(tId);
-      return result;
     }
     const {
       processFiltersAllowedFieldsEnabled,

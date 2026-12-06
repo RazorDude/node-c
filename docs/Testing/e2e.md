@@ -1,13 +1,13 @@
 # End-to-end Tests
 
-The e2e suite runs real HTTP requests against the reference app (`apps/test`) with all of its storages: MySQL (main and configs databases), ClickHouse (audit: the user login logs and the course audit log) and Redis/Valkey (the caches, including the `cacheHashmap` module, which stores its entries in a Redis hashmap).
+The e2e suite runs real HTTP requests against the reference app (`apps/test`) with all of its storages: MySQL (main and configs databases), ClickHouse (audit: the user login logs and the course audit log) and Redis/Valkey (the caches, including the `cacheHashmap` module, which stores its entries in a Redis hashmap, and the `cacheCluster*` and `cacheSentinel*` modules, which run against a Valkey cluster and a Valkey Sentinel setup).
 
 ## Running
 
 ```bash
 # build the packages and apps/test first - the apps, migrations and seeds all run from dist
 npm run test
-npm run test:report-coverage # text + HTML report in coverage/report
+npm run test:report-coverage # deletes the previous report, then writes a text + HTML report to coverage/report
 ```
 
 `npm run test:report-coverage` exits with an error when statements, branches, functions or lines are below 90%.
@@ -31,7 +31,7 @@ flowchart LR
 2. Drops and recreates the main and configs MySQL databases, regenerates the datasource files (`DATASOURCE_ENV=endToEndTests`) and runs the migrations - **seeds run together with the migrations**, ordered by timestamp.
 3. Deletes the auth mock's SQLite database (`apps/test/auth-mock.sqlite`), regenerates its datasource file and runs its migrations and seeds.
 4. Drops and recreates the ClickHouse audit database and its `userLoginLogs` table.
-5. Flushes both Valkey instances.
+5. Flushes both Valkey instances, every master of the Valkey cluster and the Sentinel primary.
 6. Deletes the old log file and starts the apps (`npm run start:apps-test:direct`) with `NODE_V8_COVERAGE=coverage/results-data`.
 
 App logs go to `logs/app_logs_<NODE_ENV>.txt` - the first place to look when a request returns an unexpected 400/403/500.

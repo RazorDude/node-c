@@ -155,10 +155,9 @@ export class DataCacheCoursesEntityService extends RedisEntityService<DataCacheC
   constructor(
     configProvider: ConfigProviderService,
     logger: LoggerService,
-    repository: RedisRepositoryService<DataCacheCourse>,
-    store: RedisStoreService
+    repository: RedisRepositoryService<DataCacheCourse>
   ) {
-    super(configProvider, logger, repository, store);
+    super(configProvider, logger, repository);
   }
 }
 ```
@@ -171,7 +170,7 @@ Schema fields:
   - `primary` + `primaryOrder` (required for primary keys) - primary keys make up the item's key, in `primaryOrder` order
   - `generated` - generate the value on create: an incrementing counter for `integer` (stored under `increment<delimiter><storeKey><delimiter><column>`), a UUID v4 for `uuidv4`
   - `isCreationDate`, `isUpdateDate`, `isDeletionDate` - timestamps set automatically
-  - `isInnerPrimary` - identifies items inside an `isArray` entity
+  - `isInnerPrimary` - identifies items inside an `isArray` entity, which needs at least one such column
   - `validationProperties` - class-validator schema properties, checked when `validationSettings.isEnabled` is set (see [Redis / Valkey](./redis.md)). The supported types are `isDefined`, `nestedValidation`, `conditionalValidation` (with the condition function as its first constraint), `promiseValidation` and `whitelistValidation`, with their `always`, `each`, `groups` and string `message` options. Any other type, such as `isString`, fails at startup, since class-validator doesn't run it from a schema
 - `isArray` - each key holds an array of items (e.g. all of a user's tokens of one type)
 - `nestedObjectContainerPath` - the items are stored inside an object, at this path
