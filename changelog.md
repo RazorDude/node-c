@@ -3,12 +3,8 @@
   - Vulnerability fixes, based on npm audit.
 - `apps/test`
   - Added e2e tests for the deletion of a single token from a user's stored tokens, and of the stored tokens when the last one is deleted.
-  - Added the `courseBookmarks` Redis entity to the `cacheHashmap` data module, with each user's bookmarks in the `library.bookmarks` array of the user's stored value, and the `bulkCreate`, `create`, `delete`, `find` and `update` routes of `/courseBookmarks` on the delegated course platform API, with their permission seed. Added e2e tests for creating (including bulk creates and stored values without a single array at the path), updating, finding and deleting the bookmarks while keeping the rest of the stored value and its TTL.
+  - Added the `courseBookmarks` Redis entity to the `cacheHashmap` data module, with each user's bookmarks in the `library.bookmarks` array of the user's stored value.
   - Added the `courseLibrary` Redis entity to the `cacheHashmap` data module: the whole stored value of a user's library, which holds the bookmarks. Both entities use the `courseLibraries` store key.
-    - The `courseBookmarks` domain service of the delegated course platform writes the user's library, with the `userId` at its root, through the `courseLibrary` data service, in the same Redis transaction as each `create` and `bulkCreate`.
-    - A bookmarks `bulkCreate` imports the bookmarks: the courses that are already bookmarked keep their bookmarks as they are (`onConflict: doNothing`).
-    - Deleting courses through the main data service of the delegated courses domain (with any filters) updates the libraries in one transaction, through the `removeBookmarksOfCourses` method of the `courseBookmarks` domain service. The courses domain service forces `returnOriginalItems` on these deletes, so the deleted courses are the items that the delete found in its own transaction, and removes the original items that the caller didn't ask for from the response. The library transaction resets the libraries whose last opened course is deleted, removes the deleted courses from the bookmarks, and drops the libraries left without data.
-    - Added e2e tests for the import and the library updates.
   - Creating a course through the delegated courses domain creates the lessons in its `lessons` that have no `id` with one bulk create of the lessons data service, in the same DB transaction as the course, and links them to the course with the existing lessons. Added e2e tests for the create, and for a failed course create that leaves no new lessons.
   - Added the `startWithRedisSchemaVariant` startup script and an e2e test for an `isArray` schema without `isInnerPrimary` columns.
   - Every spec has a single `describe` block, without nested ones. The pagination tests of spec 02 are defined by a function that the block calls.
@@ -16,10 +12,17 @@
   - Added e2e tests for the reads and writes of the Redis entity service in cluster and sentinel mode, for the replica reads and rejected replica writes, and for a Sentinel failover. They are in the create, bulk create, update and delete specs (02, 04, 06 and 07).
   - Added e2e tests for the pagination and the `totalCount` of the Redis entity service, in key and hashmap mode, with individual and wildcard search.
   - The global setup flushes the cluster masters and the Sentinel primary.
+  - Removed the unused `DBEntityClass` and `Placeholdererror` classes.
+  - `DataDBUserSubscriber` takes the entity name from the users entity schema, and no longer injects the users data service.
+  - The passthrough consumer of the standalone course platform sets `providerJwtAccessSecret` to the SSO app's access secret, from the new `DOMAIN_COURSE_PLATFORM_STANDALONE_PASSTHROUGH_CONSUMER_PROVIDER_JWT_ACCESS_SECRET` environment variable.
+  - Added the test-only `userLocalWrongSecret` consumer of the federated course platform, configured with a wrong SSO access secret through the `DOMAIN_COURSE_PLATFORM_FEDERATED_USER_LOCAL_WRONG_SECRET_PROVIDER_JWT_ACCESS_SECRET` environment variable, and an e2e test for its failed login.
+  - `DataDBUserSubscriber` hashes the `plainTextPassword` of a created or updated user into `password`, with the HMAC algorithm and secret of the new `passwordHashing` settings of the `db` data module.
+  - Added the `apiAccessControlWithoutLocals` and `apiAccessControlWithoutModuleName` startup variants and their e2e tests, for the 403 and 500 responses of `HTTPAccessControlInterceptor`.
 - `packages/core`
   - BREAKING: The CRUD methods of `DataEntityService` (`bulkCreate`, `count`, `create`, `delete`, `find`, `findOne` and `update`) are abstract, instead of throwing a "not implemented" error.
   - `DataEntityService.getEntityName` returns the entity's name, so the errors of `DomainEntityService` show it, instead of "(no entity name)". It no longer takes the `noError` argument.
   - The `nestedFieldPath` types and functions (`joinFieldNames` and `parseEscapedFieldName`) are exported.
+  - Added the `providerJwtAccessSecret` option to the `nodeC` settings of the IAM authentication services, for a consumer's check of the provider's token signatures.
   - Added the protected `DomainEntityService.omitUnrequestedOriginalItems`, for subclasses that force `returnOriginalItems` on a `delete`. It removes `originalItems` from the result, and from each entry of `resultsByService`, unless the caller asked for them at the top level or in the service's `optionsOverridesByService` entry.
 - `packages/data-clickhouse`
   - `ClickHouseDBRepositoryModule` exports the ClickHouse client token, instead of declaring a second provider for it.
@@ -51,9 +54,19 @@
   - With `useHashmap`, the TTL is applied to each field with `HEXPIRE` (Redis 7.4+, Valkey 9.0+), instead of not at all.
   - `RedisStoreService.set` runs its commands in one `MULTI` block outside transactions too, so that a value and its TTL are set together, and takes a `keepTTL` option.
   - `RedisStoreService.scan` takes and returns a `nodeIndex`, which continues a cluster scan on the right node.
+- `packages/api-rest`
+  - The default routes of `RESTAPIEntityController` pass their extra arguments on without the `args || []` fallback.
+- `packages/domain-iam`
+  - BREAKING: `IAMAuthenticationService` is abstract, and its `complete`, `getUserAuthenticationConfig` and `initiate` methods are abstract, instead of throwing a "not implemented" error.
+  - BREAKING: `IAMMFAService` is abstract, with abstract `complete` and `initiate` methods.
+  - BREAKING: `IAMUsersService` is abstract, with an abstract `getUserWithPermissionsData` method.
+  - BREAKING: `IAMAuthenticationPassthroughConsumerService` is abstract, with an abstract `refreshExternalAccessToken` method, instead of a method that throws a "not implemented" error.
+  - `IAMAuthenticationService.getPayloadsFromExternalTokens` checks the signatures of the access and id tokens with the service's `nodeC.providerJwtAccessSecret`, if it's set.
+  - BREAKING: `IAMAuthenticationService.getPayloadsFromExternalTokens` throws an error for an invalid id token too, instead of returning it without a payload.
+  - Fixed `IAMAuthenticationService.verifyToken` with a `secret`, which failed with "jwt.verify is not a function", since the namespace import of `jsonwebtoken` has no `verify` in ESM.
+  - BREAKING: `TokenManagerCreateData` requires `type`, and the `options` of `IAMTokenManagerService.verifyAccessToken` are required.
 
 # 1.0.0-beta9
-
 - Common
   - BREAKING: Moved to ESM in praparation for TypeScript 7.
   - BREAKING: Upgraded to TypeScript 7.

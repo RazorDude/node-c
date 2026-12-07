@@ -25,8 +25,8 @@ export type TokenEntity<TokenEntityFields extends object> = {
   BaseTokenEntityFields;
 
 export type TokenManagerCreateData<TokenEntityFields extends object> = Partial<
-  Omit<TokenEntity<TokenEntityFields>, 'token'>
->;
+  Omit<TokenEntity<TokenEntityFields>, 'token' | 'type'>
+> & { type: TokenType };
 
 export type TokenManagerCreateOptions = {
   expiresInMinutes?: number;

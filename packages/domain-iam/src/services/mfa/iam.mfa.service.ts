@@ -1,10 +1,4 @@
-/* oxlint-disable eslint/require-await -- Abstract methods. */
-
-import {
-  ApplicationError,
-  ConfigProviderService,
-  LoggerService
-} from '@node-c/core';
+import { ConfigProviderService, LoggerService } from '@node-c/core';
 
 import {
   IAMMFACompleteData,
@@ -16,7 +10,7 @@ import {
 } from './iam.mfa.definitions.js';
 
 // TODO: local MFA implementation
-export class IAMMFAService<
+export abstract class IAMMFAService<
   CompleteContext extends object,
   InitiateContext extends object = object
 > {
@@ -28,21 +22,13 @@ export class IAMMFAService<
     protected moduleName: string
   ) {}
 
-  async complete(
-    _data: IAMMFACompleteData,
-    _options: IAMMFACompleteOptions<CompleteContext>
-  ): Promise<IAMMFACompleteResult> {
-    throw new ApplicationError(
-      `[${this.moduleName}][IAMMFAService]: Method "complete" not implemented.`
-    );
-  }
+  abstract complete(
+    data: IAMMFACompleteData,
+    options: IAMMFACompleteOptions<CompleteContext>
+  ): Promise<IAMMFACompleteResult>;
 
-  async initiate(
-    _data: IAMMFAInitiateData,
-    _options: IAMMFAInitiateOptions<InitiateContext>
-  ): Promise<IAMMFAInitiateResult> {
-    throw new ApplicationError(
-      `[${this.moduleName}][IAMMFAService]: Method "initiate" not implemented.`
-    );
-  }
+  abstract initiate(
+    data: IAMMFAInitiateData,
+    options: IAMMFAInitiateOptions<InitiateContext>
+  ): Promise<IAMMFAInitiateResult>;
 }

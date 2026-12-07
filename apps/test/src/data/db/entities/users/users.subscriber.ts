@@ -1,8 +1,10 @@
 /* oxlint-disable eslint/require-await -- Reasons. */
+import crypto from 'node:crypto';
+
 import { Inject, Injectable } from '@nestjs/common';
 
 import { ApplicationError, ConfigProviderService } from '@node-c/core';
-import { Constants } from '@node-c/data-rdb';
+import { Constants as NodeCDataRDBConstants } from '@node-c/data-rdb';
 
 import {
   DataSource,
@@ -11,49 +13,48 @@ import {
   UpdateEvent
 } from 'typeorm';
 
-import { DataDBUser } from './users.entity.js';
-import { DataDBUsersService } from './users.service.js';
+import { Constants } from '../../../../common/definitions/common.constants.js';
+import { DataDBModuleConfig } from '../../db.definitions.js';
+
+import { DataDBUserWithPlainTextPassword } from './users.definitions.js';
+import { DataDBUser, DataDBUserEntity } from './users.entity.js';
 
 // TODO: move the password properties logic away and into the domain
 @Injectable()
 export class DataDBUserSubscriber implements EntitySubscriberInterface<DataDBUser> {
   constructor(
     protected configProvider: ConfigProviderService,
-    @Inject(Constants.RDB_REPOSITORY_DATASOURCE)
-    protected readonly dataSource: DataSource,
-    protected usersService: DataDBUsersService
+    @Inject(NodeCDataRDBConstants.RDB_REPOSITORY_DATASOURCE)
+    protected readonly dataSource: DataSource
   ) {
     dataSource.subscribers.push(this);
   }
 
-  listenTo(): string {
-    return this.usersService.getEntityTarget() || '';
-  }
-
   async beforeInsert(
-    event: InsertEvent<DataDBUser & { plainTextPassword?: string }>
+    event: InsertEvent<DataDBUserWithPlainTextPassword>
   ): Promise<void> {
-    const { plainTextPassword } = event.entity;
-    // validate password length and content password
-    if (
-      plainTextPassword &&
-      !plainTextPassword.match(
-        /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[a-zA-Z]).{8,}$/gmu
-      )
-    ) {
-      throw new ApplicationError(
-        'The password must contain at least 8 characters, 1 uppercase letter, 1 lowercase letter and 1 number.'
-      );
-    }
+    this.setPasswordFromPlainTextPassword(event.entity);
   }
 
   async beforeUpdate(
-    event: UpdateEvent<DataDBUser & { plainTextPassword?: string }>
+    event: UpdateEvent<DataDBUserWithPlainTextPassword>
   ): Promise<void> {
-    const { plainTextPassword } = event.entity || {};
+    this.setPasswordFromPlainTextPassword(event.entity);
+  }
+
+  listenTo(): string {
+    return DataDBUserEntity.options.name;
+  }
+
+  protected setPasswordFromPlainTextPassword(
+    entity: Partial<DataDBUserWithPlainTextPassword> | undefined
+  ): void {
+    if (!entity?.plainTextPassword) {
+      return;
+    }
+    const { plainTextPassword } = entity;
     // validate password length and content password
     if (
-      plainTextPassword &&
       !plainTextPassword.match(
         /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[a-zA-Z]).{8,}$/gmu
       )
@@ -62,5 +63,15 @@ export class DataDBUserSubscriber implements EntitySubscriberInterface<DataDBUse
         'The password must contain at least 8 characters, 1 uppercase letter, 1 lowercase letter and 1 number.'
       );
     }
+    const { algorithm, secret } = (
+      this.configProvider.config.data[
+        Constants.DATA_DB_MODULE_NAME
+      ] as DataDBModuleConfig
+    ).passwordHashing;
+    entity.password = crypto
+      .createHmac(algorithm, secret)
+      .update(plainTextPassword)
+      .digest('hex');
+    delete entity.plainTextPassword;
   }
 }

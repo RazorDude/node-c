@@ -39,7 +39,8 @@ export const appConfigCommon: AppConfigCommon = {
         '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalGet': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalNoBaseUrl': [HttpMethod.PATCH, HttpMethod.POST],
-        '/users/auth/userLocalUnreachable': [HttpMethod.PATCH, HttpMethod.POST]
+        '/users/auth/userLocalUnreachable': [HttpMethod.PATCH, HttpMethod.POST],
+        '/users/auth/userLocalWrongSecret': [HttpMethod.POST]
       }
     },
     coursePlatformStandalone: {
@@ -145,6 +146,14 @@ export const appConfigCommon: AppConfigCommon = {
             completeEndpoint: '/users/auth/userLocal',
             completeEndpointMethod: HttpMethod.PATCH,
             initiateEndpoint: '/users/auth/userLocal'
+          }
+        },
+        userLocalWrongSecret: {
+          nodeC: {
+            completeEndpoint: '/users/auth/userLocal',
+            completeEndpointMethod: HttpMethod.PATCH,
+            initiateEndpoint: '/users/auth/userLocal',
+            initiateEndpointMethod: HttpMethod.POST
           }
         }
       },
@@ -394,6 +403,7 @@ export const appConfigCommon: AppConfigCommon = {
     db: {
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,
       // failOnConnectionError: false,
+      passwordHashing: { algorithm: 'sha256' },
       relationColumnAliasesDepth: 3,
       settingsPerEntity: {
         course: { processInputAllowedFieldsEnabled: true }

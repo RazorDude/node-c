@@ -1,11 +1,12 @@
 /* oxlint-disable eslint/require-await -- Abstract methods. */
 import {
+  AppConfigDomainIAM,
   ApplicationError,
   ConfigProviderService,
   LoggerService
 } from '@node-c/core';
 
-import * as jwt from 'jsonwebtoken';
+import jwt from 'jsonwebtoken';
 
 import { Constants } from '../../common/definitions/common.constants.js';
 
@@ -28,7 +29,7 @@ import {
   IAMAuthenticationVerifyTokenOptions
 } from './iam.authentication.definitions.js';
 
-export class IAMAuthenticationService<
+export abstract class IAMAuthenticationService<
   CompleteContext extends object,
   InitiateContext extends object
 > {
@@ -44,20 +45,12 @@ export class IAMAuthenticationService<
   /**
    * Step 2 of the authentication process. Mandatory.
    */
-  async complete(
-    _data: IAMAuthenticationCompleteData,
-    _options: IAMAuthenticationCompleteOptions<CompleteContext>
-  ): Promise<IAMAuthenticationCompleteResult> {
-    throw new ApplicationError(
-      `[${this.moduleName}][IAMAuthenticationService]: Method "complete" not implemented.`
-    );
-  }
+  abstract complete(
+    data: IAMAuthenticationCompleteData,
+    options: IAMAuthenticationCompleteOptions<CompleteContext>
+  ): Promise<IAMAuthenticationCompleteResult>;
 
-  getUserAuthenticationConfig(): IAMAuthenticationGetUserAuthenticationConfigResult {
-    throw new ApplicationError(
-      `[${this.moduleName}][IAMAuthenticationService]: Method "getUserAccessTokenConfig" not implemented.`
-    );
-  }
+  abstract getUserAuthenticationConfig(): IAMAuthenticationGetUserAuthenticationConfigResult;
 
   /**
    * Method for decoding JWTs and returning their payloads.
@@ -67,12 +60,20 @@ export class IAMAuthenticationService<
   async getPayloadsFromExternalTokens(
     data: IAMAuthenticationGetPayloadsFromExternalTokensData
   ): Promise<IAMAuthenticationGetPayloadsFromExternalTokensResult> {
-    const { logger, moduleName, serviceName } = this;
+    const { configProvider, logger, moduleName, serviceName } = this;
+    const moduleConfig = configProvider.config.domain[
+      moduleName
+    ] as AppConfigDomainIAM;
     const { accessToken, idToken } = data;
+    const secret =
+      moduleConfig.authServiceSettings![serviceName].nodeC
+        ?.providerJwtAccessSecret;
     const returnData: IAMAuthenticationGetPayloadsFromExternalTokensResult = {};
     if (accessToken) {
-      const { content: accessTokenPayload, error } =
-        await this.verifyToken(accessToken);
+      const { content: accessTokenPayload, error } = await this.verifyToken(
+        accessToken,
+        { secret }
+      );
       if (error) {
         logger.error(
           `[${moduleName}][${serviceName}]: Method "getPayloadsFromExternalTokens" has produced an error:`,
@@ -85,8 +86,20 @@ export class IAMAuthenticationService<
       returnData.accessTokenPayload = accessTokenPayload;
     }
     if (idToken) {
-      const idTokenData = await this.verifyToken(idToken);
-      returnData.idTokenPayload = idTokenData.content;
+      const { content: idTokenPayload, error } = await this.verifyToken(
+        idToken,
+        { secret }
+      );
+      if (error) {
+        logger.error(
+          `[${moduleName}][${serviceName}]: Method "getPayloadsFromExternalTokens" has produced an error:`,
+          error
+        );
+        throw new ApplicationError(
+          `[${moduleName}][${serviceName}]: Error getting data from external tokens.`
+        );
+      }
+      returnData.idTokenPayload = idTokenPayload;
     }
     return returnData;
   }
@@ -112,14 +125,10 @@ export class IAMAuthenticationService<
   /**
    * Step 1 of the authentication process. Mandatory.
    */
-  async initiate(
-    _data: IAMAuthenticationInitiateData,
-    _options: IAMAuthenticationInitiateOptions<InitiateContext>
-  ): Promise<IAMAuthenticationInitiateResult> {
-    throw new ApplicationError(
-      `[${this.moduleName}][IAMAuthenticationService]: Method "initiate" not implemented.`
-    );
-  }
+  abstract initiate(
+    data: IAMAuthenticationInitiateData,
+    options: IAMAuthenticationInitiateOptions<InitiateContext>
+  ): Promise<IAMAuthenticationInitiateResult>;
 
   async refreshExternalAccessToken(
     _data: IAMAuthenticationRefreshExternalAccessTokenData

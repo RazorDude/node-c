@@ -233,7 +233,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
   }
 
   protected getSignSettings(
-    type: TokenType | undefined,
+    type: TokenType,
     expiresInMinutes: number | undefined,
     moduleConfig: AppConfigDomainIAM
   ): { expiresIn?: number; secret: string } {
@@ -246,8 +246,9 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     const refreshTokenExpiryTimeInMinutes =
       refreshTokenExpiryTimeInHours &&
       refreshTokenExpiryTimeInHours * Constants.MINUTES_IN_AN_HOUR;
-    const settingsByType: Partial<
-      Record<string, { defaultExpiresInMinutes?: number; secret: string }>
+    const settingsByType: Record<
+      TokenType,
+      { defaultExpiresInMinutes?: number; secret: string }
     > = {
       [TokenType.Access]: {
         defaultExpiresInMinutes: accessTokenExpiryTimeInMinutes,
@@ -263,12 +264,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
         secret: jwtRefreshSecret
       }
     };
-    const settings = type && settingsByType[type];
-    if (!settings) {
-      throw new ApplicationError(
-        `[TokenManager.create]: Invalid token type - "${type}".`
-      );
-    }
+    const settings = settingsByType[type];
     const actualExpiresInMinutes =
       expiresInMinutes || settings.defaultExpiresInMinutes;
     return {
@@ -479,7 +475,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
         accessToken: newAccessToken,
         type: TokenType.Id,
         [identifierDataField]: identifierValue
-      } as TokenEntityFields,
+      } as TokenManagerCreateData<TokenEntityFields>,
       {
         expiresInMinutes: newAccessTokenExpiresInMinutes,
         identifierDataField,
@@ -640,14 +636,13 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
   // TODO: unify the renewal part with the AuthenticationManager.authenticate method's issueTokens part
   async verifyAccessToken(
     token: string,
-    options?: VerifyAccessTokenOptions
+    options: VerifyAccessTokenOptions
   ): Promise<VerifyAccessTokenReturnData<TokenEntityFields>> {
     const { configProvider, logger, moduleName } = this;
     const moduleConfig = configProvider.config.domain[
       moduleName
     ] as AppConfigDomainIAM;
-    const actualOptions = options || {};
-    const { identifierDataField } = actualOptions;
+    const { identifierDataField } = options;
     const { content, externalAccessTokenExpired, internalAccessTokenExpired } =
       await this.decodeAccessToken(token, moduleConfig);
     // check whether the local and/or external access tokens have expired, or whether the local one exists in the cache
@@ -658,7 +653,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
             externalAccessTokenExpired,
             internalAccessTokenExpired,
             moduleConfig,
-            options: actualOptions,
+            options,
             token
           })
         : await this.checkAccessTokenExistsLocally({
@@ -691,7 +686,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
         content: idTokenData.content,
         identifierValue: idTokenData.identifierValue,
         idTokenContent: idTokenData.idTokenContent,
-        options: actualOptions,
+        options,
         state
       }))
     };

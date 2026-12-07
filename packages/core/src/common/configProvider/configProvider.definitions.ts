@@ -356,6 +356,7 @@ export interface AppConfigFromEnvDomainIAM {
     nodeC?: {
       apiKey?: string;
       apiSecret?: string;
+      providerJwtAccessSecret?: string;
     };
     oauth2?: {
       clientId: string; // client_id

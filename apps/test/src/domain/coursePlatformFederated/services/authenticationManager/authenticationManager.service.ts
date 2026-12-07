@@ -14,6 +14,7 @@ import { DomainCoursePlatformFederatedAuthenticationUserLocalConsumerService } f
 import { DomainCoursePlatformFederatedAuthenticationUserLocalGetConsumerService } from '../authenticationUserLocalGetConsumer/authenticationUserLocalGetConsumer.service.js';
 import { DomainCoursePlatformFederatedAuthenticationUserLocalNoBaseUrlConsumerService } from '../authenticationUserLocalNoBaseUrlConsumer/authenticationUserLocalNoBaseUrlConsumer.service.js';
 import { DomainCoursePlatformFederatedAuthenticationUserLocalUnreachableConsumerService } from '../authenticationUserLocalUnreachableConsumer/authenticationUserLocalUnreachableConsumer.service.js';
+import { DomainCoursePlatformFederatedAuthenticationUserLocalWrongSecretConsumerService } from '../authenticationUserLocalWrongSecretConsumer/authenticationUserLocalWrongSecretConsumer.service.js';
 import { DomainCoursePlatformFederatedTokenManagerService } from '../tokenManager/tokenManager.service.js';
 
 @Injectable()
@@ -25,6 +26,7 @@ export class DomainCoursePlatformFederatedAuthenticationManagerService extends I
     protected authenticationUserLocalGetConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalGetConsumerService,
     protected authenticationUserLocalNoBaseUrlConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalNoBaseUrlConsumerService,
     protected authenticationUserLocalUnreachableConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalUnreachableConsumerService,
+    protected authenticationUserLocalWrongSecretConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalWrongSecretConsumerService,
     configProvider: ConfigProviderService,
     logger: LoggerService,
     @Inject(CoreConstants.DOMAIN_MODULE_NAME)
@@ -42,7 +44,9 @@ export class DomainCoursePlatformFederatedAuthenticationManagerService extends I
         [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME]:
           authenticationUserLocalConsumerService,
         [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_UNREACHABLE_SERVICE_NAME]:
-          authenticationUserLocalUnreachableConsumerService
+          authenticationUserLocalUnreachableConsumerService,
+        [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_WRONG_SECRET_SERVICE_NAME]:
+          authenticationUserLocalWrongSecretConsumerService
       },
       configProvider,
       logger,

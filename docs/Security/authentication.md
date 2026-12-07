@@ -10,14 +10,14 @@ Authentication lives in `@node-c/domain-iam` (logging in, issuing and verifying 
 |---|---|---|
 | `IAMAuthenticationManagerService` | domain-iam | Runs a login: picks the auth service by type (user & password, oauth2, etc.), runs its steps, finds the user and issues the tokens. |
 | `IAMAuthenticationUserLocalService` | domain-iam | Email + password login. Supports pluggin in an MFA service. |
-| `IAMMFAService` | domain-iam | Base class for MFA services |
+| `IAMMFAService` | domain-iam | Abstract base class for MFA services, which implement `complete` and `initiate` |
 | `IAMMFATOTPService` | domain-iam | Time-based one-time passwords (RFC 6238) as an MFA service, with enrollment, replay protection and recovery codes |
 | `IAMAuthenticationOAuth2Service` | domain-iam | OAuth2 login with an external provider |
 | `IAMAuthenticationOktaService` | domain-iam-okta | OAuth2 OIDC flow with Okta |
 | `IAMAuthenticationPassthroughService` | domain-iam | Lets another app log users in through this one, as a provider. The app implementing this service simply generates session tokens. |
 | `IAMAuthentication*Consumer` services | domain-iam | These services are used by your application to log through another NodeC app's corresponding authentication services (i.e. user & password). |
 | `IAMTokenManagerService` | domain-iam | Signs, stores, verifies and renews the JWTs |
-| `IAMUsersService` | domain-iam | Users domain entity service, with an added `getUserWithPermissionsData` method. |
+| `IAMUsersService` | domain-iam | Abstract users domain entity service. Subclasses implement its `getUserWithPermissionsData` method. |
 | `IAMAuthorizationService` | domain-iam | Performs token verification (`authorizeBearer`, `authorizeApiKey`) and static input & output data checking (via the static `checkAccess` method). |
 | `HTTPAuthorizationMiddleware` | api-http | Wrapper for the authorization service in the HTTP API. Used on every request. |
 
@@ -165,12 +165,13 @@ The consumer's settings go in `authServiceSettings.<authType>.nodeC` of its IAM 
 | `apiKey` | The API key that the provider issued to this app. It's sent in the `Authorization` header, and it comes from an environment variable. |
 | `apiSecret` | The secret that the requests are signed with. It's never sent, and it comes from an environment variable. |
 | `apiSecretHashingAlgorithm` | The HMAC algorithm of the signature, e.g. `'sha256'`. It has to match the provider's `apiSecretAlgorithm`. Without it, the requests aren't signed. |
+| `providerJwtAccessSecret` | The provider's `jwtAccessSecret`. If it's set, `getPayloadsFromExternalTokens` checks the signatures of the access and id tokens that the provider returns with it, and the login fails when a check fails. Without it, the tokens are only decoded, and their expiry, audience and issuer are checked. It comes from an environment variable. |
 
 The consumer calls `baseUrl` followed by the endpoint. It sends the data in the query string for `GET` endpoints, and as a JSON body for the others.
 
 ### Passthrough (provider side)
 
-`IAMAuthenticationPassthroughService` skips authentication: the caller (another NodeC app, authenticated with an API key on an `allowedApiKeyRoutes` route) has already authenticated the user, and the provider only finds the user and issues tokens - optionally wrapping external tokens passed in as `externalAccessToken`, `externalIdToken` and `externalRefreshToken`. `IAMAuthenticationPassthroughConsumerService` is the calling side.
+`IAMAuthenticationPassthroughService` skips authentication: the caller (another NodeC app, authenticated with an API key on an `allowedApiKeyRoutes` route) has already authenticated the user, and the provider only finds the user and issues tokens - optionally wrapping external tokens passed in as `externalAccessToken`, `externalIdToken` and `externalRefreshToken`. `IAMAuthenticationPassthroughConsumerService` is the calling side. It's abstract: the external tokens come from the consumer, so a subclass implements `refreshExternalAccessToken` for them.
 
 ### MFA
 

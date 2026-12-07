@@ -53,6 +53,11 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
           nodeC: {
             baseUrl: 'http://127.0.0.1:1'
           }
+        },
+        userLocalWrongSecret: {
+          nodeC: {
+            baseUrl: 'http://localhost:2081'
+          }
         }
       }
     },

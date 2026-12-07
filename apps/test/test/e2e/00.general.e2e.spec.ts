@@ -342,8 +342,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
   }, 60000);
   // the app variants are in apps/test/test/e2e/scripts/startWithAppVariant.ts
   it('should start the apps of the start options variants', async () => {
-    // the apiAuthorization* variants request their own API once, with incomplete authorization services
+    // the apiAccessControl* and apiAuthorization* variants request their own API once, with an incomplete request pipeline
     const expectedOutputByVariant: Record<string, string> = {
+      apiAccessControlWithoutLocals: 'Self request status: 403',
+      apiAccessControlWithoutModuleName: 'Self request status: 500',
       apiAuthorizationServiceWithoutMethods: 'Self request status: 500',
       apiAuthorizationWithoutAuthenticationManager: 'Self request status: 401',
       apiAuthorizationWithoutTokenManager: 'Self request status: 401',
@@ -366,7 +368,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       expect(exitCode).toEqual(0);
       expect(output).toContain(expectedOutputByVariant[variant]);
     }
-  }, 150000);
+  }, 200000);
   it('should exit with an error when the test app is started while its ports are taken by the running apps', async () => {
     const { exitCode, output } = await runStartupVariant(
       '../main',

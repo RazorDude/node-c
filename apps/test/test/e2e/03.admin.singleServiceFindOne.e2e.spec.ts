@@ -619,23 +619,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.id).toEqual(2);
   });
   // TODO: not find a course in the cache by id if there is no match (simple filters)
-  it.skip('should not find a course in the cache by id if there is no match (simple filters)', async () => {
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?dataServices[]=cache&` +
-        'filters[courseTypeId]=105',
-      {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        method: HttpMethod.GET
-      }
-    );
-    expect(response.status).toEqual(HttpStatus.OK);
-    const responseBody = await response.json();
-    expect(responseBody).toHaveProperty('result');
-    expect(responseBody.result).toBeNull();
-  });
   // find a course in the cache by id (simple filters)
   it('should find a course in the cache by id (simple filters)', async () => {
     const response = await fetch(
@@ -656,23 +639,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.courseTypeId).toEqual(1);
   });
   // TODO: not find a course in the cache by id if there is no match (array of filters)
-  it.skip('should not find a course in the cache by id if there is no match (array of filters)', async () => {
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?dataServices[]=cache&` +
-        'filters[courseTypeId][]=105&filters[courseTypeId][]=185',
-      {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        method: HttpMethod.GET
-      }
-    );
-    expect(response.status).toEqual(HttpStatus.OK);
-    const responseBody = await response.json();
-    expect(responseBody).toHaveProperty('result');
-    expect(responseBody.result).toBeNull();
-  });
   // find a course in the cache by id (array of filters)
   it('should find a course in the cache by id (array of filters)', async () => {
     const response = await fetch(

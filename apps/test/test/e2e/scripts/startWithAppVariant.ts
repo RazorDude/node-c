@@ -5,13 +5,19 @@ import {
   Controller,
   type DynamicModule,
   Get,
+  type MiddlewareConsumer,
   Module,
-  type Provider
+  type NestModule,
+  type Provider,
+  UseInterceptors
 } from '@nestjs/common';
 
 import {
   HTTPAPIModule,
-  Constants as NodeCAPIHTTPConstants
+  type HTTPAPIModuleOptions,
+  HTTPAccessControlInterceptor,
+  Constants as NodeCAPIHTTPConstants,
+  type RequestWithLocals
 } from '@node-c/api-http';
 import {
   type AppConfigCommon,
@@ -62,6 +68,21 @@ class VariantAPIModule {}
 @Module({})
 class VariantAuthorizationAPIModule extends HTTPAPIModule {}
 
+// sets the request locals without the authorization middleware, which would reject the request without a token
+@Module({})
+class VariantLocalsAPIModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(
+        (req: RequestWithLocals<object>, _res: unknown, next: () => void) => {
+          req.locals = {};
+          next();
+        }
+      )
+      .forRoutes('*');
+  }
+}
+
 // the middlewares only run for existing routes
 @Controller()
 class VariantController {
@@ -71,9 +92,19 @@ class VariantController {
   }
 }
 
+@Controller()
+@UseInterceptors(HTTPAccessControlInterceptor)
+class VariantAccessControlController {
+  @Get()
+  get(): string {
+    return 'ok';
+  }
+}
+
 const getAppModule = (
   options: ConfigProviderModuleOptions,
-  providers?: Provider[]
+  providers?: Provider[],
+  apiModuleOptions?: Partial<HTTPAPIModuleOptions>
 ): DynamicModule => ({
   imports: [
     ConfigProviderModule.register(options),
@@ -83,7 +114,8 @@ const getAppModule = (
       folderData: {},
       moduleClass: providers ? VariantAuthorizationAPIModule : VariantAPIModule,
       moduleName: apiModuleName,
-      providers
+      providers,
+      ...apiModuleOptions
     })
   ],
   module: VariantAPIModule
@@ -106,6 +138,25 @@ const listeningStartOptions = {
 };
 
 const variants: Partial<Record<string, StartWithAppVariantItem>> = {
+  apiAccessControlWithoutLocals: {
+    appModule: getAppModule(configProviderOptionsWithEnv, undefined, {
+      controllers: [VariantAccessControlController]
+    }),
+    selfRequestHeaders: {},
+    startOptions: listeningStartOptions
+  },
+  apiAccessControlWithoutModuleName: {
+    appModule: getAppModule(
+      configProviderOptionsWithEnv,
+      [{ provide: NodeCAPIHTTPConstants.API_MODULE_NAME, useValue: '' }],
+      {
+        controllers: [VariantAccessControlController],
+        moduleClass: VariantLocalsAPIModule
+      }
+    ),
+    selfRequestHeaders: {},
+    startOptions: listeningStartOptions
+  },
   apiAuthorizationWithoutAuthenticationManager: {
     appModule: getAppModule(configProviderOptionsWithEnv, [
       authorizationServiceProvider,

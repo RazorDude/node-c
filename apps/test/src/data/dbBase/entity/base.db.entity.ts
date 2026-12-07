@@ -7,13 +7,6 @@ export interface DBEntity {
   updatedAt: Date;
 }
 
-export class DBEntityClass implements DBEntity {
-  createdAt: Date;
-  deletedAt?: Date;
-  id: number;
-  updatedAt: Date;
-}
-
 export const DBEntitySchema: {
   columns: { [columnName: string]: EntitySchemaColumnOptions };
 } = {

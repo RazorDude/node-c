@@ -5,6 +5,8 @@ import {
   DataRelationItem
 } from '@node-c/core';
 
+import { DataDBUser } from './users.entity.js';
+
 export interface DataDBUsersBaseSerachPrivateOptions {
   withSecretFields?: boolean;
 }
@@ -16,6 +18,7 @@ export interface DataDBUsersCreateUserData {
   initialPassword: string;
   lastName: string;
   phoneNumber?: string;
+  plainTextPassword?: string;
 }
 
 export type DataDBUsersDataEntityServiceData<User> = DataDefaultData<User> & {
@@ -40,6 +43,11 @@ export interface DataDBUsersUpdateUserData {
   firstName?: string;
   hasTakenIntro?: boolean;
   lastName?: string;
+  plainTextPassword?: string;
   profileImageKey?: string;
   phoneNumber?: string;
 }
+
+export type DataDBUserWithPlainTextPassword = DataDBUser & {
+  plainTextPassword?: string;
+};

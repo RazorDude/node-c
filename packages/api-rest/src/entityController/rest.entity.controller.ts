@@ -284,8 +284,7 @@ export class RESTAPIEntityController<
         dtoType: 'body',
         optionsOverridesByServiceDto: BaseAdditionalServiceOptionsOverridesDto
       }),
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- False positive.
-      ...(args || [])
+      ...args
     ]);
   }
 
@@ -301,8 +300,7 @@ export class RESTAPIEntityController<
         dtoType: 'body',
         optionsOverridesByServiceDto: BaseAdditionalServiceOptionsOverridesDto
       }),
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- False positive.
-      ...(args || [])
+      ...args
     ]);
   }
 
@@ -317,8 +315,7 @@ export class RESTAPIEntityController<
         dtoType: 'body',
         optionsOverridesByServiceDto: DeleteAdditionalServiceOptionsOverridesDto
       }),
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- False positive.
-      ...(args || [])
+      ...args
     ]);
   }
 
@@ -333,8 +330,7 @@ export class RESTAPIEntityController<
         dtoType: 'query',
         optionsOverridesByServiceDto: FindAdditionalServiceOptionsOverridesDto
       }),
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- False positive.
-      ...(args || [])
+      ...args
     ]);
   }
 
@@ -352,8 +348,7 @@ export class RESTAPIEntityController<
         optionsOverridesByServiceDto:
           FindOneAdditionalServiceOptionsOverridesDto
       }),
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- False positive.
-      ...(args || [])
+      ...args
     ]);
   }
 
@@ -430,8 +425,7 @@ export class RESTAPIEntityController<
         dtoType: 'body',
         optionsOverridesByServiceDto: UpdateAdditionalServiceOptionsOverridesDto
       }),
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- False positive.
-      ...(args || [])
+      ...args
     ]);
   }
 }

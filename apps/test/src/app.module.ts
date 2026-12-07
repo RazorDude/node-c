@@ -64,7 +64,9 @@ export class AppModuleBase {
             USER_LOCAL_GET_CONSUMER_API_KEY:
               'authServiceSettings.userLocalGet.nodeC.apiKey',
             USER_LOCAL_GET_CONSUMER_API_SECRET:
-              'authServiceSettings.userLocalGet.nodeC.apiSecret'
+              'authServiceSettings.userLocalGet.nodeC.apiSecret',
+            USER_LOCAL_WRONG_SECRET_PROVIDER_JWT_ACCESS_SECRET:
+              'authServiceSettings.userLocalWrongSecret.nodeC.providerJwtAccessSecret'
           },
           COURSE_PLATFORM_STANDALONE: {
             JWT_ACCESS_SECRET: 'jwtAccessSecret',
@@ -80,6 +82,8 @@ export class AppModuleBase {
               'authServiceSettings.passthroughConsumer.nodeC.apiKey',
             PASSTHROUGH_CONSUMER_API_SECRET:
               'authServiceSettings.passthroughConsumer.nodeC.apiSecret',
+            PASSTHROUGH_CONSUMER_PROVIDER_JWT_ACCESS_SECRET:
+              'authServiceSettings.passthroughConsumer.nodeC.providerJwtAccessSecret',
             USER_LOCAL_PASSWORD_SECRET:
               'authServiceSettings.userLocal.secretKey.hashingSecret'
           },
@@ -97,6 +101,11 @@ export class AppModuleBase {
               'authServiceSettings.okta.oauth2.clientSecret',
             USER_LOCAL_PASSWORD_SECRET:
               'authServiceSettings.userLocal.secretKey.hashingSecret'
+          }
+        },
+        DATA: {
+          RDB: {
+            PASSWORD_HASHING_SECRET: 'passwordHashing.secret'
           }
         }
       }),

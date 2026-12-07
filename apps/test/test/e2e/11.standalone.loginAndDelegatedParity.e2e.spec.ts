@@ -19,6 +19,7 @@ import {
   BASE_URL_SSO,
   authorizeWithAuthMock,
   decodeTokenPayload,
+  findUserByEmail,
   loginUser,
   readEndToEndTestsEnv,
   requestCourses,
@@ -556,6 +557,82 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(createdUser.email).toEqual('relationsuser@node-c.com');
     expect(createdUser.assignedRoles).toHaveLength(1);
     expect(createdUser.assignedRoles[0].id).toEqual(2);
+  });
+  const logInThroughStandaloneAPI = (
+    email: string,
+    password: string
+  ): Promise<Response> =>
+    fetch(`${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/userLocal`, {
+      body: JSON.stringify({ auth: { password }, filters: { email } }),
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.POST
+    });
+  it('should create a user through the standalone API without returning its password fields, and log the user in with the password it was created with', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users`,
+      {
+        body: JSON.stringify({
+          data: {
+            accountStatusId: 1,
+            assignedRoles: [{ id: 2 }],
+            email: 'passworduser@node-c.com',
+            firstName: 'Password',
+            lastName: 'User',
+            plainTextPassword: 'PasswordUser1'
+          }
+        }),
+        headers: {
+          authorization: `Bearer ${adminStandaloneAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.CREATED);
+    const responseBody = await response.json();
+    expect(responseBody.result).not.toHaveProperty('password');
+    expect(responseBody.result).not.toHaveProperty('plainTextPassword');
+    const loginResponse = await logInThroughStandaloneAPI(
+      'passworduser@node-c.com',
+      'PasswordUser1'
+    );
+    expect(loginResponse.status).toEqual(HttpStatus.CREATED);
+    expect(await loginResponse.json()).toHaveProperty('accessToken');
+  });
+  it("should change a user's password through the standalone API, so that only the new password logs the user in", async () => {
+    const user = await findUserByEmail(
+      adminAccessToken,
+      'passworduser@node-c.com'
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users`,
+      {
+        body: JSON.stringify({
+          data: { plainTextPassword: 'PasswordUser2' },
+          filters: { id: user.id }
+        }),
+        headers: {
+          authorization: `Bearer ${adminStandaloneAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const oldPasswordLoginResponse = await logInThroughStandaloneAPI(
+      'passworduser@node-c.com',
+      'PasswordUser1'
+    );
+    expect(oldPasswordLoginResponse.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect((await oldPasswordLoginResponse.json()).error).toEqual(
+      'Authentication failed.'
+    );
+    const newPasswordLoginResponse = await logInThroughStandaloneAPI(
+      'passworduser@node-c.com',
+      'PasswordUser2'
+    );
+    expect(newPasswordLoginResponse.status).toEqual(HttpStatus.CREATED);
+    expect(await newPasswordLoginResponse.json()).toHaveProperty('accessToken');
   });
   // update the created course through the standalone API - the change is visible in the delegated API
   it('should update a course through the standalone API, visible in the delegated API', async () => {

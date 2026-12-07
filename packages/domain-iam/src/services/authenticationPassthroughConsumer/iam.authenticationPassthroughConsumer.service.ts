@@ -1,9 +1,6 @@
-/* oxlint-disable eslint/require-await -- Abstract methods. */
-
 import {
   AppConfigDomainIAM,
   AppConfigDomainIAMAuthenticationStep,
-  ApplicationError,
   ConfigProviderService,
   LoggerService
 } from '@node-c/core';
@@ -29,7 +26,7 @@ import {
  *
  * This service is intended for use by the consumer environment.
  */
-export class IAMAuthenticationPassthroughConsumerService<
+export abstract class IAMAuthenticationPassthroughConsumerService<
   CompleteContext extends object,
   InitiateContext extends object
 > extends IAMAuthenticationConsumerService<CompleteContext, InitiateContext> {
@@ -46,10 +43,7 @@ export class IAMAuthenticationPassthroughConsumerService<
     data: IAMAuthenticationPassthroughConsumerCompleteData,
     options: IAMAuthenticationPassthroughConsumerCompleteOptions<CompleteContext>
   ): Promise<IAMAuthenticationPassthroughConsumerCompleteResult> {
-    return super.complete(
-      data,
-      options
-    ) as Promise<IAMAuthenticationPassthroughConsumerCompleteResult>;
+    return await super.complete(data, options);
   }
 
   /**
@@ -94,18 +88,11 @@ export class IAMAuthenticationPassthroughConsumerService<
     data: IAMAuthenticationPassthroughConsumerInitiateData,
     options: IAMAuthenticationPassthroughConsumerInitiateOptions<InitiateContext>
   ): Promise<IAMAuthenticationPassthroughConsumerInitiateResult> {
-    return super.initiate(
-      data,
-      options
-    ) as Promise<IAMAuthenticationPassthroughConsumerInitiateResult>;
+    return await super.initiate(data, options);
   }
 
-  // This method must be implemented in the child class, since the external access tokens come from the consumer.
-  async refreshExternalAccessToken(
-    _data: IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenData
-  ): Promise<IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenResult> {
-    throw new ApplicationError(
-      `[${this.moduleName}][${this.serviceName}}]: Method "refreshExternalAccessToken" not implemented.`
-    );
-  }
+  // abstract, since the external access tokens come from the consumer, not from the provider that the parent class calls
+  abstract refreshExternalAccessToken(
+    data: IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenData
+  ): Promise<IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenResult>;
 }

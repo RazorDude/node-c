@@ -67,13 +67,14 @@ export class DataDBUsersService extends TypeORMDBEntityService<
     options: CreateOptions,
     privateOptions: CreatePrivateOptions
   ): Promise<DataDBUser> {
-    const createResult = await TypeORMDBEntityService.prototype.create.call(
-      this,
-      { ...data },
-      options,
-      privateOptions
-    );
-    return createResult;
+    const createResult: DataDBUser =
+      await TypeORMDBEntityService.prototype.create.call(
+        this,
+        { ...data },
+        options,
+        privateOptions
+      );
+    return ld.omit(createResult, this.secretFields);
   }
 
   async find(

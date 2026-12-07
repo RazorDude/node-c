@@ -1,9 +1,6 @@
-/* oxlint-disable eslint/require-await -- Abstract methods. */
-
 import { Injectable } from '@nestjs/common';
 
 import {
-  ApplicationError,
   DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS,
   DataDefaultData,
   DataEntityService,
@@ -19,7 +16,7 @@ import {
 } from './iam.users.definitions.js';
 
 @Injectable()
-export class IAMUsersService<
+export abstract class IAMUsersService<
   User extends object,
   EntityService extends DataEntityService<User, DataEntityServiceData>,
   Data extends DomainEntityServiceDefaultData<User> =
@@ -50,12 +47,8 @@ export class IAMUsersService<
     );
   }
 
-  async getUserWithPermissionsData(
-    _options: IAMUsersGetUserWithPermissionsDataOptions,
-    _privateOptions?: IAMUsersGetUserWithPermissionsDataPrivateOptions
-  ): Promise<IAMUserWithPermissionsData<User, unknown> | null> {
-    throw new ApplicationError(
-      '[IAMUsersService]: Method getUserWithPermissionsData not implemented.'
-    );
-  }
+  abstract getUserWithPermissionsData(
+    options: IAMUsersGetUserWithPermissionsDataOptions,
+    privateOptions?: IAMUsersGetUserWithPermissionsDataPrivateOptions
+  ): Promise<IAMUserWithPermissionsData<User, unknown> | null>;
 }
