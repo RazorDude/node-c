@@ -14,6 +14,7 @@ import { DomainCoursePlatformFederatedAuthenticationUserLocalConsumerService } f
 import { DomainCoursePlatformFederatedAuthenticationUserLocalGetConsumerService } from '../authenticationUserLocalGetConsumer/authenticationUserLocalGetConsumer.service.js';
 import { DomainCoursePlatformFederatedAuthenticationUserLocalNoBaseUrlConsumerService } from '../authenticationUserLocalNoBaseUrlConsumer/authenticationUserLocalNoBaseUrlConsumer.service.js';
 import { DomainCoursePlatformFederatedAuthenticationUserLocalUnreachableConsumerService } from '../authenticationUserLocalUnreachableConsumer/authenticationUserLocalUnreachableConsumer.service.js';
+import { DomainCoursePlatformFederatedAuthenticationUserLocalWrongIdSecretConsumerService } from '../authenticationUserLocalWrongIdSecretConsumer/authenticationUserLocalWrongIdSecretConsumer.service.js';
 import { DomainCoursePlatformFederatedAuthenticationUserLocalWrongSecretConsumerService } from '../authenticationUserLocalWrongSecretConsumer/authenticationUserLocalWrongSecretConsumer.service.js';
 import { DomainCoursePlatformFederatedTokenManagerService } from '../tokenManager/tokenManager.service.js';
 
@@ -26,6 +27,7 @@ export class DomainCoursePlatformFederatedAuthenticationManagerService extends I
     protected authenticationUserLocalGetConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalGetConsumerService,
     protected authenticationUserLocalNoBaseUrlConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalNoBaseUrlConsumerService,
     protected authenticationUserLocalUnreachableConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalUnreachableConsumerService,
+    protected authenticationUserLocalWrongIdSecretConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalWrongIdSecretConsumerService,
     protected authenticationUserLocalWrongSecretConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalWrongSecretConsumerService,
     configProvider: ConfigProviderService,
     logger: LoggerService,
@@ -45,6 +47,8 @@ export class DomainCoursePlatformFederatedAuthenticationManagerService extends I
           authenticationUserLocalConsumerService,
         [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_UNREACHABLE_SERVICE_NAME]:
           authenticationUserLocalUnreachableConsumerService,
+        [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_WRONG_ID_SECRET_SERVICE_NAME]:
+          authenticationUserLocalWrongIdSecretConsumerService,
         [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_WRONG_SECRET_SERVICE_NAME]:
           authenticationUserLocalWrongSecretConsumerService
       },

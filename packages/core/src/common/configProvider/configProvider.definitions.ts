@@ -22,6 +22,7 @@ export const APP_CONFIG_FROM_ENV_KEYS: AppConfigFromEnvKeys = {
   DOMAIN: {
     IAM: {
       JWT_ACCESS_SECRET: 'jwtAccessSecret',
+      JWT_ID_SECRET: 'jwtIdSecret',
       JWT_REFRESH_SECRET: 'jwtRefreshSecret'
     }
   },
@@ -351,12 +352,14 @@ export type AppConfigFromEnvAPIREST = AppConfigFromEnvAPIHTTP;
 
 export interface AppConfigFromEnvDomainIAM {
   jwtAccessSecret: string;
+  jwtIdSecret: string;
   jwtRefreshSecret: string;
   authServiceSettings?: GenericObject<{
     nodeC?: {
       apiKey?: string;
       apiSecret?: string;
       providerJwtAccessSecret?: string;
+      providerJwtIdSecret?: string;
     };
     oauth2?: {
       clientId: string; // client_id

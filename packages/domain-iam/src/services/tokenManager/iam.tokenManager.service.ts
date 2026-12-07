@@ -240,6 +240,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     const {
       accessTokenExpiryTimeInMinutes,
       jwtAccessSecret,
+      jwtIdSecret,
       jwtRefreshSecret,
       refreshTokenExpiryTimeInHours
     } = moduleConfig;
@@ -254,10 +255,10 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
         defaultExpiresInMinutes: accessTokenExpiryTimeInMinutes,
         secret: jwtAccessSecret
       },
-      // id tokens intentionally use the jwtAccessSecret and the refreshTokenExpiryTimeInHours
+      // id tokens intentionally use the refreshTokenExpiryTimeInHours
       [TokenType.Id]: {
         defaultExpiresInMinutes: refreshTokenExpiryTimeInMinutes,
-        secret: jwtAccessSecret
+        secret: jwtIdSecret
       },
       [TokenType.Refresh]: {
         defaultExpiresInMinutes: refreshTokenExpiryTimeInMinutes,
@@ -315,7 +316,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     }
     const idTokenData = await this.verify(
       idToken.result.token,
-      moduleConfig.jwtAccessSecret
+      moduleConfig.jwtIdSecret
     );
     if (idTokenData.error && !renewEnabled) {
       this.logger.error(idTokenData.error);

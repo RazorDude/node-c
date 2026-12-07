@@ -66,7 +66,7 @@ DOMAIN_COURSE_PLATFORM_FEDERATED_USER_LOCAL_CONSUMER_API_SECRET=...
 Open the consumer's own login routes in its `anonymousAccessRoutes`, the same way as on the provider.
 
 > [!WARNING]
-> The consumer uses the provider's tokens **as its own** and verifies them with its own `jwtAccessSecret` and `jwtRefreshSecret`, so these must be the same as the provider's.
+> The consumer uses the provider's tokens **as its own** and verifies them with its own `jwtAccessSecret`, `jwtIdSecret` and `jwtRefreshSecret`, so these must be the same as the provider's.
 
 > [!TIP]
 > The same pattern works for Okta, with `IAMAuthenticationOAuth2ConsumerService` and `nodeC` settings pointing at the provider's `/users/auth/okta` routes: the provider talks to Okta, and the consumers only talk to the provider.

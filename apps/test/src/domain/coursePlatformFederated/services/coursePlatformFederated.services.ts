@@ -9,6 +9,8 @@ export * from './authenticationUserLocalNoBaseUrlConsumer/authenticationUserLoca
 export * from './authenticationUserLocalNoBaseUrlConsumer/authenticationUserLocalNoBaseUrlConsumer.service.js';
 export * from './authenticationUserLocalUnreachableConsumer/authenticationUserLocalUnreachableConsumer.definitions.js';
 export * from './authenticationUserLocalUnreachableConsumer/authenticationUserLocalUnreachableConsumer.service.js';
+export * from './authenticationUserLocalWrongIdSecretConsumer/authenticationUserLocalWrongIdSecretConsumer.definitions.js';
+export * from './authenticationUserLocalWrongIdSecretConsumer/authenticationUserLocalWrongIdSecretConsumer.service.js';
 export * from './authenticationUserLocalWrongSecretConsumer/authenticationUserLocalWrongSecretConsumer.definitions.js';
 export * from './authenticationUserLocalWrongSecretConsumer/authenticationUserLocalWrongSecretConsumer.service.js';
 export * from './authorization/authorization.service.js';

@@ -68,7 +68,7 @@ DOMAIN_IAM_JWT_ACCESS_SECRET=...       # config.domain.iam.jwtAccessSecret
 - **Categories** are `API`, `DOMAIN` and `DATA`.
 - **Types and fields** come from `envKeys` (default `APP_CONFIG_FROM_ENV_KEYS`):
   - `API` + `HTTP`/`REST`: `API_KEY`, `API_SECRET`, `HOSTNAME`, `PORT`
-  - `DOMAIN` + `IAM`: `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
+  - `DOMAIN` + `IAM`: `JWT_ACCESS_SECRET`, `JWT_ID_SECRET`, `JWT_REFRESH_SECRET`
   - `DATA` + `RDB`: `DATABASE_NAME`, `HOST`, `PASSWORD`, `PORT`, `USER`
   - `DATA` + `NOSQL`: `HOST`, `PASSWORD`, `PORT`, `SENTINEL_PASSWORD`, `USER`
 - **Module names** map to config keys through `envKeysParentNames`, e.g. `DATA` → `data`, `CACHE_AUTH` → `cacheAuth`. A module that's not in the map, or a type that's not in `envKeys`, is ignored.

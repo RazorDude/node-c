@@ -16,13 +16,16 @@
   - `DataDBUserSubscriber` takes the entity name from the users entity schema, and no longer injects the users data service.
   - The passthrough consumer of the standalone course platform sets `providerJwtAccessSecret` to the SSO app's access secret, from the new `DOMAIN_COURSE_PLATFORM_STANDALONE_PASSTHROUGH_CONSUMER_PROVIDER_JWT_ACCESS_SECRET` environment variable.
   - Added the test-only `userLocalWrongSecret` consumer of the federated course platform, configured with a wrong SSO access secret through the `DOMAIN_COURSE_PLATFORM_FEDERATED_USER_LOCAL_WRONG_SECRET_PROVIDER_JWT_ACCESS_SECRET` environment variable, and an e2e test for its failed login.
+  - The IAM domain modules have a `jwtIdSecret`, from the new `DOMAIN_IAM_JWT_ID_SECRET`, `DOMAIN_COURSE_PLATFORM_FEDERATED_JWT_ID_SECRET` and `DOMAIN_COURSE_PLATFORM_STANDALONE_JWT_ID_SECRET` environment variables. The federated course platform has the same one as the SSO app, and the standalone passthrough consumer gets the SSO app's as `providerJwtIdSecret` (`DOMAIN_COURSE_PLATFORM_STANDALONE_PASSTHROUGH_CONSUMER_PROVIDER_JWT_ID_SECRET`).
+  - Added the test-only `userLocalWrongIdSecret` consumer of the federated course platform, configured with the right SSO access secret and a wrong SSO id secret through the `DOMAIN_COURSE_PLATFORM_FEDERATED_USER_LOCAL_WRONG_ID_SECRET_*` environment variables, and an e2e test for its failed login.
   - `DataDBUserSubscriber` hashes the `plainTextPassword` of a created or updated user into `password`, with the HMAC algorithm and secret of the new `passwordHashing` settings of the `db` data module.
   - Added the `apiAccessControlWithoutLocals` and `apiAccessControlWithoutModuleName` startup variants and their e2e tests, for the 403 and 500 responses of `HTTPAccessControlInterceptor`.
 - `packages/core`
   - BREAKING: The CRUD methods of `DataEntityService` (`bulkCreate`, `count`, `create`, `delete`, `find`, `findOne` and `update`) are abstract, instead of throwing a "not implemented" error.
   - `DataEntityService.getEntityName` returns the entity's name, so the errors of `DomainEntityService` show it, instead of "(no entity name)". It no longer takes the `noError` argument.
   - The `nestedFieldPath` types and functions (`joinFieldNames` and `parseEscapedFieldName`) are exported.
-  - Added the `providerJwtAccessSecret` option to the `nodeC` settings of the IAM authentication services, for a consumer's check of the provider's token signatures.
+  - Added the `providerJwtAccessSecret` option to the `nodeC` settings of the IAM authentication services, for a consumer's check of the signature of the provider's access token, and the `providerJwtIdSecret` option, for the check of the provider's id token.
+  - BREAKING: Added the required `jwtIdSecret` option to the IAM domain module config, from `DOMAIN_<MODULE>_JWT_ID_SECRET` (the new `JWT_ID_SECRET` field of the default `DOMAIN.IAM` env keys).
   - Added the protected `DomainEntityService.omitUnrequestedOriginalItems`, for subclasses that force `returnOriginalItems` on a `delete`. It removes `originalItems` from the result, and from each entry of `resultsByService`, unless the caller asked for them at the top level or in the service's `optionsOverridesByService` entry.
 - `packages/data-clickhouse`
   - `ClickHouseDBRepositoryModule` exports the ClickHouse client token, instead of declaring a second provider for it.
@@ -61,7 +64,8 @@
   - BREAKING: `IAMMFAService` is abstract, with abstract `complete` and `initiate` methods.
   - BREAKING: `IAMUsersService` is abstract, with an abstract `getUserWithPermissionsData` method.
   - BREAKING: `IAMAuthenticationPassthroughConsumerService` is abstract, with an abstract `refreshExternalAccessToken` method, instead of a method that throws a "not implemented" error.
-  - `IAMAuthenticationService.getPayloadsFromExternalTokens` checks the signatures of the access and id tokens with the service's `nodeC.providerJwtAccessSecret`, if it's set.
+  - `IAMAuthenticationService.getPayloadsFromExternalTokens` checks the signature of the access token with the service's `nodeC.providerJwtAccessSecret`, and the signature of the id token with its `nodeC.providerJwtIdSecret`. A token whose secret isn't set is only decoded, as before.
+  - BREAKING: `IAMTokenManagerService` signs and verifies id tokens with the module's `jwtIdSecret`, instead of `jwtAccessSecret`.
   - BREAKING: `IAMAuthenticationService.getPayloadsFromExternalTokens` throws an error for an invalid id token too, instead of returning it without a payload.
   - Fixed `IAMAuthenticationService.verifyToken` with a `secret`, which failed with "jwt.verify is not a function", since the namespace import of `jsonwebtoken` has no `verify` in ESM.
   - BREAKING: `TokenManagerCreateData` requires `type`, and the `options` of `IAMTokenManagerService.verifyAccessToken` are required.

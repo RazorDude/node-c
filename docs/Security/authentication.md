@@ -77,7 +77,7 @@ What `IAMAuthenticationManagerService.authenticate` does:
 5. Issues three local JWTs, all stored in the tokens data service, replacing the user's previous tokens of the same type:
    - **refresh token** - signed with `jwtRefreshSecret`, expires after `refreshTokenExpiryTimeInHours` (unless `rememberUser` is set)
    - **access token** - signed with `jwtAccessSecret`, expires after `accessTokenExpiryTimeInMinutes`. Its payload has the `userId` and the refresh token.
-   - **id token** - its payload has the **user with permissions** (`getUserWithPermissionsData`, password removed)
+   - **id token** - signed with `jwtIdSecret`. Its payload has the **user with permissions** (`getUserWithPermissionsData`, password removed)
 6. If more steps are needed (e.g. MFA), it returns `{ nextStepsRequired: true, ... }` with the step's public fields instead.
 
 Every failure returns the same `400 { error: 'Authentication failed.' }`. The real reason for the error is only displayed in the logs (`[Domain.<module>.AuthenticationManager]...`).
@@ -165,7 +165,8 @@ The consumer's settings go in `authServiceSettings.<authType>.nodeC` of its IAM 
 | `apiKey` | The API key that the provider issued to this app. It's sent in the `Authorization` header, and it comes from an environment variable. |
 | `apiSecret` | The secret that the requests are signed with. It's never sent, and it comes from an environment variable. |
 | `apiSecretHashingAlgorithm` | The HMAC algorithm of the signature, e.g. `'sha256'`. It has to match the provider's `apiSecretAlgorithm`. Without it, the requests aren't signed. |
-| `providerJwtAccessSecret` | The provider's `jwtAccessSecret`. If it's set, `getPayloadsFromExternalTokens` checks the signatures of the access and id tokens that the provider returns with it, and the login fails when a check fails. Without it, the tokens are only decoded, and their expiry, audience and issuer are checked. It comes from an environment variable. |
+| `providerJwtAccessSecret` | The provider's `jwtAccessSecret`. If it's set, `getPayloadsFromExternalTokens` checks the signature of the access token that the provider returns with it, and the login fails when the check fails. Without it, the access token is only decoded, and its expiry, audience and issuer are checked. It comes from an environment variable. |
+| `providerJwtIdSecret` | The provider's `jwtIdSecret`. If it's set, `getPayloadsFromExternalTokens` checks the signature of the id token with it, and the login fails when the check fails. Without it, the id token is only decoded, and its expiry, audience and issuer are checked. It comes from an environment variable. |
 
 The consumer calls `baseUrl` followed by the endpoint. It sends the data in the query string for `GET` endpoints, and as a JSON body for the others.
 
@@ -270,7 +271,8 @@ Failures end the request with 401 (403 for API keys) and an **empty body**. This
 | `accessTokenExpiryTimeInMinutes` | How long access tokens are valid. The default is 24 hours. |
 | `refreshTokenExpiryTimeInHours` | How long refresh tokens and id tokens are valid. The default is 24 hours. |
 | `accessTokenExpiryStorageTTLMultiplier`, `refreshTokenExpiryStorageTTLMultiplier` | How much longer than their lifetime the tokens are kept in the token store. The default is `1`. |
-| `jwtAccessSecret` | The secret that access tokens and id tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_ACCESS_SECRET`. |
+| `jwtAccessSecret` | The secret that access tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_ACCESS_SECRET`. |
+| `jwtIdSecret` | The secret that id tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_ID_SECRET`. |
 | `jwtRefreshSecret` | The secret that refresh tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_REFRESH_SECRET`. |
 | `checkAccessTokenExistenceLocally` | Also require the user to have an access token in the token store. See [Where tokens are stored](#where-tokens-are-stored). |
 | `defaultUserIdentifierField` | The user field that identifies users, usually `'id'`. Its value is saved in the tokens and used to find the user. |

@@ -65,14 +65,12 @@ export abstract class IAMAuthenticationService<
       moduleName
     ] as AppConfigDomainIAM;
     const { accessToken, idToken } = data;
-    const secret =
-      moduleConfig.authServiceSettings![serviceName].nodeC
-        ?.providerJwtAccessSecret;
+    const nodeCSettings = moduleConfig.authServiceSettings![serviceName].nodeC;
     const returnData: IAMAuthenticationGetPayloadsFromExternalTokensResult = {};
     if (accessToken) {
       const { content: accessTokenPayload, error } = await this.verifyToken(
         accessToken,
-        { secret }
+        { secret: nodeCSettings?.providerJwtAccessSecret }
       );
       if (error) {
         logger.error(
@@ -88,7 +86,7 @@ export abstract class IAMAuthenticationService<
     if (idToken) {
       const { content: idTokenPayload, error } = await this.verifyToken(
         idToken,
-        { secret }
+        { secret: nodeCSettings?.providerJwtIdSecret }
       );
       if (error) {
         logger.error(

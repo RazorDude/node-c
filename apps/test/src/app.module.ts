@@ -52,6 +52,7 @@ export class AppModuleBase {
         DOMAIN: {
           COURSE_PLATFORM_FEDERATED: {
             JWT_ACCESS_SECRET: 'jwtAccessSecret',
+            JWT_ID_SECRET: 'jwtIdSecret',
             JWT_REFRESH_SECRET: 'jwtRefreshSecret',
             OKTA_CONSUMER_API_KEY:
               'authServiceSettings.oktaConsumer.nodeC.apiKey',
@@ -65,11 +66,16 @@ export class AppModuleBase {
               'authServiceSettings.userLocalGet.nodeC.apiKey',
             USER_LOCAL_GET_CONSUMER_API_SECRET:
               'authServiceSettings.userLocalGet.nodeC.apiSecret',
+            USER_LOCAL_WRONG_ID_SECRET_PROVIDER_JWT_ACCESS_SECRET:
+              'authServiceSettings.userLocalWrongIdSecret.nodeC.providerJwtAccessSecret',
+            USER_LOCAL_WRONG_ID_SECRET_PROVIDER_JWT_ID_SECRET:
+              'authServiceSettings.userLocalWrongIdSecret.nodeC.providerJwtIdSecret',
             USER_LOCAL_WRONG_SECRET_PROVIDER_JWT_ACCESS_SECRET:
               'authServiceSettings.userLocalWrongSecret.nodeC.providerJwtAccessSecret'
           },
           COURSE_PLATFORM_STANDALONE: {
             JWT_ACCESS_SECRET: 'jwtAccessSecret',
+            JWT_ID_SECRET: 'jwtIdSecret',
             JWT_REFRESH_SECRET: 'jwtRefreshSecret',
             MFA_TOTP_RECOVERY_CODE_HASHING_SECRET:
               'mfaServiceSettings.totp.recoveryCodeHashingSecret',
@@ -84,6 +90,8 @@ export class AppModuleBase {
               'authServiceSettings.passthroughConsumer.nodeC.apiSecret',
             PASSTHROUGH_CONSUMER_PROVIDER_JWT_ACCESS_SECRET:
               'authServiceSettings.passthroughConsumer.nodeC.providerJwtAccessSecret',
+            PASSTHROUGH_CONSUMER_PROVIDER_JWT_ID_SECRET:
+              'authServiceSettings.passthroughConsumer.nodeC.providerJwtIdSecret',
             USER_LOCAL_PASSWORD_SECRET:
               'authServiceSettings.userLocal.secretKey.hashingSecret'
           },

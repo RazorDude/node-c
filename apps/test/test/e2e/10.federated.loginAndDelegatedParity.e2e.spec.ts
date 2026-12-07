@@ -230,6 +230,25 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     );
     expect(responseBody).not.toHaveProperty('accessToken');
   });
+  it("should fail to log the admin user in through a federated consumer that checks the SSO app's id token with a wrong id secret", async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/userLocalWrongIdSecret`,
+      {
+        body: JSON.stringify({
+          auth: { password: 'AdminPassword' },
+          filters: { email: 'admin@node-c.com' }
+        }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      '[coursePlatformFederated][userLocalWrongIdSecret]: Error getting data from external tokens.'
+    );
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
   it('should return the authorization code request URL of the SSO app when initiating an Okta login through the federated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/okta`,

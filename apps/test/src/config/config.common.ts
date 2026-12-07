@@ -40,6 +40,7 @@ export const appConfigCommon: AppConfigCommon = {
         '/users/auth/userLocalGet': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalNoBaseUrl': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalUnreachable': [HttpMethod.PATCH, HttpMethod.POST],
+        '/users/auth/userLocalWrongIdSecret': [HttpMethod.POST],
         '/users/auth/userLocalWrongSecret': [HttpMethod.POST]
       }
     },
@@ -146,6 +147,14 @@ export const appConfigCommon: AppConfigCommon = {
             completeEndpoint: '/users/auth/userLocal',
             completeEndpointMethod: HttpMethod.PATCH,
             initiateEndpoint: '/users/auth/userLocal'
+          }
+        },
+        userLocalWrongIdSecret: {
+          nodeC: {
+            completeEndpoint: '/users/auth/userLocal',
+            completeEndpointMethod: HttpMethod.PATCH,
+            initiateEndpoint: '/users/auth/userLocal',
+            initiateEndpointMethod: HttpMethod.POST
           }
         },
         userLocalWrongSecret: {
