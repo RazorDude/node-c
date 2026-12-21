@@ -1,17 +1,17 @@
 import { Module } from '@nestjs/common';
 
-import { RedisRepositoryModule } from '@node-c/data-redis';
+import { RedisEntityRepositoryModule } from '@node-c/data-redis';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
 
-import { DataCacheAuthUserStepDataItemSchema } from './userStepDataItems.entity.js';
+import { DataCacheAuthUserStepDataItemEntitySchema } from './userStepDataItems.entity.js';
 import { DataCacheAuthUserStepDataItemsEntityService } from './userStepDataItems.service.js';
 
 @Module({
   imports: [
-    RedisRepositoryModule.register({
+    RedisEntityRepositoryModule.register({
       dataModuleName: Constants.DATA_CACHE_AUTH_MODULE_NAME,
-      schema: DataCacheAuthUserStepDataItemSchema
+      schema: DataCacheAuthUserStepDataItemEntitySchema
     })
   ],
   providers: [DataCacheAuthUserStepDataItemsEntityService],

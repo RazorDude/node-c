@@ -31,7 +31,8 @@ export enum ClickHouseDBEntitySchemaColumnType {
   Integer = 'INT',
   JSON = 'JSON',
   Text = 'TEXT',
-  UUID = 'UUID',
+  UUIDV4 = 'UUIDV4',
+  UUIDV7 = 'UUIDV7',
   Varchar = 'VARCHAR'
 }
 

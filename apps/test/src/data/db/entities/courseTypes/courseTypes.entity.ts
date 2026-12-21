@@ -14,7 +14,7 @@ export interface DataDBCourseType<
   name: string;
 }
 
-export const DataDBCourseTypeEntity = new EntitySchema<
+export const DataDBCourseTypeEntitySchema = new EntitySchema<
   DataDBCourseType<DBEntity>
 >({
   columns: {

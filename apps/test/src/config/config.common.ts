@@ -210,6 +210,7 @@ export const appConfigCommon: AppConfigCommon = {
           window: 1
         }
       },
+      purgeOldFromData: false,
       refreshTokenExpiryTimeInHours: 24
     },
     iam: {
@@ -303,6 +304,7 @@ export const appConfigCommon: AppConfigCommon = {
           window: 1
         }
       },
+      purgeOldFromData: false,
       refreshTokenExpiryTimeInHours: 24
     }
   },
@@ -322,7 +324,7 @@ export const appConfigCommon: AppConfigCommon = {
       defaultTTL: 3600,
       defaultIndividualSearchEnabled: true,
       settingsPerEntity: {
-        course: { defaultIndividualSearchEnabled: true, ttl: 3600 }
+        course: { defaultIndividualSearchEnabled: false, ttl: 3600 }
       },
       storeKey: Constants.DATA_CACHE_STORE_KEY,
       ttlPerEntity: { users: 60_000 },
@@ -334,6 +336,14 @@ export const appConfigCommon: AppConfigCommon = {
       defaultTTL: 600,
       storeDelimiter: ':',
       storeKey: Constants.DATA_CACHE_AUTH_STORE_KEY,
+      type: NoSQLType.Valkey,
+      useHashmap: false
+    },
+    cacheAuthMock: {
+      defaultIndividualSearchEnabled: true,
+      defaultTTL: 3600,
+      settingsPerEntity: { authorizationCode: { ttl: 600 } },
+      storeKey: Constants.DATA_CACHE_AUTH_MOCK_STORE_KEY,
       type: NoSQLType.Valkey,
       useHashmap: false
     },
@@ -411,7 +421,6 @@ export const appConfigCommon: AppConfigCommon = {
     },
     db: {
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,
-      // failOnConnectionError: false,
       passwordHashing: { algorithm: 'sha256' },
       relationColumnAliasesDepth: 3,
       settingsPerEntity: {
@@ -421,9 +430,7 @@ export const appConfigCommon: AppConfigCommon = {
     },
     dbConfigs: {
       connectionName: Constants.DATA_DB_CONFIGS_MODULE_CONNECTION_NAME,
-      // failOnConnectionError: false,
       type: RDBType.MySQL
     }
-    // pgDB: { type: RDBType.PG }
   }
 };

@@ -18,7 +18,7 @@ const defaultSchema = getDefaultEntitySchema(
 export type DataCachePermission = RedisEntity<number> &
   IAMPermission<number> &
   Omit<DataDBPermission, 'roles'> & { roles: DataDBRole[] };
-export const DataCachePermissionSchema: EntitySchema = {
+export const DataCachePermissionEntitySchema: EntitySchema = {
   ...defaultSchema,
   columns: {
     ...defaultSchema.columns,

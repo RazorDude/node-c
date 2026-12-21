@@ -1,59 +1,24 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
-import {
-  ConfigProviderService,
-  Constants as CoreConstants,
-  LoggerService
-} from '@node-c/core';
 import { IAMAuthenticationOktaService } from '@node-c/domain-iam-okta';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
-import { DataAuditUserLoginLogsService } from '../../../../data/audit/entities/userLoginLogs/userLoginLogs.service.js';
 
 import {
-  DomainIAMAuthenticationOktaCompleteData,
-  DomainIAMAuthenticationOktaCompleteOptions,
-  DomainIAMAuthenticationOktaCompleteResult,
   DomainIAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsData,
   DomainIAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsResult,
   DomainIAMAuthenticationOktaUserFields
 } from './authenticationOkta.definitions.js';
-
-const INITIAL_PASSWORD_LENGTH = 30;
 
 @Injectable()
 export class DomainIAMAuthenticationOktaService extends IAMAuthenticationOktaService<
   DomainIAMAuthenticationOktaUserFields,
   DomainIAMAuthenticationOktaUserFields
 > {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    @Inject(CoreConstants.DOMAIN_MODULE_NAME)
-    moduleName: string,
-    protected userLoginLogsService: DataAuditUserLoginLogsService
-  ) {
-    super(
-      configProvider,
-      logger,
-      moduleName,
-      Constants.DOMAIN_IAM_AUTH_OKTA_SERVICE_NAME
-    );
-  }
+  protected static readonly INITIAL_PASSWORD_LENGTH = 30;
 
-  async complete(
-    data: DomainIAMAuthenticationOktaCompleteData,
-    options: DomainIAMAuthenticationOktaCompleteOptions<DomainIAMAuthenticationOktaUserFields>
-  ): Promise<DomainIAMAuthenticationOktaCompleteResult> {
-    const result = await super.complete(data, options);
-    // await this.userLoginLogsService.create({
-    //   datetime: new Date()
-    //     .toISOString()
-    //     .replace('T', ' ')
-    //     .replace(/\.\d+Z$/, ''),
-    //   userId: options.context.id
-    // });
-    return result;
+  constructor() {
+    super(Constants.DOMAIN_IAM_AUTH_OKTA_SERVICE_NAME);
   }
 
   async getUserDataFromExternalTokenPayloads(
@@ -67,7 +32,9 @@ export class DomainIAMAuthenticationOktaService extends IAMAuthenticationOktaSer
       ...parentResult,
       accountStatusId: 1,
       assignedRoles: [{ id: 2 }],
-      initialPassword: this.generateUrlEncodedString(INITIAL_PASSWORD_LENGTH)
-    } as unknown as DomainIAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsResult;
+      initialPassword: this.generateUrlEncodedString(
+        DomainIAMAuthenticationOktaService.INITIAL_PASSWORD_LENGTH
+      )
+    };
   }
 }

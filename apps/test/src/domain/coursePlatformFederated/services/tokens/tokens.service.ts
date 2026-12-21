@@ -4,7 +4,7 @@ import {
   DataDefaultData,
   DomainEntityService,
   DomainEntityServiceDefaultData,
-  LoggerService
+  DomainMethod
 } from '@node-c/core';
 
 import { DataCacheFederatedToken } from '../../../../data/cacheFederated/entities/tokens/tokens.entity.js';
@@ -18,10 +18,12 @@ export class DomainCoursePlatformFederatedTokensService extends DomainEntityServ
   undefined,
   DataDefaultData<DataCacheFederatedToken>
 > {
-  constructor(
-    dataEntityService: DataCacheFederatedTokensEntityService,
-    logger: LoggerService
-  ) {
-    super(dataEntityService, ['create', 'findOne', 'delete'], logger);
+  constructor(dataEntityService: DataCacheFederatedTokensEntityService) {
+    super(dataEntityService, [
+      DomainMethod.Create,
+      DomainMethod.Delete,
+      DomainMethod.Find,
+      DomainMethod.FindOne
+    ]);
   }
 }

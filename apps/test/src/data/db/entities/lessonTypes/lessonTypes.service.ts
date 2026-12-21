@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { ConfigProviderService, LoggerService } from '@node-c/core';
-import { Constants, SQLQueryBuilderService } from '@node-c/data-rdb';
+import { Constants } from '@node-c/data-rdb';
 import {
   TypeORMDBEntityService,
   TypeORMDBRepository
@@ -9,18 +8,15 @@ import {
 
 import {
   DataDBLessonType,
-  DataDBLessonTypeEntity
+  DataDBLessonTypeEntitySchema
 } from './lessonTypes.entity.js';
 
 @Injectable()
 export class DataDBLessonTypesService extends TypeORMDBEntityService<DataDBLessonType> {
   constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    qb: SQLQueryBuilderService,
     @Inject(Constants.RDB_ENTITY_REPOSITORY)
     repository: TypeORMDBRepository<DataDBLessonType>
   ) {
-    super(configProvider, logger, qb, repository, DataDBLessonTypeEntity);
+    super(repository, DataDBLessonTypeEntitySchema);
   }
 }

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { DomainEntityService, DomainMethod, LoggerService } from '@node-c/core';
+import { DomainEntityService, DomainMethod } from '@node-c/core';
 
 import { DataAuditEntityAuditLog } from '../../../../data/audit/entities/entityAuditLogs/entityAuditLogs.entity.js';
 import { DataAuditEntityAuditLogsService } from '../../../../data/audit/entities/entityAuditLogs/entityAuditLogs.service.js';
@@ -11,10 +11,7 @@ export class DomainCoursePlatformDelegatedEntityAuditLogsService extends DomainE
   DataAuditEntityAuditLog,
   DataAuditEntityAuditLogsService
 > {
-  constructor(
-    dataEntityService: DataAuditEntityAuditLogsService,
-    logger: LoggerService
-  ) {
-    super(dataEntityService, [DomainMethod.Find, DomainMethod.FindOne], logger);
+  constructor(dataEntityService: DataAuditEntityAuditLogsService) {
+    super(dataEntityService, [DomainMethod.Find, DomainMethod.FindOne]);
   }
 }

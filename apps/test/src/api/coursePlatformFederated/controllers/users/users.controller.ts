@@ -7,15 +7,21 @@ import {
   Patch,
   Post,
   Query,
-  UseInterceptors
+  UseInterceptors,
+  UsePipes
 } from '@nestjs/common';
 
-import { AccessControlContext, HTTPErrorInterceptor } from '@node-c/api-http';
+import {
+  AccessControlContext,
+  UpdatableValidationPipe
+} from '@node-c/api-common';
+import { HTTPErrorInterceptor } from '@node-c/api-http';
 import {
   AppConfigDomainIAMAuthenticationStep,
   LoggerService
 } from '@node-c/core';
 
+import { UserIdentifierField } from '../../../../common/definitions/common.definitions.js';
 import { DomainCoursePlatformFederatedAuthenticationManagerService } from '../../../../domain/coursePlatformFederated/services/authenticationManager/authenticationManager.service.js';
 
 import { APICoursePlatformFederatedUsersAuthenticateDto } from './dto/authenticate.dto.js';
@@ -25,13 +31,13 @@ import { APICoursePlatformFederatedUsersAuthenticateOAuth2CallbackDto } from './
 @Injectable()
 @Controller('users')
 @UseInterceptors(HTTPErrorInterceptor)
+@UsePipes(UpdatableValidationPipe)
 export class APICoursePlatformFederatedUsersEntityController {
   constructor(
     protected domainAuthenticationManagerService: DomainCoursePlatformFederatedAuthenticationManagerService,
     protected logger: LoggerService
   ) {}
 
-  // Federated authentication - completion step
   @Patch('auth/:authType')
   authenticateComplete(
     @Body()
@@ -44,12 +50,11 @@ export class APICoursePlatformFederatedUsersEntityController {
     return this.domainAuthenticationManagerService.authenticate({
       ...body,
       auth: { ...body.auth, type: params.authType },
-      mainFilterField: 'email',
+      mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Complete
     });
   }
 
-  // Federated authentication - initiation step
   @Post('auth/:authType')
   authenticateInitiate(
     @Body()
@@ -62,12 +67,11 @@ export class APICoursePlatformFederatedUsersEntityController {
     return this.domainAuthenticationManagerService.authenticate({
       ...body,
       auth: { ...body.auth, type: params.authType },
-      mainFilterField: 'email',
+      mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Initiate
     });
   }
 
-  // Federated authentication - completion step (oauth2 callbacks)
   @Get('auth/:authType')
   authenticateOAuth2Callback(
     @Query()
@@ -79,7 +83,7 @@ export class APICoursePlatformFederatedUsersEntityController {
   > {
     return this.domainAuthenticationManagerService.authenticate({
       auth: { ...query, type: params.authType },
-      mainFilterField: 'email',
+      mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Complete
     });
   }

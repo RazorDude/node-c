@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { TypeOrmModule, getDataSourceToken } from '@nestjs/typeorm';
 
+import { Constants as CoreConstants } from '@node-c/core';
 import { Constants, SQLQueryBuilderService } from '@node-c/data-rdb';
 
 import { DataSource, ObjectLiteral } from 'typeorm';
@@ -18,6 +19,7 @@ export class TypeORMDBRepositoryModule {
       module: TypeORMDBRepositoryModule,
       imports: [TypeOrmModule.forFeature([entityClass], connectionName)],
       providers: [
+        { provide: CoreConstants.DATA_MODULE_NAME, useValue: dataModuleName },
         {
           provide: Constants.RDB_REPOSITORY_CONNECTION_NAME,
           useValue: connectionName
@@ -47,6 +49,7 @@ export class TypeORMDBRepositoryModule {
         }
       ],
       exports: [
+        CoreConstants.DATA_MODULE_NAME,
         TypeOrmModule,
         SQLQueryBuilderService,
         Constants.RDB_ENTITY_REPOSITORY,

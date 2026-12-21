@@ -2,6 +2,9 @@
   "name": "@node-c/app-test",
   "version": "1.0.0-beta10",
   "license": "MIT",
+  "engines": {
+    "node": ">= 26.1.0"
+  },
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.scripts.json",
@@ -26,6 +29,7 @@
   "dependencies": {
     "@nestjs/common": "^12.0.3",
     "@nestjs/core": "^12.1.2",
+    "@node-c/api-common": "^1.0.0-beta10",
     "@node-c/api-http": "^1.0.0-beta10",
     "@node-c/api-rest": "^1.0.0-beta10",
     "@node-c/core": "^1.0.0-beta10",

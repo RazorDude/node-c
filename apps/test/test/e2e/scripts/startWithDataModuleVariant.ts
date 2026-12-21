@@ -26,8 +26,7 @@ import {
 } from '@node-c/data-clickhouse';
 import {
   Constants as RDBConstants,
-  SQLQueryBuilderModule,
-  SQLQueryBuilderService
+  SQLQueryBuilderModule
 } from '@node-c/data-rdb';
 import {
   TypeORMDBModule,
@@ -85,11 +84,10 @@ class DataModuleVariantItemsModule {}
 @Injectable()
 class DataModuleVariantLoginLogsService extends ClickHouseDBEntityService<StartWithDataModuleVariantLoginLog> {
   constructor(
-    qb: SQLQueryBuilderService,
     @Inject(RDBConstants.RDB_ENTITY_REPOSITORY)
     repository: ClickHouseDBRepository<StartWithDataModuleVariantLoginLog>
   ) {
-    super(qb, repository, DataModuleVariantLoginLogEntitySchema);
+    super(repository, DataModuleVariantLoginLogEntitySchema);
   }
 }
 

@@ -70,11 +70,8 @@ export class DataDBCoursesModule {}
 // courses.service.ts
 @Injectable()
 export class DataDBCoursesService extends TypeORMDBEntityService<DataDBCourse> {
-  constructor(
-    qb: SQLQueryBuilderService,
-    @Inject(Constants.RDB_ENTITY_REPOSITORY) repository: TypeORMDBRepository<DataDBCourse>
-  ) {
-    super(qb, repository, DataDBCourseEntitySchema);
+  constructor(@Inject(Constants.RDB_ENTITY_REPOSITORY) repository: TypeORMDBRepository<DataDBCourse>) {
+    super(repository, DataDBCourseEntitySchema);
   }
 }
 ```
@@ -212,18 +209,15 @@ export class DataAuditUserLoginLogsModule {}
 
 // userLoginLogs.service.ts - same shape as the TypeORM one
 export class DataAuditUserLoginLogsService extends ClickHouseDBEntityService<DataAuditUserLoginLog> {
-  constructor(
-    qb: SQLQueryBuilderService,
-    @Inject(Constants.RDB_ENTITY_REPOSITORY) repository: ClickHouseDBRepository<DataAuditUserLoginLog>
-  ) {
-    super(qb, repository, DataAuditUserLoginLogEntitySchema);
+  constructor(@Inject(Constants.RDB_ENTITY_REPOSITORY) repository: ClickHouseDBRepository<DataAuditUserLoginLog>) {
+    super(repository, DataAuditUserLoginLogEntitySchema);
   }
 }
 ```
 
 - `create` and `bulkCreate` return the rows that they insert, because a ClickHouse insert itself returns only a query summary.
 - ClickHouse's `DateTime` columns don't accept ISO strings, which have a `T` and milliseconds. The repository formats the `Date` objects and the ISO strings of the `DateTime` columns as `YYYY-MM-DD hh:mm:ss` before each insert, and it sets the current date on the `isCreationDate` columns that the data leaves out. The returned rows have the formatted values.
-- A `UUID` column with `generated: true`, such as the `id` of the entity audit logs, gets a random UUID when the data leaves it out.
+- A `UUIDV4` or `UUIDV7` column with `generated: true`, such as the `UUIDV7` `id` of the entity audit logs, gets a UUID of that version when the data leaves it out.
 - The data module connects with `ClickHouseDBModule.register({ folderData, moduleClass, moduleName })`, with `type: 'clickhouse'` in its config.
 - There are no migrations for ClickHouse - create the tables yourself (the e2e global setup does it with plain SQL).
 - `orderBy` fields are checked against the schema's columns, so every column you sort by must be in the schema.

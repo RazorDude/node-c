@@ -1,20 +1,20 @@
 import { Module } from '@nestjs/common';
 
-import { RedisRepositoryModule } from '@node-c/data-redis';
+import { RedisEntityRepositoryModule } from '@node-c/data-redis';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
 
 import {
   type DataCacheHashmapCourse,
-  DataCacheHashmapCourseSchema
+  DataCacheHashmapCourseEntitySchema
 } from './courses.entity.js';
 import { DataCacheHashmapCoursesEntityService } from './courses.service.js';
 
 @Module({
   imports: [
-    RedisRepositoryModule.register<DataCacheHashmapCourse>({
+    RedisEntityRepositoryModule.register<DataCacheHashmapCourse>({
       dataModuleName: Constants.DATA_CACHE_HASHMAP_MODULE_NAME,
-      schema: DataCacheHashmapCourseSchema
+      schema: DataCacheHashmapCourseEntitySchema
     })
   ],
   providers: [DataCacheHashmapCoursesEntityService],

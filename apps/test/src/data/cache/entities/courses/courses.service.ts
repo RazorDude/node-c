@@ -1,11 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import {
-  ConfigProviderService,
-  DataDeleteResult,
-  DataUpdateResult,
-  LoggerService
-} from '@node-c/core';
+import { DataDeleteResult, DataUpdateResult } from '@node-c/core';
 import {
   BulkCreateOptions,
   BulkCreatePrivateOptions,
@@ -13,8 +8,8 @@ import {
   CreatePrivateOptions,
   DeleteOptions,
   DeletePrivateOptions,
+  RedisEntityRepositoryService,
   RedisEntityService,
-  RedisRepositoryService,
   UpdateOptions,
   UpdatePrivateOptions
 } from '@node-c/data-redis';
@@ -24,12 +19,8 @@ import { DataCacheCourse } from './courses.entity.js';
 // forced transactions, so that the e2e tests use the transactional paths of the Redis entity and store services
 @Injectable()
 export class DataCacheCoursesEntityService extends RedisEntityService<DataCacheCourse> {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    repository: RedisRepositoryService<DataCacheCourse>
-  ) {
-    super(configProvider, logger, repository);
+  constructor(repository: RedisEntityRepositoryService<DataCacheCourse>) {
+    super(repository);
   }
 
   bulkCreate(

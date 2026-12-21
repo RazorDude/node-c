@@ -3,7 +3,7 @@ import {
   DataDefaultData,
   DomainEntityService,
   DomainEntityServiceDefaultData,
-  LoggerService
+  DomainMethod
 } from '@node-c/core';
 
 import { DataCacheStandaloneToken } from '../../../../data/cacheStandalone/entities/tokens/tokens.entity.js';
@@ -17,10 +17,12 @@ export class DomainCoursePlatformStandaloneTokensService extends DomainEntitySer
   undefined,
   DataDefaultData<DataCacheStandaloneToken>
 > {
-  constructor(
-    dataEntityService: DataCacheStandaloneTokensEntityService,
-    logger: LoggerService
-  ) {
-    super(dataEntityService, ['create', 'findOne', 'delete'], logger);
+  constructor(dataEntityService: DataCacheStandaloneTokensEntityService) {
+    super(dataEntityService, [
+      DomainMethod.Create,
+      DomainMethod.Delete,
+      DomainMethod.Find,
+      DomainMethod.FindOne
+    ]);
   }
 }

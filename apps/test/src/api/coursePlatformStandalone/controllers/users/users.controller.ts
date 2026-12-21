@@ -10,15 +10,19 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import * as NodeCApiHttp from '@node-c/api-http';
-import { DefaultDtos, RESTAPIEntityController } from '@node-c/api-rest';
+import {
+  APIEntityMethod,
+  AccessControlContext,
+  DefaultDtos
+} from '@node-c/api-common';
+import { RESTAPIEntityController } from '@node-c/api-rest';
 import {
   AppConfigDomainIAMAuthenticationStep,
   DataDefaultData,
-  DomainEntityServiceDefaultData,
-  LoggerService
+  DomainEntityServiceDefaultData
 } from '@node-c/core';
 
+import { UserIdentifierField } from '../../../../common/definitions/common.definitions.js';
 import {
   DataDBUsersCreateUserData,
   DataDBUsersUpdateUserData
@@ -30,7 +34,7 @@ import { DomainCoursePlatformStandaloneUsersService } from '../../../../domain/c
 import { APICoursePlatformStandaloneUsersAuthenticateDto } from './dto/authenticate.dto.js';
 import { APICoursePlatformStandaloneUsersAuthenticateOAuth2CallbackDto } from './dto/authenticateOAuth2Callback.dto.js';
 
-@NodeCApiHttp.AccessControlContext('CoursePlatformUsersEntityController')
+@AccessControlContext('CoursePlatformUsersEntityController')
 @Injectable()
 @Controller('users')
 export class APICoursePlatformStandaloneUsersEntityController extends RESTAPIEntityController<
@@ -46,19 +50,21 @@ export class APICoursePlatformStandaloneUsersEntityController extends RESTAPIEnt
   constructor(
     domainEntityService: DomainCoursePlatformStandaloneUsersService,
     protected domainAuthenticationManagerService: DomainCoursePlatformStandaloneAuthenticationManagerService,
-    logger: LoggerService,
     reflector: Reflector
   ) {
     super(
       domainEntityService,
       RESTAPIEntityController.getDefaultDtos<DataDBUser>(),
-      logger,
       reflector,
-      ['create', 'find', 'findOne', 'update']
+      [
+        APIEntityMethod.Create,
+        APIEntityMethod.Find,
+        APIEntityMethod.FindOne,
+        APIEntityMethod.Update
+      ]
     );
   }
 
-  // Standalone authentication with passthrough (as a consumer) - completion step
   @Patch('auth/:authType')
   authenticateComplete(
     @Body()
@@ -71,12 +77,11 @@ export class APICoursePlatformStandaloneUsersEntityController extends RESTAPIEnt
     return this.domainAuthenticationManagerService.authenticate({
       ...body,
       auth: { ...body.auth, type: params.authType },
-      mainFilterField: 'email',
+      mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Complete
     });
   }
 
-  // Federated authentication - initiation step
   @Post('auth/:authType')
   authenticateInitiate(
     @Body()
@@ -89,12 +94,11 @@ export class APICoursePlatformStandaloneUsersEntityController extends RESTAPIEnt
     return this.domainAuthenticationManagerService.authenticate({
       ...body,
       auth: { ...body.auth, type: params.authType },
-      mainFilterField: 'email',
+      mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Initiate
     });
   }
 
-  // Federated authentication - completion step (oauth2 callbacks)
   @Get('auth/:authType')
   authenticateOAuth2Callback(
     @Query()
@@ -106,7 +110,7 @@ export class APICoursePlatformStandaloneUsersEntityController extends RESTAPIEnt
   > {
     return this.domainAuthenticationManagerService.authenticate({
       auth: { ...query, type: params.authType },
-      mainFilterField: 'email',
+      mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Complete
     });
   }

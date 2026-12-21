@@ -5,6 +5,7 @@ import {
   AppConfigCommonDataEntityServiceSettings
 } from '../../common/configProvider/configProvider.definitions.js';
 import { ConfigProviderService } from '../../common/configProvider/configProvider.service.js';
+import { Constants } from '../../common/definitions/common.constants.js';
 import { LoggerService } from '../../common/logger/logger.service.js';
 
 import {
@@ -36,13 +37,12 @@ export abstract class DataEntityService<
 > {
   @Inject(ConfigProviderService)
   protected configProvider: ConfigProviderService;
+  @Inject(Constants.DATA_MODULE_NAME)
+  protected dataModuleName: string;
   @Inject(LoggerService)
   protected logger: LoggerService;
 
-  constructor(
-    protected dataModuleName: string,
-    protected entityName: string
-  ) {}
+  constructor(protected entityName: string) {}
 
   public abstract bulkCreate(
     data: Data['BulkCreate'],

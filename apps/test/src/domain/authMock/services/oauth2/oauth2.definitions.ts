@@ -1,18 +1,3 @@
-export interface DomainAuthMockOAuth2TokenResponseOverrides {
-  accessTokenAudience?: string;
-  expiresInSeconds?: number;
-  omittedTokens?: string[];
-}
-
-export interface DomainAuthMockOAuth2AuthorizationCodeData {
-  codeChallenge?: string;
-  email: string;
-  name: string;
-  nonce?: string;
-  redirectUri: string;
-  scope: string;
-}
-
 export interface DomainAuthMockOAuth2AuthorizeData {
   clientId: string;
   codeChallenge?: string;
@@ -26,6 +11,30 @@ export interface DomainAuthMockOAuth2AuthorizeData {
   state: string;
 }
 
+export enum DomainAuthMockOAuth2CodeChallengeMethod {
+  S256 = 'S256'
+}
+
+export enum DomainAuthMockOAuth2Error {
+  AccessDenied = 'access_denied'
+}
+
+export enum DomainAuthMockOAuth2GrantType {
+  AuthorizationCode = 'authorization_code'
+}
+
+export enum DomainAuthMockOAuth2HashAlgorithm {
+  SHA256 = 'sha256'
+}
+
+export enum DomainAuthMockOAuth2JWTType {
+  JWT = 'JWT'
+}
+
+export enum DomainAuthMockOAuth2ResponseType {
+  Code = 'code'
+}
+
 export interface DomainAuthMockOAuth2TokenData {
   clientId?: string;
   clientSecret?: string;
@@ -35,6 +44,18 @@ export interface DomainAuthMockOAuth2TokenData {
   redirectUri?: string;
 }
 
+export enum DomainAuthMockOAuth2TokenName {
+  AccessToken = 'access_token',
+  IdToken = 'id_token',
+  RefreshToken = 'refresh_token'
+}
+
+export interface DomainAuthMockOAuth2TokenResponseOverrides {
+  accessTokenAudience?: string;
+  expiresInSeconds?: number;
+  omittedTokens?: DomainAuthMockOAuth2TokenName[];
+}
+
 // the response of Okta's token endpoint
 export interface DomainAuthMockOAuth2TokenResult {
   access_token?: string;
@@ -42,5 +63,13 @@ export interface DomainAuthMockOAuth2TokenResult {
   id_token?: string;
   refresh_token?: string;
   scope: string;
-  token_type: 'Bearer';
+  token_type: DomainAuthMockOAuth2TokenType;
+}
+
+export enum DomainAuthMockOAuth2TokenSigningAlgorithm {
+  HS256 = 'HS256'
+}
+
+export enum DomainAuthMockOAuth2TokenType {
+  Bearer = 'Bearer'
 }

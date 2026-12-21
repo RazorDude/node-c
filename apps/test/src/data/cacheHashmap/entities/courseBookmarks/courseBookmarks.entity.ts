@@ -9,7 +9,7 @@ export interface DataCacheHashmapCourseBookmark {
 }
 
 // the bookmarks are stored in the library of their user (the stored value of the courseLibrary schema)
-export const DataCacheHashmapCourseBookmarkSchema: EntitySchema = {
+export const DataCacheHashmapCourseBookmarkEntitySchema: EntitySchema = {
   columns: {
     courseId: {
       isInnerPrimary: true,

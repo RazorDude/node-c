@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { Constants as NodeCAPICommonConstants } from '@node-c/api-common';
 import {
   HTTPAPIModule as BaseHTTPAPIModule,
   type HTTPAPIModuleOptions,
@@ -20,12 +21,12 @@ export class APISSOModule extends BaseHTTPAPIModule {
     moduleName: Constants.API_SSO_MODULE_NAME,
     providers: [
       {
-        provide: NodeCConstants.API_MODULE_AUTHORIZATION_SERVICE,
+        provide: NodeCAPICommonConstants.API_MODULE_AUTHORIZATION_SERVICE,
         useExisting: DomainIAMAuthorizationService
       },
       {
         provide:
-          NodeCConstants.AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE,
+          NodeCAPICommonConstants.API_MODULE_AUTHENTICATION_MANAGER_SERVICE,
         useExisting: DomainIAMAuthenticationManagerService
       },
       {

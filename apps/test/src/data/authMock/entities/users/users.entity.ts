@@ -6,7 +6,7 @@ export interface DataAuthMockUser {
   name: string;
 }
 
-export const DataAuthMockUserEntity = new EntitySchema<DataAuthMockUser>({
+export const DataAuthMockUserEntitySchema = new EntitySchema<DataAuthMockUser>({
   columns: {
     email: { type: 'varchar', unique: true },
     id: { generated: 'increment', primary: true, type: 'integer' },

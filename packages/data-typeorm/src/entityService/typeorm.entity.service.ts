@@ -1,5 +1,5 @@
 import { DataDefaultData } from '@node-c/core';
-import { RDBEntityService, SQLQueryBuilderService } from '@node-c/data-rdb';
+import { RDBEntityService } from '@node-c/data-rdb';
 
 import { EntitySchema, ObjectLiteral } from 'typeorm';
 
@@ -10,10 +10,9 @@ export class TypeORMDBEntityService<
   Data extends DataDefaultData<Entity> = DataDefaultData<Entity>
 > extends RDBEntityService<Entity, Data> {
   constructor(
-    protected qb: SQLQueryBuilderService,
     protected repository: TypeORMDBRepository<Entity>,
     protected schema: EntitySchema
   ) {
-    super(qb, repository, schema);
+    super(repository, schema);
   }
 }

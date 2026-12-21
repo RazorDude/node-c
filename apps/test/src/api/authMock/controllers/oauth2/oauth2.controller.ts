@@ -8,9 +8,11 @@ import {
   Post,
   Query,
   Res,
-  UseInterceptors
+  UseInterceptors,
+  UsePipes
 } from '@nestjs/common';
 
+import { UpdatableValidationPipe } from '@node-c/api-common';
 import { HTTPErrorInterceptor } from '@node-c/api-http';
 
 import type { Response } from 'express';
@@ -25,6 +27,7 @@ import { APIAuthMockOAuth2TokenDto } from './dto/token.dto.js';
 @Injectable()
 @Controller('oauth2')
 @UseInterceptors(HTTPErrorInterceptor)
+@UsePipes(UpdatableValidationPipe)
 export class APIAuthMockOAuth2Controller {
   constructor(protected domainOAuth2Service: DomainAuthMockOAuth2Service) {}
 
@@ -51,7 +54,7 @@ export class APIAuthMockOAuth2Controller {
   @Post('token')
   exchangeAuthorizationCode(
     @Body() body: APIAuthMockOAuth2TokenDto
-  ): DomainAuthMockOAuth2TokenResult {
+  ): Promise<DomainAuthMockOAuth2TokenResult> {
     return this.domainOAuth2Service.exchangeAuthorizationCode({
       clientId: body.client_id,
       clientSecret: body.client_secret,

@@ -14,7 +14,7 @@ export interface DataDBUserAccountStatus<
   users?: User[];
 }
 
-export const DataDBUserAccountStatusEntity =
+export const DataDBUserAccountStatusEntitySchema =
   new EntitySchema<DataDBUserAccountStatus>({
     columns: {
       ...DBEntitySchema.columns,

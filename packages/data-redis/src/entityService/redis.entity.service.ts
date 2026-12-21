@@ -39,7 +39,7 @@ export class RedisEntityService<
   Entity extends object
 > extends DataEntityService<Entity> {
   constructor(protected repository: RedisEntityRepositoryService<Entity>) {
-    super(repository.dataModuleName, repository.entityName);
+    super(repository.entityName);
   }
 
   async bulkCreate(

@@ -4,14 +4,14 @@ import { TypeORMDBRepositoryModule } from '@node-c/data-typeorm';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
 
-import { DataDBPermissionEntity } from './permissions.entity.js';
+import { DataDBPermissionEntitySchema } from './permissions.entity.js';
 import { DataDBPermissionsService } from './permissions.service.js';
 
 @Module({
   imports: [
     TypeORMDBRepositoryModule.register({
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,
-      entityClass: DataDBPermissionEntity,
+      entityClass: DataDBPermissionEntitySchema,
       dataModuleName: Constants.DATA_DB_MODULE_NAME
     })
   ],

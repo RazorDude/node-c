@@ -1,9 +1,8 @@
 import { Controller, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { AccessControlContext } from '@node-c/api-http';
+import { AccessControlContext } from '@node-c/api-common';
 import { RESTAPIEntityController } from '@node-c/api-rest';
-import { LoggerService } from '@node-c/core';
 
 import { DataDBCourse } from '../../../../data/db/entities/courses/courses.entity.js';
 import { DomainCoursePlatformStandaloneCoursesService } from '../../../../domain/coursePlatformStandalone/services/courses/courses.service.js';
@@ -17,13 +16,11 @@ export class APICoursePlatformStandaloneCoursesEntityController extends RESTAPIE
 > {
   constructor(
     domainEntityService: DomainCoursePlatformStandaloneCoursesService,
-    logger: LoggerService,
     reflector: Reflector
   ) {
     super(
       domainEntityService,
       RESTAPIEntityController.getDefaultDtos<DataDBCourse>(),
-      logger,
       reflector
     );
   }

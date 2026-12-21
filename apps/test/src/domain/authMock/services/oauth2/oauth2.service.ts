@@ -12,13 +12,23 @@ import {
 import { Constants } from '../../../../common/definitions/common.constants.js';
 import { AppConfigTestApp } from '../../../../common/definitions/common.definitions.js';
 import { DataAuthMockUsersService } from '../../../../data/authMock/entities/users/users.service.js';
+import { DataCacheAuthMockAuthorizationCode } from '../../../../data/cacheAuthMock/entities/authorizationCodes/authorizationCodes.entity.js';
+import { DataCacheAuthMockAuthorizationCodesEntityService } from '../../../../data/cacheAuthMock/entities/authorizationCodes/authorizationCodes.service.js';
 
 import {
-  DomainAuthMockOAuth2AuthorizationCodeData,
   DomainAuthMockOAuth2AuthorizeData,
+  DomainAuthMockOAuth2CodeChallengeMethod,
+  DomainAuthMockOAuth2Error,
+  DomainAuthMockOAuth2GrantType,
+  DomainAuthMockOAuth2HashAlgorithm,
+  DomainAuthMockOAuth2JWTType,
+  DomainAuthMockOAuth2ResponseType,
   DomainAuthMockOAuth2TokenData,
+  DomainAuthMockOAuth2TokenName,
   DomainAuthMockOAuth2TokenResponseOverrides,
-  DomainAuthMockOAuth2TokenResult
+  DomainAuthMockOAuth2TokenResult,
+  DomainAuthMockOAuth2TokenSigningAlgorithm,
+  DomainAuthMockOAuth2TokenType
 } from './oauth2.definitions.js';
 
 /*
@@ -28,17 +38,19 @@ import {
  */
 @Injectable()
 export class DomainAuthMockOAuth2Service {
-  protected authorizationCodes = new Map<
-    string,
-    DomainAuthMockOAuth2AuthorizationCodeData
-  >();
   // the users that the e2e tests use for the token response cases - the keys are their emails
   protected tokenResponseOverrides: Partial<
     Record<string, DomainAuthMockOAuth2TokenResponseOverrides>
   > = {
-    'oktanoaccesstoken@node-c.com': { omittedTokens: ['access_token'] },
-    'oktanoidtoken@node-c.com': { omittedTokens: ['id_token'] },
-    'oktanorefreshtoken@node-c.com': { omittedTokens: ['refresh_token'] },
+    'oktanoaccesstoken@node-c.com': {
+      omittedTokens: [DomainAuthMockOAuth2TokenName.AccessToken]
+    },
+    'oktanoidtoken@node-c.com': {
+      omittedTokens: [DomainAuthMockOAuth2TokenName.IdToken]
+    },
+    'oktanorefreshtoken@node-c.com': {
+      omittedTokens: [DomainAuthMockOAuth2TokenName.RefreshToken]
+    },
     'oktaotheraudience@node-c.com': {
       accessTokenAudience: 'http://example.com'
     },
@@ -47,6 +59,7 @@ export class DomainAuthMockOAuth2Service {
 
   constructor(
     protected configProvider: ConfigProviderService<AppConfigTestApp>,
+    protected dataAuthorizationCodesService: DataCacheAuthMockAuthorizationCodesEntityService,
     protected dataUsersService: DataAuthMockUsersService
   ) {}
 
@@ -70,18 +83,23 @@ export class DomainAuthMockOAuth2Service {
     const redirectUrl = new URL(redirectUri);
     redirectUrl.searchParams.set('state', state);
     if (
-      responseType !== 'code' ||
+      responseType !== DomainAuthMockOAuth2ResponseType.Code ||
       clientId !== oktaSettings.clientId ||
-      (codeChallenge && codeChallengeMethod !== 'S256') ||
+      (codeChallenge &&
+        codeChallengeMethod !== DomainAuthMockOAuth2CodeChallengeMethod.S256) ||
       !user
     ) {
-      redirectUrl.searchParams.set('error', 'access_denied');
+      redirectUrl.searchParams.set(
+        'error',
+        DomainAuthMockOAuth2Error.AccessDenied
+      );
       return redirectUrl.toString();
     }
     const code = crypto
       .randomBytes(domain.authMock.authorizationCodeLengthInBytes)
       .toString('hex');
-    this.authorizationCodes.set(code, {
+    await this.dataAuthorizationCodesService.create({
+      code,
       codeChallenge,
       email: user.email,
       name: user.name,
@@ -93,22 +111,57 @@ export class DomainAuthMockOAuth2Service {
     return redirectUrl.toString();
   }
 
-  exchangeAuthorizationCode(
+  // the code is deleted when it's read, so that it can only be used once, even by an invalid token request
+  protected async consumeAuthorizationCode(
     data: DomainAuthMockOAuth2TokenData
-  ): DomainAuthMockOAuth2TokenResult {
+  ): Promise<DataCacheAuthMockAuthorizationCode | null> {
+    const {
+      clientId,
+      clientSecret,
+      code,
+      codeVerifier,
+      grantType,
+      redirectUri
+    } = data;
+    if (!code) {
+      return null;
+    }
+    const { originalItems } = await this.dataAuthorizationCodesService.delete({
+      filters: { code },
+      returnOriginalItems: true
+    });
+    const codeData = originalItems?.[0];
+    const oktaSettings =
+      this.configProvider.config.domain.iam.authServiceSettings!.okta.oauth2!;
+    const expectedCodeChallenge = codeVerifier
+      ? crypto
+          .createHash(DomainAuthMockOAuth2HashAlgorithm.SHA256)
+          .update(codeVerifier)
+          .digest('base64url')
+      : undefined;
+    if (
+      !codeData ||
+      grantType !== DomainAuthMockOAuth2GrantType.AuthorizationCode ||
+      clientId !== oktaSettings.clientId ||
+      clientSecret !== oktaSettings.clientSecret ||
+      codeData.redirectUri !== redirectUri ||
+      codeData.codeChallenge !== expectedCodeChallenge
+    ) {
+      return null;
+    }
+    return codeData;
+  }
+
+  async exchangeAuthorizationCode(
+    data: DomainAuthMockOAuth2TokenData
+  ): Promise<DomainAuthMockOAuth2TokenResult> {
     const { domain } = this.configProvider.config;
     const { accessTokenExpiresInSeconds, refreshTokenLengthInBytes } =
       domain.authMock;
-    const { accessTokenAudiences, clientId, clientSecret, issuerUri } =
+    const { accessTokenAudiences, clientId, issuerUri } =
       domain.iam.authServiceSettings!.okta.oauth2!;
-    const code = data.code || '';
-    const codeData = this.authorizationCodes.get(code);
-    // an authorization code can only be used once
-    this.authorizationCodes.delete(code);
-    if (
-      !codeData ||
-      !this.isTokenRequestValid(data, codeData, clientId, clientSecret)
-    ) {
+    const codeData = await this.consumeAuthorizationCode(data);
+    if (!codeData) {
       throw new ApplicationError(
         'invalid_grant: The authorization code is invalid or has expired.',
         { errorCode: HttpStatus.BAD_REQUEST }
@@ -132,38 +185,32 @@ export class DomainAuthMockOAuth2Service {
     const result: DomainAuthMockOAuth2TokenResult = {
       expires_in: expiresIn,
       scope,
-      token_type: 'Bearer'
+      token_type: DomainAuthMockOAuth2TokenType.Bearer
     };
-    if (!omittedTokens.access_token) {
-      result.access_token = this.signToken(
-        {
-          aud: accessTokenAudience || accessTokenAudiences![0],
-          cid: clientId,
-          exp: expiresAt,
-          iat: issuedAt,
-          iss: issuerUri,
-          scp: scope.split(' '),
-          sub: email
-        },
-        clientSecret
-      );
+    if (!omittedTokens[DomainAuthMockOAuth2TokenName.AccessToken]) {
+      result.access_token = this.signToken({
+        aud: accessTokenAudience || accessTokenAudiences![0],
+        cid: clientId,
+        exp: expiresAt,
+        iat: issuedAt,
+        iss: issuerUri,
+        scp: scope.split(' '),
+        sub: email
+      });
     }
-    if (!omittedTokens.id_token) {
-      result.id_token = this.signToken(
-        {
-          aud: clientId,
-          email,
-          exp: expiresAt,
-          iat: issuedAt,
-          iss: issuerUri,
-          name,
-          nonce,
-          sub: email
-        },
-        clientSecret
-      );
+    if (!omittedTokens[DomainAuthMockOAuth2TokenName.IdToken]) {
+      result.id_token = this.signToken({
+        aud: clientId,
+        email,
+        exp: expiresAt,
+        iat: issuedAt,
+        iss: issuerUri,
+        name,
+        nonce,
+        sub: email
+      });
     }
-    if (!omittedTokens.refresh_token) {
+    if (!omittedTokens[DomainAuthMockOAuth2TokenName.RefreshToken]) {
       result.refresh_token = crypto
         .randomBytes(refreshTokenLengthInBytes)
         .toString('hex');
@@ -171,35 +218,18 @@ export class DomainAuthMockOAuth2Service {
     return result;
   }
 
-  // Moved to a separate method to reducle cognitive complexity.
-  protected isTokenRequestValid(
-    data: DomainAuthMockOAuth2TokenData,
-    codeData: DomainAuthMockOAuth2AuthorizationCodeData,
-    clientId: string,
-    clientSecret: string
-  ): boolean {
-    const expectedCodeChallenge = data.codeVerifier
-      ? crypto
-          .createHash('sha256')
-          .update(data.codeVerifier)
-          .digest('base64url')
-      : undefined;
-    return (
-      data.grantType === 'authorization_code' &&
-      data.clientId === clientId &&
-      data.clientSecret === clientSecret &&
-      codeData.redirectUri === data.redirectUri &&
-      codeData.codeChallenge === expectedCodeChallenge
-    );
-  }
-
-  protected signToken(payload: GenericObject, secret: string): string {
+  protected signToken(payload: GenericObject): string {
+    const { clientSecret } =
+      this.configProvider.config.domain.iam.authServiceSettings!.okta.oauth2!;
     const header = base64UrlEncode(
-      JSON.stringify({ alg: 'HS256', typ: 'JWT' })
+      JSON.stringify({
+        alg: DomainAuthMockOAuth2TokenSigningAlgorithm.HS256,
+        typ: DomainAuthMockOAuth2JWTType.JWT
+      })
     );
     const body = base64UrlEncode(JSON.stringify(payload));
     const signature = crypto
-      .createHmac('sha256', secret)
+      .createHmac(DomainAuthMockOAuth2HashAlgorithm.SHA256, clientSecret)
       .update(`${header}.${body}`)
       .digest('base64url');
     return `${header}.${body}.${signature}`;

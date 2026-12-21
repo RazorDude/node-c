@@ -14,7 +14,7 @@ const baseSchema = getDefaultEntitySchema(
   EntitySchemaColumnType.UUIDV4,
   'userStepDataItem'
 );
-export const DataCacheStandaloneUserStepDataItemSchema: EntitySchema = {
+export const DataCacheStandaloneUserStepDataItemEntitySchema: EntitySchema = {
   ...ld.omit(baseSchema, 'columns'),
   columns: {
     codeVerifier: {

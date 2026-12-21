@@ -1,7 +1,7 @@
 import { ClickHouseClient } from '@clickhouse/client';
 import { type DynamicModule, Module } from '@nestjs/common';
 
-import { GenericObject } from '@node-c/core';
+import { Constants as CoreConstants, GenericObject } from '@node-c/core';
 import {
   Constants as RDBConstants,
   SQLQueryBuilderService
@@ -23,6 +23,7 @@ export class ClickHouseDBRepositoryModule {
     return {
       module: ClickHouseDBRepositoryModule,
       providers: [
+        { provide: CoreConstants.DATA_MODULE_NAME, useValue: dataModuleName },
         {
           provide: SQLQueryBuilderService,
           useFactory: (
@@ -50,6 +51,7 @@ export class ClickHouseDBRepositoryModule {
         }
       ],
       exports: [
+        CoreConstants.DATA_MODULE_NAME,
         SQLQueryBuilderService,
         RDBConstants.RDB_ENTITY_REPOSITORY,
         Constants.CLICKHOUSE_CLIENT

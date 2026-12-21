@@ -1,4 +1,4 @@
-import { EntitySchema, type EntitySchemaRelationOptions } from 'typeorm';
+import { EntitySchema } from 'typeorm';
 
 import {
   type DBEntity,
@@ -14,7 +14,7 @@ export interface DataDBLesson extends DBEntity {
   name: string;
 }
 
-export const DataDBLessonEntity = new EntitySchema<DataDBLesson>({
+export const DataDBLessonEntitySchema = new EntitySchema<DataDBLesson>({
   columns: {
     ...DBEntitySchema.columns,
     lessonTypeId: { type: 'integer' },
@@ -25,12 +25,12 @@ export const DataDBLessonEntity = new EntitySchema<DataDBLesson>({
       type: 'many-to-many',
       target: 'course',
       inverseSide: 'lessons'
-    } as EntitySchemaRelationOptions,
+    },
     lessonType: {
       type: 'many-to-one',
       target: 'lessonType',
       inverseSide: 'lessons'
-    } as EntitySchemaRelationOptions
+    }
   },
   tableName: 'lessons',
   name: 'lesson'

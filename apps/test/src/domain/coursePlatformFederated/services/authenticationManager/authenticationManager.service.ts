@@ -1,10 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
-import {
-  ConfigProviderService,
-  Constants as CoreConstants,
-  LoggerService
-} from '@node-c/core';
 import { IAMAuthenticationManagerService } from '@node-c/domain-iam';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
@@ -29,10 +24,6 @@ export class DomainCoursePlatformFederatedAuthenticationManagerService extends I
     protected authenticationUserLocalUnreachableConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalUnreachableConsumerService,
     protected authenticationUserLocalWrongIdSecretConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalWrongIdSecretConsumerService,
     protected authenticationUserLocalWrongSecretConsumerService: DomainCoursePlatformFederatedAuthenticationUserLocalWrongSecretConsumerService,
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    @Inject(CoreConstants.DOMAIN_MODULE_NAME)
-    moduleName: string,
     tokenManager: DomainCoursePlatformFederatedTokenManagerService
   ) {
     super(
@@ -52,9 +43,6 @@ export class DomainCoursePlatformFederatedAuthenticationManagerService extends I
         [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_WRONG_SECRET_SERVICE_NAME]:
           authenticationUserLocalWrongSecretConsumerService
       },
-      configProvider,
-      logger,
-      moduleName,
       undefined,
       undefined,
       tokenManager

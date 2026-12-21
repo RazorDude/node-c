@@ -14,7 +14,7 @@ const defaultSchema = getDefaultEntitySchema(
 
 export type DataCacheStandaloneUser = RedisEntity<number> &
   IAMUserWithPermissionsData<DataDBUser, number>;
-export const DataCacheStandaloneUserSchema: EntitySchema = {
+export const DataCacheStandaloneUserEntitySchema: EntitySchema = {
   ...defaultSchema,
   columns: {
     ...defaultSchema.columns,

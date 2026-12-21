@@ -34,7 +34,10 @@ export class RedisEntityRepositoryModule {
         },
         RedisEntityRepositoryService<Entity>
       ],
-      exports: [RedisEntityRepositoryService<Entity>]
+      exports: [
+        CoreConstants.DATA_MODULE_NAME,
+        RedisEntityRepositoryService<Entity>
+      ]
     };
   }
 }

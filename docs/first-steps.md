@@ -204,18 +204,15 @@ export const DataDBTaskEntitySchema = new EntitySchema<DataDBTask>({
 // src/data/db/entities/tasks/tasks.service.ts
 import { Inject, Injectable } from '@nestjs/common';
 
-import { Constants, SQLQueryBuilderService } from '@node-c/data-rdb';
+import { Constants } from '@node-c/data-rdb';
 import { TypeORMDBEntityService, TypeORMDBRepository } from '@node-c/data-typeorm';
 
 import { DataDBTask, DataDBTaskEntitySchema } from './tasks.entity.js';
 
 @Injectable()
 export class DataDBTasksService extends TypeORMDBEntityService<DataDBTask> {
-  constructor(
-    qb: SQLQueryBuilderService,
-    @Inject(Constants.RDB_ENTITY_REPOSITORY) repository: TypeORMDBRepository<DataDBTask>
-  ) {
-    super(qb, repository, DataDBTaskEntitySchema);
+  constructor(@Inject(Constants.RDB_ENTITY_REPOSITORY) repository: TypeORMDBRepository<DataDBTask>) {
+    super(repository, DataDBTaskEntitySchema);
   }
 }
 ```

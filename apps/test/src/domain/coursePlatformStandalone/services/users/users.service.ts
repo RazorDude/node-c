@@ -5,8 +5,7 @@ import {
   DomainEntityService,
   DomainUpdateOptions,
   DomainUpdatePrivateOptions,
-  DomainUpdateResult,
-  LoggerService
+  DomainUpdateResult
 } from '@node-c/core';
 
 import { DataCacheStandaloneUser } from '../../../../data/cacheStandalone/entities/users/users.entity.js';
@@ -32,10 +31,9 @@ export class DomainCoursePlatformStandaloneUsersService extends DomainEntityServ
 > {
   constructor(
     protected dataCacheUsersService: DataCacheStandaloneUsersEntityService,
-    dataEntityService: DataDBUsersService,
-    logger: LoggerService
+    dataEntityService: DataDBUsersService
   ) {
-    super(dataEntityService, DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS, logger, {
+    super(dataEntityService, DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS, {
       cache: dataCacheUsersService
     });
   }
@@ -66,11 +64,11 @@ export class DomainCoursePlatformStandaloneUsersService extends DomainEntityServ
     if (!user) {
       return null;
     }
-    user.currentPermissions = {};
-    if (!keepPassword) {
-      user.password = undefined;
-    }
-    return user as DataCacheStandaloneUser;
+    return {
+      ...user,
+      currentPermissions: {},
+      password: keepPassword ? user.password : undefined
+    };
   }
 
   async update(

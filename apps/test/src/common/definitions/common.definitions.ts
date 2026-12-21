@@ -1,4 +1,12 @@
-import type { AppConfig, AppConfigDomainIAM } from '@node-c/core';
+import type {
+  AppConfig,
+  AppConfigDataRDB,
+  AppConfigDomainIAM
+} from '@node-c/core';
+
+export type AppConfigDataDB = AppConfigDataRDB & {
+  passwordHashing: { algorithm: string; secret: string };
+};
 
 export interface AppConfigDomainAuthMock {
   accessTokenExpiresInSeconds: number;
@@ -7,12 +15,15 @@ export interface AppConfigDomainAuthMock {
 }
 
 export type AppConfigTestApp = AppConfig & {
+  data: {
+    db: AppConfigDataDB;
+  };
   domain: {
     authMock: AppConfigDomainAuthMock;
     iam: AppConfigDomainIAM;
   };
 };
 
-export interface PlaceholderCommonDefinition {
-  property: string;
+export enum UserIdentifierField {
+  Email = 'email'
 }

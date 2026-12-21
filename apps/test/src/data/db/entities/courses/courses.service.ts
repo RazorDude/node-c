@@ -1,11 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import {
-  ConfigProviderService,
   DataDeleteResult,
   DataFindResults,
-  DataUpdateResult,
-  LoggerService
+  DataUpdateResult
 } from '@node-c/core';
 import {
   BulkCreateOptions,
@@ -19,7 +17,6 @@ import {
   FindOnePrivateOptions,
   FindOptions,
   FindPrivateOptions,
-  SQLQueryBuilderService,
   UpdateOptions,
   UpdatePrivateOptions
 } from '@node-c/data-rdb';
@@ -28,19 +25,16 @@ import {
   TypeORMDBRepository
 } from '@node-c/data-typeorm';
 
-import { DataDBCourse, DataDBCourseEntity } from './courses.entity.js';
+import { DataDBCourse, DataDBCourseEntitySchema } from './courses.entity.js';
 
 // forced transactions, so that the e2e tests use the transactional paths of the RDB entity service
 @Injectable()
 export class DataDBCoursesService extends TypeORMDBEntityService<DataDBCourse> {
   constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    qb: SQLQueryBuilderService,
     @Inject(Constants.RDB_ENTITY_REPOSITORY)
     repository: TypeORMDBRepository<DataDBCourse>
   ) {
-    super(configProvider, logger, qb, repository, DataDBCourseEntity);
+    super(repository, DataDBCourseEntitySchema);
   }
 
   bulkCreate(

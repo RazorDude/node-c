@@ -5,8 +5,7 @@ import {
   DomainDataEntityServiceType,
   DomainUpdateOptions,
   DomainUpdatePrivateOptions,
-  DomainUpdateResult,
-  LoggerService
+  DomainUpdateResult
 } from '@node-c/core';
 import { type IAMPermission, IAMUsersService } from '@node-c/domain-iam';
 
@@ -33,10 +32,9 @@ export class DomainIAMUsersService extends IAMUsersService<
 > {
   constructor(
     protected cacheUsersEntityService: DataCacheUsersEntityService,
-    dataEntityService: DataDBUsersService,
-    logger: LoggerService
+    dataEntityService: DataDBUsersService
   ) {
-    super(dataEntityService, DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS, logger, {
+    super(dataEntityService, DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS, {
       cache: cacheUsersEntityService
     });
   }
@@ -82,11 +80,11 @@ export class DomainIAMUsersService extends IAMUsersService<
         user.assignedRoles![itemIndex].permissions = undefined;
       });
     }
-    user.currentPermissions = currentPermissions;
-    if (!keepPassword) {
-      user.password = undefined;
-    }
-    return user as DataCacheUser;
+    return {
+      ...user,
+      currentPermissions,
+      password: keepPassword ? user.password : undefined
+    };
   }
 
   async update(

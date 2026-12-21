@@ -1,3 +1,5 @@
+import * as crypto from 'node:crypto';
+
 import { Inject, Injectable, forwardRef } from '@nestjs/common';
 
 import { GenericObject } from '@node-c/core';
@@ -11,14 +13,27 @@ import { ClickHouseSelectQueryBuilder } from '../ormQueryBuilder/clickhouse.sele
 
 import * as ClickhouseRepositoryDefinitions from './clickhouse.repository.definitions.js';
 
-// TODO: save method
 @Injectable()
 export class ClickHouseDBRepository<
   Entity extends GenericObject<unknown>
 > implements RDBRepository<Entity> {
+  protected static readonly DATETIME_FRACTION_REGEX = /\.\d+Z$/u;
+  protected static readonly ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}T/u;
+
   readonly metadata: { name: string; tableName: string };
   readonly primaryKeys: string[];
   readonly target: string;
+  protected readonly uuidGenerators: Partial<
+    Record<
+      ClickhouseRepositoryDefinitions.ClickHouseDBEntitySchemaColumnType,
+      () => string
+    >
+  > = {
+    [ClickhouseRepositoryDefinitions.ClickHouseDBEntitySchemaColumnType.UUIDV4]:
+      crypto.randomUUID,
+    [ClickhouseRepositoryDefinitions.ClickHouseDBEntitySchemaColumnType.UUIDV7]:
+      crypto.randomUUIDv7
+  };
 
   constructor(
     @Inject(RDBConstants.RDB_REPOSITORY_ENTITY_CLASS)
@@ -47,30 +62,55 @@ export class ClickHouseDBRepository<
   }
 
   // TODO: update
-  save(
+  async save(
     data: Partial<Entity> | Partial<Entity[]>,
     _options?: unknown
-  ): Promise<unknown> {
-    // throw new ApplicationError('Method ClickHouseDBRepository.save not implemented.');
-    const dataInput = (Array.isArray(data) ? data : [data]) as Entity[];
-    // const {
-    //   options: { columns }
-    // } = this.entitySchema;
-    // const columnsMap: GenericObject<boolean> = {};
-    // const params: GenericObject<unknown> = {};
-    // // first pass - go through all data items and make a list of columns for the header of the insert query
-    // dataInput.forEach(dataItem => {
-    //   for (const columnName in columns) {
-    //     const value = dataItem[columnName];
-    //     if (typeof value === 'undefined') {
-    //       continue;
-    //     }
-    //     if (!columnsMap[columnName]) {
-    //       columnsMap[columnName] = true;
-    //     }
-    //   }
-    // });
-    // // second pass - prepare the data itself
-    return this.manager.insert(dataInput);
+  ): Promise<GenericObject<unknown> | GenericObject<unknown>[]> {
+    const {
+      options: { columns }
+    } = this.entitySchema;
+    const dataItems = (Array.isArray(data) ? data : [data]) as Entity[];
+    const now = new Date();
+    const itemsToInsert: GenericObject<unknown>[] = [];
+    for (const dataItem of dataItems) {
+      const itemToInsert: GenericObject<unknown> = { ...dataItem };
+      for (const columnName in columns) {
+        const { generated, isCreationDate, type } = columns[columnName];
+        let value = itemToInsert[columnName];
+        const generateUUID = type && this.uuidGenerators[type];
+        if (generateUUID) {
+          if (typeof value === 'undefined' && generated) {
+            itemToInsert[columnName] = generateUUID();
+          }
+          continue;
+        }
+        if (
+          type !==
+          ClickhouseRepositoryDefinitions.ClickHouseDBEntitySchemaColumnType
+            .DateTime
+        ) {
+          continue;
+        }
+        if (typeof value === 'undefined' && isCreationDate) {
+          value = now;
+        } else if (
+          typeof value === 'string' &&
+          ClickHouseDBRepository.ISO_DATETIME_REGEX.test(value)
+        ) {
+          value = new Date(value);
+        }
+        if (value instanceof Date) {
+          // ClickHouse's DateTime columns take "YYYY-MM-DD hh:mm:ss", without the fraction and the time zone of an ISO string
+          itemToInsert[columnName] = value
+            .toISOString()
+            .replace('T', ' ')
+            .replace(ClickHouseDBRepository.DATETIME_FRACTION_REGEX, '');
+        }
+      }
+      itemsToInsert.push(itemToInsert);
+    }
+    await this.manager.insert(itemsToInsert);
+    // the insert returns only a query summary, so the saved data is returned, like the save of TypeORM does
+    return Array.isArray(data) ? itemsToInsert : itemsToInsert[0];
   }
 }

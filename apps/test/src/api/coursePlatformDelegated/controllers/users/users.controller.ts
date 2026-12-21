@@ -1,13 +1,13 @@
 import { Controller, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { AccessControlContext } from '@node-c/api-http';
-import { type DefaultDtos, RESTAPIEntityController } from '@node-c/api-rest';
 import {
-  DataDefaultData,
-  DomainEntityServiceDefaultData,
-  LoggerService
-} from '@node-c/core';
+  APIEntityMethod,
+  AccessControlContext,
+  type DefaultDtos
+} from '@node-c/api-common';
+import { RESTAPIEntityController } from '@node-c/api-rest';
+import { DataDefaultData, DomainEntityServiceDefaultData } from '@node-c/core';
 
 import {
   DataDBUsersCreateUserData,
@@ -31,15 +31,13 @@ export class APICoursePlatformDelegatedUsersEntityController extends RESTAPIEnti
 > {
   constructor(
     domainEntityService: DomainCoursePlatformDelegatedUsersService,
-    logger: LoggerService,
     reflector: Reflector
   ) {
     super(
       domainEntityService,
       RESTAPIEntityController.getDefaultDtos<DataDBUser>(),
-      logger,
       reflector,
-      ['find', 'findOne', 'update']
+      [APIEntityMethod.Find, APIEntityMethod.FindOne, APIEntityMethod.Update]
     );
   }
 }

@@ -3,7 +3,7 @@ import {
   DataDefaultData,
   DomainEntityService,
   DomainEntityServiceDefaultData,
-  LoggerService
+  DomainMethod
 } from '@node-c/core';
 
 import { DataCacheAuthToken } from '../../../../data/cacheAuth/entities/tokens/tokens.entity.js';
@@ -17,10 +17,12 @@ export class DomainIAMTokensService extends DomainEntityService<
   undefined,
   DataDefaultData<DataCacheAuthToken>
 > {
-  constructor(
-    dataEntityService: DataCacheAuthTokensEntityService,
-    logger: LoggerService
-  ) {
-    super(dataEntityService, ['create', 'findOne', 'delete'], logger);
+  constructor(dataEntityService: DataCacheAuthTokensEntityService) {
+    super(dataEntityService, [
+      DomainMethod.Create,
+      DomainMethod.Delete,
+      DomainMethod.Find,
+      DomainMethod.FindOne
+    ]);
   }
 }

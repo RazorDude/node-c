@@ -31,7 +31,7 @@ export interface DataDBUser extends DBEntity {
   profileImageUrl?: string;
 }
 
-export const DataDBUserEntity = new EntitySchema<DataDBUser>({
+export const DataDBUserEntitySchema = new EntitySchema<DataDBUser>({
   columns: {
     ...DBEntitySchema.columns,
     accountStatusId: { type: 'integer' },
@@ -44,8 +44,7 @@ export const DataDBUserEntity = new EntitySchema<DataDBUser>({
     mfaTOTPLastUsedStep: { type: 'integer', nullable: true },
     mfaTOTPRecoveryCodes: { type: 'text', nullable: true },
     mfaTOTPSecret: { type: 'varchar', nullable: true },
-    // TODO: fix this!!!
-    password: { type: 'varchar', nullable: true /*, select: false*/ },
+    password: { type: 'varchar', nullable: true },
     phoneNumber: { type: 'varchar', nullable: true },
     profileImageKey: { type: 'varchar', nullable: true }
   },

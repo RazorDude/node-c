@@ -5,9 +5,11 @@ import {
   HttpStatus,
   Injectable,
   Post,
-  UseInterceptors
+  UseInterceptors,
+  UsePipes
 } from '@nestjs/common';
 
+import { UpdatableValidationPipe } from '@node-c/api-common';
 import { HTTPErrorInterceptor } from '@node-c/api-http';
 
 import type {
@@ -22,13 +24,14 @@ import { APIAuthMockTOTPGetCodeDto } from './dto/getCode.dto.js';
 @Injectable()
 @Controller('totp')
 @UseInterceptors(HTTPErrorInterceptor)
+@UsePipes(UpdatableValidationPipe)
 export class APIAuthMockTOTPController {
   constructor(protected domainTOTPService: DomainAuthMockTOTPService) {}
 
   @Post('enrollments')
   enroll(
     @Body() body: APIAuthMockTOTPEnrollDto
-  ): DomainAuthMockTOTPEnrollResult {
+  ): Promise<DomainAuthMockTOTPEnrollResult> {
     return this.domainTOTPService.enroll({ otpauthUri: body.otpauthUri });
   }
 
@@ -36,7 +39,7 @@ export class APIAuthMockTOTPController {
   @Post('codes')
   getCode(
     @Body() body: APIAuthMockTOTPGetCodeDto
-  ): DomainAuthMockTOTPGetCodeResult {
+  ): Promise<DomainAuthMockTOTPGetCodeResult> {
     return this.domainTOTPService.getCode({
       accountName: body.accountName,
       offsetSteps: body.offsetSteps,

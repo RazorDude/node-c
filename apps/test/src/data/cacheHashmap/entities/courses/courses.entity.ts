@@ -16,7 +16,7 @@ const defaultSchema = getDefaultEntitySchema(
 );
 
 export type DataCacheHashmapCourse = RedisEntity<number> & DataDBCourse;
-export const DataCacheHashmapCourseSchema: EntitySchema = {
+export const DataCacheHashmapCourseEntitySchema: EntitySchema = {
   ...defaultSchema,
   columns: {
     ...defaultSchema.columns,

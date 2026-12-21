@@ -1,10 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
-import {
-  ConfigProviderService,
-  Constants as CoreConstants,
-  LoggerService
-} from '@node-c/core';
 import { IAMAuthenticationManagerService } from '@node-c/domain-iam';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
@@ -38,12 +33,8 @@ export class DomainIAMAuthenticationManagerService extends IAMAuthenticationMana
     protected authenticationOktaService: DomainIAMAuthenticationOktaService,
     protected authenticationPassthroughService: DomainIAMAuthenticationPassthroughService,
     protected authenticationUserLocalService: DomainIAMAuthenticationUserLocalService,
-    configProvider: ConfigProviderService,
     protected dataUserStepDataItemsService: DataCacheAuthUserStepDataItemsEntityService,
     domainUsersEntityService: DomainIAMUsersService,
-    logger: LoggerService,
-    @Inject(CoreConstants.DOMAIN_MODULE_NAME)
-    moduleName: string,
     tokenManager: DomainIAMTokenManagerService
   ) {
     super(
@@ -63,9 +54,6 @@ export class DomainIAMAuthenticationManagerService extends IAMAuthenticationMana
         [Constants.DOMAIN_IAM_AUTH_USER_LOCAL_SERVICE_NAME]:
           authenticationUserLocalService
       },
-      configProvider,
-      logger,
-      moduleName,
       dataUserStepDataItemsService,
       domainUsersEntityService,
       tokenManager

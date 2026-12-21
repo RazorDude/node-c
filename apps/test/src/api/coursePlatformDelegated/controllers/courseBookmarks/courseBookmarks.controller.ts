@@ -1,9 +1,8 @@
 import { Controller, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { AccessControlContext } from '@node-c/api-http';
+import { APIEntityMethod, AccessControlContext } from '@node-c/api-common';
 import { RESTAPIEntityController } from '@node-c/api-rest';
-import { LoggerService } from '@node-c/core';
 
 import { DataCacheHashmapCourseBookmark } from '../../../../data/cacheHashmap/entities/courseBookmarks/courseBookmarks.entity.js';
 import { DomainCoursePlatformDelegatedCourseBookmarksService } from '../../../../domain/coursePlatformDelegated/services/courseBookmarks/courseBookmarks.service.js';
@@ -17,15 +16,19 @@ export class APICoursePlatformDelegatedCourseBookmarksEntityController extends R
 > {
   constructor(
     domainEntityService: DomainCoursePlatformDelegatedCourseBookmarksService,
-    logger: LoggerService,
     reflector: Reflector
   ) {
     super(
       domainEntityService,
       RESTAPIEntityController.getDefaultDtos<DataCacheHashmapCourseBookmark>(),
-      logger,
       reflector,
-      ['bulkCreate', 'create', 'delete', 'find', 'update']
+      [
+        APIEntityMethod.BulkCreate,
+        APIEntityMethod.Create,
+        APIEntityMethod.Delete,
+        APIEntityMethod.Find,
+        APIEntityMethod.Update
+      ]
     );
   }
 }

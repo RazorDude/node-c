@@ -21,7 +21,7 @@ const baseSchema = getDefaultEntitySchema(
   EntitySchemaColumnType.UUIDV4,
   'token'
 );
-export const DataCacheFederatedTokenSchema: EntitySchema = {
+export const DataCacheFederatedTokenEntitySchema: EntitySchema = {
   ...baseSchema,
   columns: {
     ...ld.omit(baseSchema.columns, ['id']),
@@ -33,7 +33,6 @@ export const DataCacheFederatedTokenSchema: EntitySchema = {
       type: EntitySchemaColumnType.String
     },
     type: {
-      // isInnerPrimary: true,
       primary: true,
       primaryOrder: 1,
       type: EntitySchemaColumnType.String

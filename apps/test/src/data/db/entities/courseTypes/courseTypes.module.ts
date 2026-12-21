@@ -4,14 +4,14 @@ import { TypeORMDBRepositoryModule } from '@node-c/data-typeorm';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
 
-import { DataDBCourseTypeEntity } from './courseTypes.entity.js';
+import { DataDBCourseTypeEntitySchema } from './courseTypes.entity.js';
 import { DataDBCourseTypesService } from './courseTypes.service.js';
 
 @Module({
   imports: [
     TypeORMDBRepositoryModule.register({
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,
-      entityClass: DataDBCourseTypeEntity,
+      entityClass: DataDBCourseTypeEntitySchema,
       dataModuleName: Constants.DATA_DB_MODULE_NAME
     })
   ],

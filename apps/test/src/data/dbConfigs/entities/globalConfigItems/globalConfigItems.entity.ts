@@ -12,7 +12,7 @@ export interface DataDBConfigsGlobalConfigItem extends DBEntity {
   name: string;
 }
 
-export const DataDBConfigsGlobalConfigItemEntity =
+export const DataDBConfigsGlobalConfigItemEntitySchema =
   new EntitySchema<DataDBConfigsGlobalConfigItem>({
     columns: {
       ...DBEntitySchema.columns,

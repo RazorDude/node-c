@@ -1,9 +1,8 @@
 import { Controller, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { AccessControlContext } from '@node-c/api-http';
+import { APIEntityMethod, AccessControlContext } from '@node-c/api-common';
 import { RESTAPIEntityController } from '@node-c/api-rest';
-import { LoggerService } from '@node-c/core';
 
 import { DataAuditEntityAuditLog } from '../../../../data/audit/entities/entityAuditLogs/entityAuditLogs.entity.js';
 import { DomainCoursePlatformDelegatedEntityAuditLogsService } from '../../../../domain/coursePlatformDelegated/services/entityAuditLogs/entityAuditLogs.service.js';
@@ -21,15 +20,20 @@ export class APICoursePlatformDelegatedEntityAuditLogsEntityController extends R
 > {
   constructor(
     domainEntityService: DomainCoursePlatformDelegatedEntityAuditLogsService,
-    logger: LoggerService,
     reflector: Reflector
   ) {
     super(
       domainEntityService,
       RESTAPIEntityController.getDefaultDtos<DataAuditEntityAuditLog>(),
-      logger,
       reflector,
-      ['bulkCreate', 'create', 'delete', 'find', 'findOne', 'update']
+      [
+        APIEntityMethod.BulkCreate,
+        APIEntityMethod.Create,
+        APIEntityMethod.Delete,
+        APIEntityMethod.Find,
+        APIEntityMethod.FindOne,
+        APIEntityMethod.Update
+      ]
     );
   }
 }

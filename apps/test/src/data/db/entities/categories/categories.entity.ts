@@ -12,7 +12,9 @@ export interface DataDBCategory<
   name: string;
 }
 
-export const DataDBCategoryEntity = new EntitySchema<DataDBCategory<DBEntity>>({
+export const DataDBCategoryEntitySchema = new EntitySchema<
+  DataDBCategory<DBEntity>
+>({
   columns: {
     ...DBEntitySchema.columns,
     name: { type: 'varchar', unique: true }

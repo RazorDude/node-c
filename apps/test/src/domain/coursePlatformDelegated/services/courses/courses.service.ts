@@ -15,8 +15,7 @@ import {
   DomainEntityServiceDefaultData,
   DomainUpdateOptions,
   DomainUpdatePrivateOptions,
-  DomainUpdateResult,
-  LoggerService
+  DomainUpdateResult
 } from '@node-c/core';
 import { CreateOptions } from '@node-c/data-rdb';
 
@@ -62,10 +61,9 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
     protected courseBookmarksService: DomainCoursePlatformDelegatedCourseBookmarksService,
     dataEntityService: DataDBCoursesService,
     protected entityAuditLogsService: DataAuditEntityAuditLogsService,
-    protected lessonsService: DataDBLessonsService,
-    logger: LoggerService
+    protected lessonsService: DataDBLessonsService
   ) {
-    super(dataEntityService, undefined, logger, {
+    super(dataEntityService, undefined, {
       cache,
       cacheCluster,
       cacheClusterHashmap,

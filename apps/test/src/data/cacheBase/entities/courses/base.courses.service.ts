@@ -1,13 +1,12 @@
 import { Injectable } from '@nestjs/common';
 
-import { ConfigProviderService, LoggerService } from '@node-c/core';
 import {
   BulkCreateOptions,
   BulkCreatePrivateOptions,
   CreateOptions,
   CreatePrivateOptions,
-  RedisEntityService,
-  RedisRepositoryService
+  RedisEntityRepositoryService,
+  RedisEntityService
 } from '@node-c/data-redis';
 
 import { DataCacheCourse } from '../../../cache/entities/courses/courses.entity.js';
@@ -15,12 +14,8 @@ import { DataCacheCourse } from '../../../cache/entities/courses/courses.entity.
 // creates run in forced transactions and updates and deletes don't, so that the e2e tests cover both write paths
 @Injectable()
 export class BaseCacheCoursesEntityService extends RedisEntityService<DataCacheCourse> {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    repository: RedisRepositoryService<DataCacheCourse>
-  ) {
-    super(configProvider, logger, repository);
+  constructor(repository: RedisEntityRepositoryService<DataCacheCourse>) {
+    super(repository);
   }
 
   bulkCreate(

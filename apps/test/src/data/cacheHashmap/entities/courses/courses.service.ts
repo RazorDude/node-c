@@ -1,17 +1,13 @@
 import { Injectable } from '@nestjs/common';
 
-import {
-  ConfigProviderService,
-  type DataDeleteResult,
-  LoggerService
-} from '@node-c/core';
+import { type DataDeleteResult } from '@node-c/core';
 import {
   CreateOptions,
   CreatePrivateOptions,
   DeleteOptions,
   DeletePrivateOptions,
-  RedisEntityService,
-  RedisRepositoryService
+  RedisEntityRepositoryService,
+  RedisEntityService
 } from '@node-c/data-redis';
 
 import { DataCacheHashmapCourse } from './courses.entity.js';
@@ -20,11 +16,9 @@ import { DataCacheHashmapCourse } from './courses.entity.js';
 @Injectable()
 export class DataCacheHashmapCoursesEntityService extends RedisEntityService<DataCacheHashmapCourse> {
   constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    repository: RedisRepositoryService<DataCacheHashmapCourse>
+    repository: RedisEntityRepositoryService<DataCacheHashmapCourse>
   ) {
-    super(configProvider, logger, repository);
+    super(repository);
   }
 
   create(

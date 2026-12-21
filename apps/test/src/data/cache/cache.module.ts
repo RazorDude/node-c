@@ -1,15 +1,15 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 
-import { RedisModule } from '@node-c/data-redis';
+import { RedisEntityModule } from '@node-c/data-redis';
 
 import { Constants } from '../../common/definitions/common.constants.js';
 
 import * as FolderData from './entities/cache.entities.js';
 
 @Module({})
-export class DataCacheModule extends RedisModule {
+export class DataCacheModule extends RedisEntityModule {
   static register(): DynamicModule {
-    return RedisModule.register({
+    return RedisEntityModule.register({
       exports: [],
       folderData: FolderData,
       moduleClass: DataCacheModule,

@@ -1,11 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
 import {
   AppConfigDomainIAMAuthenticationStep,
-  ApplicationError,
-  ConfigProviderService,
-  Constants as CoreConstants,
-  LoggerService
+  ApplicationError
 } from '@node-c/core';
 import {
   IAMAuthenticationManagerAuthenticateOptions,
@@ -17,6 +14,7 @@ import {
 import ld from 'lodash';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
+import { UserIdentifierField } from '../../../../common/definitions/common.definitions.js';
 import { DataCacheAuthUserStepDataItemsEntityService } from '../../../../data/cacheAuth/entities/userStepDataItems/userStepDataItems.service.js';
 import { DataDBUsersDataEntityServiceData } from '../../../../data/db/entities/users/users.definitions.js';
 import { DataDBUser } from '../../../../data/db/entities/users/users.entity.js';
@@ -40,12 +38,8 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
     protected authenticationOktaService: DomainCoursePlatformStandaloneAuthenticationOktaService,
     protected authenticationPassthroughConsumerService: CoursePlatformStandaloneAuthenticationPassthroughConsumerService,
     protected authenticationUserLocalService: DomainCoursePlatformStandaloneAuthenticationUserLocalService,
-    configProvider: ConfigProviderService,
     protected dataUserStepDataItemsService: DataCacheAuthUserStepDataItemsEntityService,
     domainUsersEntityService: DomainCoursePlatformStandaloneUsersService,
-    logger: LoggerService,
-    @Inject(CoreConstants.DOMAIN_MODULE_NAME)
-    moduleName: string,
     tokenManager: DomainCoursePlatformStandaloneTokenManagerService
   ) {
     super(
@@ -57,9 +51,6 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
         [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME]:
           authenticationUserLocalService
       },
-      configProvider,
-      logger,
-      moduleName,
       dataUserStepDataItemsService,
       domainUsersEntityService,
       tokenManager
@@ -91,7 +82,7 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
           type: Constants.DOMAIN_COURSE_PLATFORM_AUTH_PASSTHROUGH_CONSUMER_SERVICE_NAME
         },
         filters: { email: authenticateResult.user.email },
-        mainFilterField: 'email',
+        mainFilterField: UserIdentifierField.Email,
         step: AppConfigDomainIAMAuthenticationStep.Complete
       });
       if ('user' in passthroughResult) {

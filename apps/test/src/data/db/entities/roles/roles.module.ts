@@ -4,14 +4,14 @@ import { TypeORMDBRepositoryModule } from '@node-c/data-typeorm';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
 
-import { DataDBRoleEntity } from './roles.entity.js';
+import { DataDBRoleEntitySchema } from './roles.entity.js';
 import { DataDBRolesService } from './roles.service.js';
 
 @Module({
   imports: [
     TypeORMDBRepositoryModule.register({
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,
-      entityClass: DataDBRoleEntity,
+      entityClass: DataDBRoleEntitySchema,
       dataModuleName: Constants.DATA_DB_MODULE_NAME
     })
   ],

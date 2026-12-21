@@ -10,7 +10,7 @@ export interface DataDBTask extends DBEntity {
   title: string;
 }
 
-export const DataDBTaskEntity = new EntitySchema<DataDBTask>({
+export const DataDBTaskEntitySchema = new EntitySchema<DataDBTask>({
   columns: {
     ...DBEntitySchema.columns,
     done: { type: 'boolean', default: false },

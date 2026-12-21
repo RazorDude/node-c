@@ -2,7 +2,6 @@ import { type EntitySchema, EntitySchemaColumnType } from '@node-c/data-redis';
 
 export interface RedisEntity<Id> {
   createdAt: Date;
-  deletedAt?: Date;
   id: Id;
   updatedAt: Date;
 }
@@ -17,10 +16,6 @@ export const getDefaultEntitySchema = (
     columns: {
       createdAt: {
         isCreationDate: true,
-        type: EntitySchemaColumnType.TimestampTz
-      },
-      deletedAt: {
-        isDeletionDate: true,
         type: EntitySchemaColumnType.TimestampTz
       },
       id: {

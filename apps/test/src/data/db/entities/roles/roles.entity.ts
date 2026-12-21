@@ -1,4 +1,4 @@
-import { EntitySchema, type EntitySchemaRelationOptions } from 'typeorm';
+import { EntitySchema } from 'typeorm';
 
 import {
   type DBEntity,
@@ -14,7 +14,7 @@ export interface DataDBRole<User extends DBEntity = DBEntity> extends DBEntity {
   name: string;
 }
 
-export const DataDBRoleEntity = new EntitySchema<DataDBRole>({
+export const DataDBRoleEntitySchema = new EntitySchema<DataDBRole>({
   columns: {
     ...DBEntitySchema.columns,
     isActive: { type: 'boolean', default: true },
@@ -32,7 +32,7 @@ export const DataDBRoleEntity = new EntitySchema<DataDBRole>({
         joinColumn: { name: 'roleId', referencedColumnName: 'id' },
         inverseJoinColumn: { name: 'permissionId', referencedColumnName: 'id' }
       }
-    } as EntitySchemaRelationOptions,
+    },
     assignedUsers: {
       type: 'many-to-many',
       target: 'user',
@@ -42,7 +42,7 @@ export const DataDBRoleEntity = new EntitySchema<DataDBRole>({
         joinColumn: { name: 'roleId', referencedColumnName: 'id' },
         inverseJoinColumn: { name: 'userId', referencedColumnName: 'id' }
       }
-    } as EntitySchemaRelationOptions
+    }
   },
   tableName: 'roles'
 });

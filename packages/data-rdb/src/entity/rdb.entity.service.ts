@@ -1,4 +1,4 @@
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Inject } from '@nestjs/common';
 
 import {
   AppConfigCommonDataRDB,
@@ -65,6 +65,8 @@ export class RDBEntityService<
     RDBEntityServiceManyToManyRelation
   >;
   protected primaryKeys: string[];
+  @Inject(SQLQueryBuilderService)
+  protected qb: SQLQueryBuilderService;
   protected relationItems: RDBEntityServiceRelationItem[];
 
   static handledErrorCodes = new Set([
@@ -106,11 +108,10 @@ export class RDBEntityService<
   }
 
   constructor(
-    protected qb: SQLQueryBuilderService,
     protected repository: RDBRepository<Entity>,
     protected schema: RDBEntitySchema
   ) {
-    super(qb.dataModuleName, schema.options.name);
+    super(schema.options.name);
     const { columns, relations = {} } = schema.options;
     const primaryKeys: string[] = [];
     let deletedColumnName: string | undefined;

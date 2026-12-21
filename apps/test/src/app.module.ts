@@ -11,8 +11,6 @@ import {
   LoggerModule
 } from '@node-c/core';
 
-import { Params } from '@node-c/nestjs-pino';
-
 import ld from 'lodash';
 
 import { APIAuthMockModule } from './api/authMock/authMock.module.js';
@@ -25,6 +23,7 @@ import { DataAuditModule } from './data/audit/audit.module.js';
 import { DataAuthMockModule } from './data/authMock/authMock.module.js';
 import { DataCacheModule } from './data/cache/cache.module.js';
 import { DataCacheAuthModule } from './data/cacheAuth/cacheAuth.module.js';
+import { DataCacheAuthMockModule } from './data/cacheAuthMock/cacheAuthMock.module.js';
 import { DataCacheClusterModule } from './data/cacheCluster/cacheCluster.module.js';
 import { DataCacheClusterHashmapModule } from './data/cacheClusterHashmap/cacheClusterHashmap.module.js';
 import { DataCacheFederatedModule } from './data/cacheFederated/cacheFederated.module.js';
@@ -46,8 +45,7 @@ const processEnv: NodeJS.ProcessEnv = env;
 export class AppModuleBase {
   static readonly configProviderModuleRegisterOptions: ConfigProviderModuleOptions =
     {
-      appConfigs:
-        AppConfigs as unknown as ConfigProviderModuleOptions['appConfigs'],
+      appConfigs: AppConfigs,
       envKeys: ld.merge(APP_CONFIG_FROM_ENV_KEYS, {
         DOMAIN: {
           COURSE_PLATFORM_FEDERATED: {
@@ -141,6 +139,7 @@ export class AppModuleBase {
             AUDIT: 'audit', // _MODULE_TYPE - RDB
             CACHE: 'cache', // _MODULE_TYPE - NOSQL
             CACHE_AUTH: 'cacheAuth', // _MODULE_TYPE - NOSQL
+            CACHE_AUTH_MOCK: 'cacheAuthMock', // _MODULE_TYPE - NOSQL
             CACHE_CLUSTER: 'cacheCluster', // _MODULE_TYPE - NOSQL
             CACHE_CLUSTER_HASHMAP: 'cacheClusterHashmap', // _MODULE_TYPE - NOSQL
             CACHE_FEDERATED: 'cacheFederated', // _MODULE_TYPE - NOSQL
@@ -180,14 +179,13 @@ export class AppModuleBase {
                 target: 'pino/file'
               },
               {
-                // level: 'info',
                 options: { destination: 1, sync: false },
                 target: 'pino-pretty'
               }
             ]
           }
         }
-      } as Params
+      }
     }),
     DataAuditModule.register(),
     DataCacheAuthModule.register(),
@@ -246,6 +244,7 @@ export class AppModuleCoursePlatformStandalone extends AppModuleBase {}
     ...AppModuleBase.imports,
     APIAuthMockModule.register(APIAuthMockModule.moduleOptions),
     DataAuthMockModule.register(),
+    DataCacheAuthMockModule.register(),
     DomainAuthMockModule
   ]
 })

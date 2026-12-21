@@ -10,12 +10,11 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { DefaultDtos, RESTAPIEntityController } from '@node-c/api-rest';
-import {
-  AppConfigDomainIAMAuthenticationStep,
-  LoggerService
-} from '@node-c/core';
+import { APIEntityMethod, DefaultDtos } from '@node-c/api-common';
+import { RESTAPIEntityController } from '@node-c/api-rest';
+import { AppConfigDomainIAMAuthenticationStep } from '@node-c/core';
 
+import { UserIdentifierField } from '../../../../common/definitions/common.definitions.js';
 import { DataDBUsersDataEntityServiceData } from '../../../../data/db/entities/users/users.definitions.js';
 import { DataDBUser } from '../../../../data/db/entities/users/users.entity.js';
 import { DomainIAMAuthenticationManagerService } from '../../../../domain/iam/services/authenticationManager/authenticationManager.service.js';
@@ -44,13 +43,14 @@ export class SSOUsersEntityController extends RESTAPIEntityController<
   constructor(
     domainEntityService: DomainIAMUsersService,
     protected domainAuthenticationManagerService: DomainIAMAuthenticationManagerService,
-    logger: LoggerService,
     reflector: Reflector
   ) {
-    super(domainEntityService, {}, logger, reflector, ['find', 'findOne']);
+    super(domainEntityService, {}, reflector, [
+      APIEntityMethod.Find,
+      APIEntityMethod.FindOne
+    ]);
   }
 
-  // Delegated or federated authentication - completion step
   @Patch('auth/:authType')
   authenticateComplete(
     @Body()
@@ -61,12 +61,11 @@ export class SSOUsersEntityController extends RESTAPIEntityController<
     return this.domainAuthenticationManagerService.authenticate({
       ...body,
       auth: { ...body.auth, type: params.authType },
-      mainFilterField: 'email',
+      mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Complete
     });
   }
 
-  // Delegated or federated authentication - initiation step
   @Post('auth/:authType')
   authenticateInitiate(
     @Body()
@@ -77,12 +76,11 @@ export class SSOUsersEntityController extends RESTAPIEntityController<
     return this.domainAuthenticationManagerService.authenticate({
       ...body,
       auth: { ...body.auth, type: params.authType },
-      mainFilterField: 'email',
+      mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Initiate
     });
   }
 
-  // Delegated authentication - completion step (direct oauth2 callbacks)
   @Get('auth/:authType')
   authenticateOAuth2Callback(
     @Query()
@@ -92,7 +90,7 @@ export class SSOUsersEntityController extends RESTAPIEntityController<
   ): ReturnType<DomainIAMAuthenticationManagerService['authenticate']> {
     return this.domainAuthenticationManagerService.authenticate({
       auth: { ...query, type: params.authType },
-      mainFilterField: 'email',
+      mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Complete
     });
   }

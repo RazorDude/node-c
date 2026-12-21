@@ -2,10 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import {
   ApplicationError,
-  ConfigProviderService,
   DataFindResults,
-  DataUpdateResult,
-  LoggerService
+  DataUpdateResult
 } from '@node-c/core';
 import {
   Constants,
@@ -13,7 +11,6 @@ import {
   CreatePrivateOptions,
   FindOneOptions,
   FindOptions,
-  SQLQueryBuilderService,
   UpdateOptions
 } from '@node-c/data-rdb';
 import {
@@ -32,7 +29,8 @@ import {
   DataDBUsersUpdatePasswordData,
   DataDBUsersUpdateUserData
 } from './users.definitions.js';
-import { DataDBUser, DataDBUserEntity } from './users.entity.js';
+import { DataDBUser, DataDBUserEntitySchema } from './users.entity.js';
+import { DataDBUserSubscriber } from './users.subscriber.js';
 
 // TODO: move all of the "omit password" logic to a new UsersDataEntityService in the core module
 @Injectable()
@@ -51,15 +49,14 @@ export class DataDBUsersService extends TypeORMDBEntityService<
     'mfaTOTPSecret',
     'password'
   ];
+  @Inject(DataDBUserSubscriber)
+  protected userSubscriber: DataDBUserSubscriber;
 
   constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    qb: SQLQueryBuilderService,
     @Inject(Constants.RDB_ENTITY_REPOSITORY)
     repository: TypeORMDBRepository<DataDBUser>
   ) {
-    super(configProvider, logger, qb, repository, DataDBUserEntity);
+    super(repository, DataDBUserEntitySchema);
   }
 
   async create(
@@ -70,7 +67,7 @@ export class DataDBUsersService extends TypeORMDBEntityService<
     const createResult: DataDBUser =
       await TypeORMDBEntityService.prototype.create.call(
         this,
-        { ...data },
+        data,
         options,
         privateOptions
       );
@@ -108,11 +105,7 @@ export class DataDBUsersService extends TypeORMDBEntityService<
   ): Promise<DataUpdateResult<DataDBUser>> {
     return TypeORMDBEntityService.prototype.update.call(
       this,
-      {
-        ...ld.omit(data, [
-          'password'
-        ] as unknown as (keyof DataDBUsersUpdateUserData)[])
-      },
+      ld.omit(data, ['password']),
       options,
       { processFiltersAllowedFieldsEnabled: true }
     );
@@ -127,7 +120,7 @@ export class DataDBUsersService extends TypeORMDBEntityService<
     if (!transactionManager) {
       return this.repository.manager.transaction((tm) =>
         this.updatePassword(data, {
-          ...(options || {}),
+          ...options,
           transactionManager: tm
         })
       );
@@ -135,24 +128,26 @@ export class DataDBUsersService extends TypeORMDBEntityService<
     const { userId } = data;
     const currentPassword = data.currentPassword.replace(/\s/g, '');
     const newPassword = data.newPassword.replace(/\s/g, '');
-    const user = await this.findOne({
-      filters: { id: userId },
-      transactionManager
-    });
+    const user = await this.findOne(
+      { filters: { id: userId }, transactionManager },
+      { withSecretFields: true }
+    );
     if (!user) {
       throw new ApplicationError('User not found.');
     }
-    // if (!(await bcrypt.compare(currentPassword.toString(), user.password!))) {
-    //   throw new ApplicationError('Invalid current password.');
-    // }
+    if (
+      !user.password ||
+      this.userSubscriber.hashPassword(currentPassword) !== user.password
+    ) {
+      throw new ApplicationError('Invalid current password.');
+    }
     if (currentPassword === newPassword) {
       throw new ApplicationError(
         'The new password must be different than the current password.'
       );
     }
-    await TypeORMDBEntityService.prototype.update.call(
-      this,
-      { password: newPassword },
+    await super.update(
+      { plainTextPassword: newPassword },
       { filters: { id: userId }, transactionManager }
     );
     return { success: true };

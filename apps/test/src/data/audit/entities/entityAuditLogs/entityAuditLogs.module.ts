@@ -4,13 +4,13 @@ import { ClickHouseDBRepositoryModule } from '@node-c/data-clickhouse';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
 
-import { DataAuditEntityAuditLogEntity } from './entityAuditLogs.entity.js';
+import { DataAuditEntityAuditLogEntitySchema } from './entityAuditLogs.entity.js';
 import { DataAuditEntityAuditLogsService } from './entityAuditLogs.service.js';
 
 @Module({
   imports: [
     ClickHouseDBRepositoryModule.register({
-      entitySchema: DataAuditEntityAuditLogEntity,
+      entitySchema: DataAuditEntityAuditLogEntitySchema,
       dataModuleName: Constants.DATA_AUDIT_MODULE_NAME
     })
   ],

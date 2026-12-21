@@ -1,15 +1,13 @@
 import { Controller, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { AccessControlContext } from '@node-c/api-http';
 import {
+  AccessControlContext,
   DefaultDtos,
-  FindDto,
   FindOneWithSaveAddtionalOptionsDto,
-  FindWithSaveAddtionalOptionsDto,
-  RESTAPIEntityController
-} from '@node-c/api-rest';
-import { LoggerService } from '@node-c/core';
+  FindWithSaveAddtionalOptionsDto
+} from '@node-c/api-common';
+import { RESTAPIEntityController } from '@node-c/api-rest';
 
 import { DataDBCourse } from '../../../../data/db/entities/courses/courses.entity.js';
 import { DomainCoursePlatformDelegatedCoursesService } from '../../../../domain/coursePlatformDelegated/services/courses/courses.service.js';
@@ -20,24 +18,22 @@ import { DomainCoursePlatformDelegatedCoursesService } from '../../../../domain/
 export class APICoursePlatformDelegatedCoursesEntityController extends RESTAPIEntityController<
   DataDBCourse,
   DomainCoursePlatformDelegatedCoursesService,
-  Omit<DefaultDtos<DataDBCourse>, 'find' | 'findOne'> & {
-    find: FindWithSaveAddtionalOptionsDto;
-    findOne: FindOneWithSaveAddtionalOptionsDto;
+  Omit<DefaultDtos<DataDBCourse>, 'Find' | 'FindOne'> & {
+    Find: FindWithSaveAddtionalOptionsDto;
+    FindOne: FindOneWithSaveAddtionalOptionsDto;
   }
 > {
   constructor(
     domainEntityService: DomainCoursePlatformDelegatedCoursesService,
-    logger: LoggerService,
     reflector: Reflector
   ) {
     super(
       domainEntityService,
       {
         ...RESTAPIEntityController.getDefaultDtos<DataDBCourse>(),
-        find: FindWithSaveAddtionalOptionsDto as unknown as FindDto,
-        findOne: FindOneWithSaveAddtionalOptionsDto as unknown as FindDto
+        find: FindWithSaveAddtionalOptionsDto,
+        findOne: FindOneWithSaveAddtionalOptionsDto
       },
-      logger,
       reflector
     );
   }

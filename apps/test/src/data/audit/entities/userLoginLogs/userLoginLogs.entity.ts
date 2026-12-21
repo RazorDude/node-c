@@ -9,11 +9,14 @@ export interface DataAuditUserLoginLog extends GenericObject {
   userId: number;
 }
 
-export const DataAuditUserLoginLogEntity: ClickHouseDBEntitySchema<DataAuditUserLoginLog> =
+export const DataAuditUserLoginLogEntitySchema: ClickHouseDBEntitySchema<DataAuditUserLoginLog> =
   {
     options: {
       columns: {
-        datetime: { type: ClickHouseDBEntitySchemaColumnType.DateTime },
+        datetime: {
+          isCreationDate: true,
+          type: ClickHouseDBEntitySchemaColumnType.DateTime
+        },
         userId: { type: ClickHouseDBEntitySchemaColumnType.BigInteger }
       },
       tableName: 'userLoginLogs',

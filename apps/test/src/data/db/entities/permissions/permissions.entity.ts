@@ -24,7 +24,7 @@ export interface DataDBPermission<
   userFieldName?: string;
 }
 
-export const DataDBPermissionEntity = new EntitySchema<DataDBPermission>({
+export const DataDBPermissionEntitySchema = new EntitySchema<DataDBPermission>({
   columns: {
     ...DBEntitySchema.columns,
     allowedInputData: { type: 'json', nullable: true },
@@ -48,22 +48,4 @@ export const DataDBPermissionEntity = new EntitySchema<DataDBPermission>({
     }
   },
   tableName: 'permissions'
-  // indices with "where", unfortunately, don't work in mysql
-  // indices: [
-  //   {
-  //     spatial: true,
-  //     columns: [ '"inputDataFieldName"', '"userFieldName"' ],
-  //     where: '("inputDataFieldName" is not null) or ("userFieldName" is not null)'
-  //   },
-  //   {
-  //     spatial: true,
-  //     columns: [ '"resourceContext"', '"moduleNames"' ],
-  //     where: '"resources" is not null'
-  //   },
-  //   {
-  //     spatial: true,
-  //     columns: [ '"moduleNames"' ],
-  //     where: '"resourceContext" is not null'
-  //   }
-  // ],
 });

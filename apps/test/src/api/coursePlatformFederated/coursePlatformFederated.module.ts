@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { Constants as NodeCAPICommonConstants } from '@node-c/api-common';
 import {
   HTTPAPIModule as BaseHTTPAPIModule,
   type HTTPAPIModuleOptions,
@@ -25,12 +26,12 @@ export class APICoursePlatformFederatedModule extends BaseHTTPAPIModule {
         useValue: Constants.API_COURSE_PLATFORM_MODULE_NAME
       },
       {
-        provide: NodeCAPIHTTPConstants.API_MODULE_AUTHORIZATION_SERVICE,
+        provide: NodeCAPICommonConstants.API_MODULE_AUTHORIZATION_SERVICE,
         useExisting: DomainCoursePlatformFederatedAuthorizationService
       },
       {
         provide:
-          NodeCAPIHTTPConstants.AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE,
+          NodeCAPICommonConstants.API_MODULE_AUTHENTICATION_MANAGER_SERVICE,
         useExisting: DomainCoursePlatformFederatedAuthenticationManagerService
       },
       {

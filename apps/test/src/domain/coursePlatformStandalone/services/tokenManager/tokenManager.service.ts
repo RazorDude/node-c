@@ -1,10 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
-import {
-  ConfigProviderService,
-  Constants as CoreConstants,
-  LoggerService
-} from '@node-c/core';
 import { IAMTokenManagerService as BaseIAMTokenManagerService } from '@node-c/domain-iam';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
@@ -16,16 +11,11 @@ import { DomainCoursePlatformStandaloneTokensService } from '../tokens/tokens.se
 
 @Injectable()
 export class DomainCoursePlatformStandaloneTokenManagerService extends BaseIAMTokenManagerService<DataCacheStandaloneToken> {
-  // oxlint-disable-next-line eslint/max-params -- DI.
   constructor(
     protected authenticationOktaService: DomainCoursePlatformStandaloneAuthenticationOktaService,
     protected authenticationPassthroughConsumerService: CoursePlatformStandaloneAuthenticationPassthroughConsumerService,
     protected authenticationUserLocalService: DomainCoursePlatformStandaloneAuthenticationUserLocalService,
-    configProvider: ConfigProviderService,
-    domainTokensEntityService: DomainCoursePlatformStandaloneTokensService,
-    logger: LoggerService,
-    @Inject(CoreConstants.DOMAIN_MODULE_NAME)
-    moduleName: string
+    domainTokensEntityService: DomainCoursePlatformStandaloneTokensService
   ) {
     super(
       {
@@ -36,9 +26,6 @@ export class DomainCoursePlatformStandaloneTokenManagerService extends BaseIAMTo
         [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME]:
           authenticationUserLocalService
       },
-      configProvider,
-      logger,
-      moduleName,
       domainTokensEntityService
     );
   }

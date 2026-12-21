@@ -20,7 +20,7 @@ export interface DataDBCourse<
   users?: User[];
 }
 
-export const DataDBCourseEntity = new EntitySchema<DataDBCourse>({
+export const DataDBCourseEntitySchema = new EntitySchema<DataDBCourse>({
   columns: {
     ...DBEntitySchema.columns,
     categoryId: { name: 'category_id', nullable: true, type: 'integer' },

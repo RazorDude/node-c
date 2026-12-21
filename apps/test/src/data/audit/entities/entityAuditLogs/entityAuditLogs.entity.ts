@@ -18,14 +18,17 @@ export interface DataAuditEntityAuditLog extends GenericObject {
   userId?: number;
 }
 
-export const DataAuditEntityAuditLogEntity: ClickHouseDBEntitySchema<DataAuditEntityAuditLog> =
+export const DataAuditEntityAuditLogEntitySchema: ClickHouseDBEntitySchema<DataAuditEntityAuditLog> =
   {
     options: {
       columns: {
         action: { type: ClickHouseDBEntitySchemaColumnType.Varchar },
         dataBefore: { type: ClickHouseDBEntitySchemaColumnType.JSON },
         dataAfter: { type: ClickHouseDBEntitySchemaColumnType.JSON },
-        datetime: { type: ClickHouseDBEntitySchemaColumnType.DateTime },
+        datetime: {
+          isCreationDate: true,
+          type: ClickHouseDBEntitySchemaColumnType.DateTime
+        },
         deletedAt: {
           isDeletionDate: true,
           type: ClickHouseDBEntitySchemaColumnType.DateTime
@@ -37,7 +40,11 @@ export const DataAuditEntityAuditLogEntity: ClickHouseDBEntitySchema<DataAuditEn
         entityPrimaryKeysAdditionalData: {
           type: ClickHouseDBEntitySchemaColumnType.JSON
         },
-        id: { primary: true, type: ClickHouseDBEntitySchemaColumnType.UUID },
+        id: {
+          generated: true,
+          primary: true,
+          type: ClickHouseDBEntitySchemaColumnType.UUIDV7
+        },
         userId: { type: ClickHouseDBEntitySchemaColumnType.BigInteger }
       },
       tableName: 'entityAuditLogs',

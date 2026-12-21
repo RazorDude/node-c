@@ -8,8 +8,7 @@ import {
   DomainCreateOptions,
   DomainCreatePrivateOptions,
   DomainCreateResult,
-  DomainEntityService,
-  LoggerService
+  DomainEntityService
 } from '@node-c/core';
 import { BulkCreateOptions, CreateOptions } from '@node-c/data-redis';
 
@@ -26,10 +25,9 @@ export class DomainCoursePlatformDelegatedCourseBookmarksService extends DomainE
 > {
   constructor(
     protected courseLibrariesService: DataCacheHashmapCourseLibrariesEntityService,
-    dataEntityService: DataCacheHashmapCourseBookmarksEntityService,
-    logger: LoggerService
+    dataEntityService: DataCacheHashmapCourseBookmarksEntityService
   ) {
-    super(dataEntityService, undefined, logger);
+    super(dataEntityService);
   }
 
   // a bulk create imports bookmarks, so the courses that are already bookmarked keep their bookmarks as they are
@@ -82,14 +80,15 @@ export class DomainCoursePlatformDelegatedCourseBookmarksService extends DomainE
     });
   }
 
-  protected getLibrariesWithDeletedCourses(
-    courseLibraries: DataCacheHashmapCourseLibrary[],
-    deletedCourseIds: Record<string, boolean>
-  ): {
-    emptiedLibraryUserIds: number[];
-    hasDeletedCourseBookmarks: boolean;
-    resetLibraryUserIds: number[];
-  } {
+  async removeBookmarksOfCourses(courseIds: number[]): Promise<void> {
+    const { courseLibrariesService, dataEntityService } = this;
+    const deletedCourseIds: Record<string, boolean> = {};
+    for (const courseId of courseIds) {
+      deletedCourseIds[`${courseId}`] = true;
+    }
+    const { items: courseLibraries } = await courseLibrariesService.find({
+      findAll: true
+    });
     const emptiedLibraryUserIds: number[] = [];
     const resetLibraryUserIds: number[] = [];
     let hasDeletedCourseBookmarks = false;
@@ -121,27 +120,6 @@ export class DomainCoursePlatformDelegatedCourseBookmarksService extends DomainE
         resetLibraryUserIds.push(userId);
       }
     }
-    return {
-      emptiedLibraryUserIds,
-      hasDeletedCourseBookmarks,
-      resetLibraryUserIds
-    };
-  }
-
-  async removeBookmarksOfCourses(courseIds: number[]): Promise<void> {
-    const { courseLibrariesService, dataEntityService } = this;
-    const deletedCourseIds: Record<string, boolean> = {};
-    for (const courseId of courseIds) {
-      deletedCourseIds[`${courseId}`] = true;
-    }
-    const { items: courseLibraries } = await courseLibrariesService.find({
-      findAll: true
-    });
-    const {
-      emptiedLibraryUserIds,
-      hasDeletedCourseBookmarks,
-      resetLibraryUserIds
-    } = this.getLibrariesWithDeletedCourses(courseLibraries, deletedCourseIds);
     if (!hasDeletedCourseBookmarks && resetLibraryUserIds.length === 0) {
       return;
     }

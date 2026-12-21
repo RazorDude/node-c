@@ -3,8 +3,7 @@ import {
   DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS,
   DataDefaultData,
   DomainEntityService,
-  DomainEntityServiceDefaultData,
-  LoggerService
+  DomainEntityServiceDefaultData
 } from '@node-c/core';
 
 import { DataCacheUsersEntityService } from '../../../../data/cache/entities/users/users.service.js';
@@ -28,10 +27,9 @@ export class DomainCoursePlatformDelegatedUsersService extends DomainEntityServi
 > {
   constructor(
     protected dataCacheUsersService: DataCacheUsersEntityService,
-    dataEntityService: DataDBUsersService,
-    logger: LoggerService
+    dataEntityService: DataDBUsersService
   ) {
-    super(dataEntityService, DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS, logger, {
+    super(dataEntityService, DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS, {
       cache: dataCacheUsersService
     });
   }

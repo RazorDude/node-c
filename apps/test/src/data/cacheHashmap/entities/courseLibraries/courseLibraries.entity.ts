@@ -11,7 +11,7 @@ export interface DataCacheHashmapCourseLibrary {
   userId: number;
 }
 
-export const DataCacheHashmapCourseLibrarySchema: EntitySchema = {
+export const DataCacheHashmapCourseLibraryEntitySchema: EntitySchema = {
   columns: {
     library: {
       type: EntitySchemaColumnType.Object

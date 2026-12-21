@@ -12,7 +12,6 @@ export const DBEntitySchema: {
 } = {
   columns: {
     createdAt: {
-      // type: 'timestamp with time zone',
       type: 'datetime',
       createDate: true
     },

@@ -1,21 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
-import {
-  ConfigProviderService,
-  Constants as CoreConstants,
-  LoggerService
-} from '@node-c/core';
 import { IAMAuthenticationUserLocalConsumerService } from '@node-c/domain-iam';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
-import { DataAuditUserLoginLogsService } from '../../../../data/audit/entities/userLoginLogs/userLoginLogs.service.js';
 
-import {
-  DomainCoursePlatformFederatedAuthenticationUserLocalConsumerCompleteData,
-  DomainCoursePlatformFederatedAuthenticationUserLocalConsumerCompleteOptions,
-  DomainCoursePlatformFederatedAuthenticationUserLocalConsumerCompleteResult,
-  DomainCoursePlatformFederatedAuthenticationUserLocalConsumerUserFields
-} from './authenticationUserLocalConsumer.definitions.js';
+import { DomainCoursePlatformFederatedAuthenticationUserLocalConsumerUserFields } from './authenticationUserLocalConsumer.definitions.js';
 
 /**
  * User & Password Auth via another Node-C service that acts as the provider.
@@ -29,33 +18,7 @@ export class DomainCoursePlatformFederatedAuthenticationUserLocalConsumerService
   DomainCoursePlatformFederatedAuthenticationUserLocalConsumerUserFields,
   DomainCoursePlatformFederatedAuthenticationUserLocalConsumerUserFields
 > {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    @Inject(CoreConstants.DOMAIN_MODULE_NAME)
-    moduleName: string,
-    protected userLoginLogsService: DataAuditUserLoginLogsService
-  ) {
-    super(
-      configProvider,
-      logger,
-      moduleName,
-      Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME
-    );
-  }
-
-  async complete(
-    data: DomainCoursePlatformFederatedAuthenticationUserLocalConsumerCompleteData,
-    options: DomainCoursePlatformFederatedAuthenticationUserLocalConsumerCompleteOptions<DomainCoursePlatformFederatedAuthenticationUserLocalConsumerUserFields>
-  ): Promise<DomainCoursePlatformFederatedAuthenticationUserLocalConsumerCompleteResult> {
-    const result = await super.complete(data, options);
-    // await this.userLoginLogsService.create({
-    //   datetime: new Date()
-    //     .toISOString()
-    //     .replace('T', ' ')
-    //     .replace(/\.\d+Z$/, ''),
-    //   userId: options.context.id
-    // });
-    return result;
+  constructor() {
+    super(Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME);
   }
 }

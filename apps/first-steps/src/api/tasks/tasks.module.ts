@@ -1,9 +1,6 @@
 import { Module } from '@nestjs/common';
 
-import {
-  HTTPAPIModule,
-  type HTTPAPIModuleOptions
-} from '@node-c/api-http';
+import { HTTPAPIModule, type HTTPAPIModuleOptions } from '@node-c/api-http';
 
 import { Constants } from '../../common/definitions/common.constants.js';
 
