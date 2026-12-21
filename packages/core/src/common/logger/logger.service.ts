@@ -1,16 +1,15 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { cwd } from 'node:process';
 
 import { Inject, Injectable } from '@nestjs/common';
 import * as NestjsPino from '@node-c/nestjs-pino';
 
-import { v4 as uuid } from 'uuid';
-
 // satisfies instead of a type annotation, so that pinoHttp keeps its object type and can be spread
 export const DEFAULT_PINO_PARAMS = {
   pinoHttp: {
     // autoLogging: false,
-    genReqId: (): string => uuid(),
+    genReqId: (): string => crypto.randomUUIDv7(),
     quietReqLogger: true,
     quietResLogger: true,
     transport: {

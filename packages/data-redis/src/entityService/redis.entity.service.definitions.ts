@@ -77,11 +77,6 @@ export interface FindPrivateOptions extends Omit<
   requirePrimaryKeys?: boolean;
 }
 
-export interface RedisEntityServiceTransactionScope {
-  dataModuleName: string;
-  transactionId: string;
-}
-
 export interface ServiceSaveOptions {
   delete?: boolean;
   generatePrimaryKeys: boolean;

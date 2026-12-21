@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 import { Inject, Injectable } from '@nestjs/common';
 
 import {
@@ -13,7 +15,6 @@ import {
 
 import Redis, { ChainableCommander, Cluster } from 'ioredis';
 import Valkey from 'iovalkey';
-import { v4 as uuid } from 'uuid';
 
 import { Constants } from '../common/definitions/common.constants.js';
 
@@ -249,7 +250,7 @@ export class RedisStoreService {
   }
 
   createTransaction(): string {
-    const transactionId = uuid();
+    const transactionId = crypto.randomUUIDv7();
     this.transactions[transactionId] = {
       commanders: new Map(),
       values: new Map()

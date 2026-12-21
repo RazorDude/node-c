@@ -3,7 +3,6 @@ import { HttpStatus } from '@nestjs/common';
 import {
   AppConfigCommonDataRDB,
   ApplicationError,
-  ConfigProviderService,
   DataDefaultData,
   DataDeleteResult,
   DataEntityService,
@@ -13,12 +12,10 @@ import {
   DataSelectOperator,
   DataUpdateResult,
   GenericObject,
-  LoggerService,
   ProcessObjectAllowedFieldsType
 } from '@node-c/core';
 
 import { Constants } from '../common/definitions/common.constants.js';
-import { OrmUpdateQueryBuilder } from '../ormQueryBuilder/rdb.ormQueryBuilder.js';
 import {
   RDBEntityManager,
   RDBRepository
@@ -52,23 +49,23 @@ import {
   UpdatePrivateOptions
 } from './rdb.entity.service.definitions.js';
 
-// TODO: support for the "select" options in find and findOne (a.k.a. which fields to return)
-// TODO: enforce the above to be always set to the primary key for the count method
+// TODO: enforce select to be always set to the primary key for the count method
 // TODO: support update of multiple items in the update method
 // TODO: bulkUpdate and bulkUpsert methods
 export class RDBEntityService<
   Entity extends GenericObject<unknown>,
   Data extends DataDefaultData<Entity> = DataDefaultData<Entity>
 > extends DataEntityService<Entity> {
+  protected _fieldAliases?: Record<string, string>;
   protected columnAliases: Record<string, string>;
   protected columNames: string[];
   protected deletedColumnName?: string;
-  protected fieldAliases: Record<string, string>;
   protected manyToManyRelations?: Record<
     string,
     RDBEntityServiceManyToManyRelation
   >;
   protected primaryKeys: string[];
+  protected relationItems: RDBEntityServiceRelationItem[];
 
   static handledErrorCodes = new Set([
     'ER_DUP_ENTRY',
@@ -85,19 +82,36 @@ export class RDBEntityService<
     PostgresErrorCode.UniqueViolation
   ]);
 
-  // oxlint-disable-next-line eslint/max-params -- DI in constructor.
+  // the relation column aliases come from the config, which the property injection sets after the constructor
+  protected get fieldAliases(): Record<string, string> | undefined {
+    const { _fieldAliases, relationItems } = this;
+    if (_fieldAliases || relationItems.length === 0) {
+      return _fieldAliases;
+    }
+    const {
+      relationColumnAliasesDepth = Constants.DEFAULT_RELATION_COLUMN_ALIASES_DEPTH
+    } = this.configProvider.config.data[
+      this.dataModuleName
+    ] as AppConfigCommonDataRDB;
+    this._fieldAliases = {
+      ...this.columnAliases,
+      ...this.getRelationColumnAliases(
+        relationItems,
+        '',
+        1,
+        relationColumnAliasesDepth
+      )
+    };
+    return this._fieldAliases;
+  }
+
   constructor(
-    protected configProvider: ConfigProviderService,
-    protected logger: LoggerService,
     protected qb: SQLQueryBuilderService,
     protected repository: RDBRepository<Entity>,
     protected schema: RDBEntitySchema
   ) {
-    super(configProvider, qb.dataModuleName, logger, schema.options.name);
-    const { columns, relations } = schema.options;
-    const {
-      relationColumnAliasesDepth = Constants.DEFAULT_RELATION_COLUMN_ALIASES_DEPTH
-    } = configProvider.config.data[qb.dataModuleName] as AppConfigCommonDataRDB;
+    super(qb.dataModuleName, schema.options.name);
+    const { columns, relations = {} } = schema.options;
     const primaryKeys: string[] = [];
     let deletedColumnName: string | undefined;
     this.columnAliases = {};
@@ -117,29 +131,16 @@ export class RDBEntityService<
     }
     this.deletedColumnName = deletedColumnName;
     this.primaryKeys = primaryKeys;
-    if (relations) {
-      const relationsArray: RDBEntityServiceRelationItem[] = [];
-      for (const relationName in relations) {
-        const relationsItem = relations[relationName];
-        if (!relationsItem) {
-          continue;
-        }
-        relationsArray.push({
-          propertyName: relationName,
-          type: relationsItem.target
-        });
+    this.relationItems = [];
+    for (const relationName in relations) {
+      const relationsItem = relations[relationName];
+      if (!relationsItem) {
+        continue;
       }
-      if (relationsArray.length > 0) {
-        this.fieldAliases = {
-          ...this.columnAliases,
-          ...this.getRelationColumnAliases(
-            relationsArray,
-            '',
-            1,
-            relationColumnAliasesDepth
-          )
-        };
-      }
+      this.relationItems.push({
+        propertyName: relationName,
+        type: relationsItem.target
+      });
     }
   }
 
@@ -181,27 +182,6 @@ export class RDBEntityService<
     };
   }
 
-  protected buildUpdateQuery(
-    dataToUpdate: Partial<Entity>,
-    where: GenericObject<ParsedFilter | undefined>,
-    options: { transactionManager?: RDBEntityManager; withDeleted: boolean }
-  ): OrmUpdateQueryBuilder<Entity> {
-    const { transactionManager, withDeleted } = options;
-    const queryBuilder = this.getRepository(transactionManager)
-      .createQueryBuilder(this.repository.metadata.name)
-      .update()
-      .set(dataToUpdate);
-    this.qb.buildQuery<Entity>(queryBuilder, {
-      currentEntityName: this.getEntityTarget()!,
-      deletedColumnName: this.deletedColumnName,
-      entityManager: this.repository.manager,
-      throwErrorOnForbiddenInclude: true,
-      where,
-      withDeleted
-    });
-    return queryBuilder;
-  }
-
   async bulkCreate(
     data: Data['BulkCreate'],
     options?: BulkCreateOptions,
@@ -211,11 +191,10 @@ export class RDBEntityService<
     const actualPrivateOptions = privateOptions || {};
     const { forceTransaction, transactionManager } = actualOptions;
     const { processInputAllowedFieldsEnabled } = actualPrivateOptions;
-    const items = Array.isArray(data) ? data : [data];
     const itemsData: GenericObject[] = [];
     const itemsManyToManyData: RDBEntityServiceManyToManyData[] = [];
     let hasRelationData = false;
-    for (const item of items) {
+    for (const item of data) {
       const manyToManyData = this.extractManyToManyData(item);
       itemsData.push(manyToManyData.data);
       itemsManyToManyData.push(manyToManyData);
@@ -284,14 +263,13 @@ export class RDBEntityService<
     const entityName = this.repository.metadata.name;
     const queryBuilder =
       this.getRepository(transactionManager).createQueryBuilder(entityName);
-    const parsedFilters = (await this.processObjectAllowedFields<GenericObject>(
+    const parsedFilters = await this.processObjectAllowedFields<GenericObject>(
       filters!,
       {
-        allowedFields: this.columNames,
         isEnabled: processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
-    )) as GenericObject;
+    );
     if (!(allowCountWithoutFilters || Object.keys(parsedFilters).length > 0)) {
       throw new ApplicationError(
         'At least one filter field for counting is required.'
@@ -336,7 +314,7 @@ export class RDBEntityService<
       data: dataToSave,
       hasRelationData,
       relationData
-    } = this.extractManyToManyData(Array.isArray(data) ? data[0] : data);
+    } = this.extractManyToManyData(data);
     if (!transactionManager && (forceTransaction || hasRelationData)) {
       return this.repository.manager.transaction((tm) => {
         return this.create(
@@ -395,14 +373,13 @@ export class RDBEntityService<
     const queryBuilder = this.getRepository(transactionManager)
       .createQueryBuilder(entityName)
       [deleteType]();
-    const parsedFilters = (await this.processObjectAllowedFields<GenericObject>(
+    const parsedFilters = await this.processObjectAllowedFields<GenericObject>(
       filters,
       {
-        allowedFields: this.columNames,
         isEnabled: processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
-    )) as GenericObject;
+    );
     if (Object.keys(parsedFilters).length === 0) {
       throw new ApplicationError(
         'At least one filter field for deletion is required.'
@@ -463,17 +440,32 @@ export class RDBEntityService<
   }
 
   protected async executeUpdate(
-    queryBuilder: OrmUpdateQueryBuilder<Entity>,
+    dataToUpdate: Partial<Entity>,
     options: {
-      findOptions: FindOptions;
-      hasInclude: boolean;
-      include: IncludeItems;
+      items: Entity[];
       returnData?: boolean;
+      transactionManager?: RDBEntityManager;
+      where: GenericObject<ParsedFilter | undefined>;
       withDeleted: boolean;
     }
   ): Promise<Pick<DataUpdateResult<Entity>, 'count' | 'items'>> {
-    const { findOptions, hasInclude, include, returnData, withDeleted } =
+    const { items, returnData, transactionManager, where, withDeleted } =
       options;
+    if (Object.keys(dataToUpdate).length === 0) {
+      return { count: items.length, ...(returnData ? { items } : {}) };
+    }
+    const queryBuilder = this.getRepository(transactionManager)
+      .createQueryBuilder(this.repository.metadata.name)
+      .update()
+      .set(dataToUpdate);
+    this.qb.buildQuery<Entity>(queryBuilder, {
+      currentEntityName: this.getEntityTarget()!,
+      deletedColumnName: this.deletedColumnName,
+      entityManager: this.repository.manager,
+      throwErrorOnForbiddenInclude: true,
+      where,
+      withDeleted
+    });
     try {
       if (!returnData) {
         const result = await queryBuilder.execute();
@@ -482,24 +474,30 @@ export class RDBEntityService<
             typeof result.affected === 'number' ? result.affected : undefined
         };
       }
-      // if returning is supported by the db, it's easy
-      if (this.qb.returningSupported) {
-        const result = await queryBuilder.returning('*').execute();
-        // TODO: consider using generatedMaps, instead of raw (only applies to returningSupported=true)
-        const returnedItems = result.raw as Entity[];
-        return { count: returnedItems.length, items: returnedItems };
-      }
-      // otherwise, run a find on the db to get all items by the originally provided filters
-      // that are already used for the update
       await queryBuilder.execute();
-      const { items } = await this.find(findOptions, {
-        processFiltersAllowedFieldsEnabled: false,
-        withDeleted
-      });
-      // remove any related entities that might have been joined for the search
-      const updatedItems = hasInclude
-        ? this.stripRelationKeysFromItems(items, include)
-        : items;
+      // the update can change the fields of the filters, so the rows are read again by their primary keys
+      const isPrimaryKey: GenericObject<boolean | undefined> = {};
+      for (const primaryKey of this.primaryKeys) {
+        isPrimaryKey[primaryKey] = true;
+      }
+      const primaryKeyFilters: GenericObject<unknown>[] = [];
+      for (const item of items) {
+        const primaryKeyFilter: GenericObject<unknown> = {};
+        for (const fieldName in item) {
+          if (isPrimaryKey[fieldName]) {
+            primaryKeyFilter[fieldName] = item[fieldName];
+          }
+        }
+        primaryKeyFilters.push(primaryKeyFilter);
+      }
+      const { items: updatedItems } = await this.find(
+        {
+          filters: { [DataSelectOperator.Or]: primaryKeyFilters },
+          findAll: true,
+          transactionManager
+        },
+        { processFiltersAllowedFieldsEnabled: false, withDeleted }
+      );
       return { count: updatedItems.length, items: updatedItems };
     } catch (e) {
       throw this.processDBError(e);
@@ -569,11 +567,10 @@ export class RDBEntityService<
     };
     const entityName = this.repository.metadata.name;
     const processedFilters =
-      (await this.processObjectAllowedFields<GenericObject>(filters || {}, {
-        allowedFields: this.columNames,
+      await this.processObjectAllowedFields<GenericObject>(filters || {}, {
         isEnabled: actualPrivateOptions.processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
-      })) as GenericObject;
+      });
     const queryBuilder =
       this.getRepository(transactionManager).createQueryBuilder(entityName);
     const { include, orderBy, where } = this.parseQueryData(entityName, {
@@ -624,6 +621,7 @@ export class RDBEntityService<
     hasRelationData: boolean;
     include: IncludeItems;
     parsedWhere: GenericObject<ParsedFilter | undefined>;
+    returnData?: boolean;
     returnOriginalItems?: boolean;
     withDeleted: boolean;
   }): Promise<{
@@ -636,10 +634,16 @@ export class RDBEntityService<
       hasRelationData,
       include,
       parsedWhere,
+      returnData,
       returnOriginalItems,
       withDeleted
     } = data;
-    if (!hasInclude && !returnOriginalItems && !hasRelationData) {
+    if (
+      !hasInclude &&
+      !returnData &&
+      !returnOriginalItems &&
+      !hasRelationData
+    ) {
       return { where: parsedWhere };
     }
     const { items } = await this.find(findOptions, {
@@ -681,14 +685,13 @@ export class RDBEntityService<
     const entityName = this.repository.metadata.name;
     const queryBuilder =
       this.getRepository(transactionManager).createQueryBuilder(entityName);
-    const parsedFilters = (await this.processObjectAllowedFields<GenericObject>(
+    const parsedFilters = await this.processObjectAllowedFields<GenericObject>(
       filters,
       {
-        allowedFields: this.columNames,
         isEnabled: actualPrivateOptions.processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
-    )) as GenericObject;
+    );
     if (Object.keys(parsedFilters).length === 0) {
       throw new ApplicationError(
         'At least one filter field is required for the findOne method.'
@@ -714,15 +717,8 @@ export class RDBEntityService<
     return await queryBuilder.getOne();
   }
 
-  protected getEmptyUpdateResult(
-    options: UpdateOptions
-  ): DataUpdateResult<Entity> {
-    const { returnData, returnOriginalItems } = options;
-    return {
-      count: 0,
-      ...(returnData ? { items: [] } : {}),
-      ...(returnOriginalItems ? { originalItems: [] } : {})
-    };
+  getColumnNames(): string[] {
+    return this.columNames;
   }
 
   getEntityTarget(): string | undefined {
@@ -796,6 +792,10 @@ export class RDBEntityService<
     return manyToManyRelations;
   }
 
+  getPrimaryKeys(): string[] {
+    return this.primaryKeys;
+  }
+
   protected getRelationColumnAliases(
     relations: RDBEntityServiceRelationItem[],
     pathPrefix: string,
@@ -837,13 +837,6 @@ export class RDBEntityService<
       return transactionManager.getRepository<Entity>(this.repository.target);
     }
     return this.repository;
-  }
-
-  protected getUnchangedItemsUpdateResult(
-    items: Entity[],
-    returnData?: boolean
-  ): Pick<DataUpdateResult<Entity>, 'count' | 'items'> {
-    return { count: items.length, ...(returnData ? { items } : {}) };
   }
 
   protected parseQueryData(
@@ -1085,7 +1078,6 @@ export class RDBEntityService<
     const dataToUpdate = (await this.processObjectAllowedFields(
       dataWithoutRelations,
       {
-        allowedFields: this.columNames,
         isEnabled: processInputAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Input
       }
@@ -1094,11 +1086,10 @@ export class RDBEntityService<
       throw new ApplicationError('At least one field for update is required.');
     }
     const processedFilters =
-      (await this.processObjectAllowedFields<GenericObject>(filters, {
-        allowedFields: this.columNames,
+      await this.processObjectAllowedFields<GenericObject>(filters, {
         isEnabled: processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
-      })) as GenericObject;
+      });
     if (Object.keys(processedFilters).length === 0) {
       throw new ApplicationError(
         'At least one filter field for update is required.'
@@ -1112,11 +1103,10 @@ export class RDBEntityService<
     transactionManager?: RDBEntityManager,
     options?: { processObjectAllowedFieldsEnabled?: boolean }
   ): Promise<ReturnData> {
-    const { columNames, repository } = this;
+    const { repository } = this;
     const { processObjectAllowedFieldsEnabled } = options || {};
     const dataToSave: DataToSave | DataToSave[] =
       await this.processObjectAllowedFields<DataToSave>(data, {
-        allowedFields: columNames,
         isEnabled: processObjectAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Input
       });
@@ -1174,7 +1164,7 @@ export class RDBEntityService<
       data: dataWithoutRelations,
       hasRelationData,
       relationData
-    } = this.extractManyToManyData(Array.isArray(data) ? data[0] : data);
+    } = this.extractManyToManyData(data);
     if (!transactionManager && (forceTransaction || hasRelationData)) {
       return this.repository.manager.transaction((tm) => {
         return this.update(
@@ -1208,23 +1198,25 @@ export class RDBEntityService<
       hasRelationData,
       include,
       parsedWhere,
+      returnData,
       returnOriginalItems,
       withDeleted
     });
     if (foundItems?.length === 0) {
-      return this.getEmptyUpdateResult(options);
+      return {
+        count: 0,
+        ...(returnData ? { items: [] } : {}),
+        ...(returnOriginalItems ? { originalItems: [] } : {})
+      };
     }
     const items = foundItems || [];
-    const updateResult =
-      Object.keys(dataToUpdate).length > 0
-        ? await this.executeUpdate(
-            this.buildUpdateQuery(dataToUpdate, where, {
-              transactionManager,
-              withDeleted
-            }),
-            { findOptions, hasInclude, include, returnData, withDeleted }
-          )
-        : this.getUnchangedItemsUpdateResult(items, returnData);
+    const updateResult = await this.executeUpdate(dataToUpdate, {
+      items,
+      returnData,
+      transactionManager,
+      where,
+      withDeleted
+    });
     if (hasRelationData) {
       await this.processManyToManyForItems(
         items,

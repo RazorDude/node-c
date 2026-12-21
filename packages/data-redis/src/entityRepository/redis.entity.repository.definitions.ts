@@ -53,7 +53,8 @@ export enum EntitySchemaColumnType {
   Object = 'object',
   String = 'string',
   TimestampTz = 'timestampTz',
-  UUIDV4 = 'uuidv4'
+  UUIDV4 = 'uuidv4',
+  UUIDV7 = 'uuidv7'
 }
 
 export type EntitySchemaColumnValidationProperty = Omit<

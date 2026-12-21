@@ -165,9 +165,9 @@ Schema fields:
 - `name` - the entity name, used in errors and for `settingsPerEntity`
 - `storeKey` - the key prefix for the entity's items
 - `columns.<name>`:
-  - `type` - `array`, `boolean`, `integer`, `object`, `string`, `timestampTz` or `uuidv4`
+  - `type` - `array`, `boolean`, `integer`, `object`, `string`, `timestampTz`, `uuidv4` or `uuidv7`
   - `primary` + `primaryOrder` (required for primary keys) - primary keys make up the item's key, in `primaryOrder` order
-  - `generated` - generate the value on create: an incrementing counter for `integer` (stored under `increment<delimiter><storeKey><delimiter><column>`), a UUID v4 for `uuidv4`
+  - `generated` - generate the value on create: an incrementing counter for `integer` (stored under `increment<delimiter><storeKey><delimiter><column>`), a UUID v4 for `uuidv4` and a UUID v7 for `uuidv7`
   - `isCreationDate` - a save sets the current date on this column when the item leaves it out, and an update keeps the stored date (see [Redis / Valkey](./redis.md))
   - `isUpdateDate` - every save, including an update, sets the current date on this column, even when the item has its own (see [Redis / Valkey](./redis.md))
   - `isInnerPrimary` - identifies items inside an `isArray` entity, which needs at least one such column

@@ -3,6 +3,9 @@
   "version": "1.0.0-beta10",
   "license": "MIT",
   "main": "dist/apiHTTP.js",
+  "engines": {
+    "node": ">= 26.1.0"
+  },
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

@@ -9,7 +9,7 @@ Along the way you'll write one class per [layer](./Overview/layers.md) - an enti
 
 ## Prerequisites
 
-- Node.js 22 or later, and npm
+- Node.js 26.1.0 or later, and npm
 - A terminal with `curl`, to try the API
 
 

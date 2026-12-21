@@ -4,6 +4,9 @@
   "license": "MIT",
   "main": "./dist/index.js",
   "description": "Identical copy of nestjs-pino 5.2.0 with an ESM build.",
+  "engines": {
+    "node": ">= 26.1.0"
+  },
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -25,7 +28,7 @@
     "@swc/core": "^1.16.1",
     "@types/express": "^5.0.6",
     "@types/memorystream": "^0.3.4",
-    "@types/node": "^22.10.1",
+    "@types/node": "^26.6.6",
     "memorystream": "^0.3.1",
     "reflect-metadata": "^0.2.2",
     "rimraf": "^4.1.4",

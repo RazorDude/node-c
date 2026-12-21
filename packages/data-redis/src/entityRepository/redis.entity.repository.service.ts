@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 import { Inject, Injectable } from '@nestjs/common';
 
 import {
@@ -21,7 +23,6 @@ import {
   validate
 } from 'class-validator';
 import ld from 'lodash';
-import { v4 as uuid } from 'uuid';
 
 import { Constants } from '../common/definitions/common.constants.js';
 import { RedisStoreService } from '../store/redis.store.service.js';
@@ -66,6 +67,12 @@ export class RedisEntityRepositoryService<Entity> {
     [DataSaveOnConflict.DoNothing]: 'keepStoredItem',
     [DataSaveOnConflict.ThrowError]: 'refuseConflict',
     [DataSaveOnConflict.Update]: 'mergeIntoStoredItem'
+  };
+  protected readonly uuidGenerators: Partial<
+    Record<EntitySchemaColumnType, () => string>
+  > = {
+    [EntitySchemaColumnType.UUIDV4]: crypto.randomUUID,
+    [EntitySchemaColumnType.UUIDV7]: crypto.randomUUIDv7
   };
   protected validationClass: new () => object;
 
@@ -556,8 +563,9 @@ export class RedisEntityRepositoryService<Entity> {
     if (type === EntitySchemaColumnType.Integer) {
       return await this.getNextIncrementValue(columnName);
     }
-    if (type === EntitySchemaColumnType.UUIDV4) {
-      const newValue = uuid();
+    const generateUUID = type && this.uuidGenerators[type];
+    if (generateUUID) {
+      const newValue = generateUUID();
       return storeDelimiter === '-' ? newValue.replace(/-/gu, '_') : newValue;
     }
     throw new ApplicationError(

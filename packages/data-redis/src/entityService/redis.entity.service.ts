@@ -1,7 +1,6 @@
 import {
-  AppConfigCommonDataNoSQLEntityServiceSettings,
+  AppConfigDataNoSQL,
   ApplicationError,
-  ConfigProviderService,
   DataDeleteResult,
   DataEntityService,
   DataFindResults,
@@ -9,14 +8,13 @@ import {
   DataSaveOnConflict,
   DataUpdateResult,
   GenericObject,
-  LoggerService,
   ProcessObjectAllowedFieldsType
 } from '@node-c/core';
 
 import ld from 'lodash';
 
 import { Constants } from '../common/definitions/common.constants.js';
-import { RedisRepositoryService } from '../repository/redis.repository.service.js';
+import { RedisEntityRepositoryService } from '../entityRepository/redis.entity.repository.service.js';
 
 import {
   BulkCreateOptions,
@@ -37,23 +35,11 @@ import {
 } from './redis.entity.service.definitions.js';
 
 // TODO: support "pseudo-relations"
-// TODO: support update of multiple items in the update method
 export class RedisEntityService<
   Entity extends object
 > extends DataEntityService<Entity> {
-  declare protected settings: AppConfigCommonDataNoSQLEntityServiceSettings;
-
-  constructor(
-    protected configProvider: ConfigProviderService,
-    protected logger: LoggerService,
-    protected repository: RedisRepositoryService<Entity>
-  ) {
-    super(
-      configProvider,
-      repository.dataModuleName,
-      logger,
-      repository.entityName
-    );
+  constructor(protected repository: RedisEntityRepositoryService<Entity>) {
+    super(repository.dataModuleName, repository.entityName);
   }
 
   async bulkCreate(
@@ -93,14 +79,13 @@ export class RedisEntityService<
     const { filters, findAll } = options;
     const { allowCountWithoutFilters, processFiltersAllowedFieldsEnabled } =
       privateOptions || {};
-    const parsedFilters = (await this.processObjectAllowedFields<GenericObject>(
+    const parsedFilters = await this.processObjectAllowedFields<GenericObject>(
       filters || {},
       {
-        allowedFields: repository.columnNames,
         isEnabled: processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
-    )) as GenericObject;
+    );
     if (!(allowCountWithoutFilters || Object.keys(parsedFilters).length > 0)) {
       throw new ApplicationError(
         'At least one filter field for counting is required.'
@@ -134,18 +119,15 @@ export class RedisEntityService<
     }
     const { processInputAllowedFieldsEnabled, ttl, validate } =
       actualPrivateOptions;
-    const saveResult = await this.save<Partial<Entity>, Entity>(
-      Array.isArray(data) ? data[0] : data,
-      {
-        generatePrimaryKeys: false,
-        onConflict,
-        processObjectAllowedFieldsEnabled: processInputAllowedFieldsEnabled,
-        transactionId,
-        ttl,
-        validate
-      }
-    );
-    return Array.isArray(saveResult) ? saveResult[0] : saveResult;
+    const [savedItem] = await this.save<Partial<Entity>, Entity[]>(data, {
+      generatePrimaryKeys: false,
+      onConflict,
+      processObjectAllowedFieldsEnabled: processInputAllowedFieldsEnabled,
+      transactionId,
+      ttl,
+      validate
+    });
+    return savedItem;
   }
 
   async delete(
@@ -163,14 +145,13 @@ export class RedisEntityService<
     }
     const { processFiltersAllowedFieldsEnabled, requirePrimaryKeys = true } =
       actualPrivateOptions;
-    const parsedFilters = (await this.processObjectAllowedFields<GenericObject>(
+    const parsedFilters = await this.processObjectAllowedFields<GenericObject>(
       filters,
       {
-        allowedFields: repository.columnNames,
         isEnabled: processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
-    )) as GenericObject;
+    );
     if (Object.keys(parsedFilters).length === 0) {
       throw new ApplicationError(
         'At least one filter field for deleting data is required.'
@@ -225,14 +206,13 @@ export class RedisEntityService<
       items: [],
       more: false
     };
-    const parsedFilters = (await this.processObjectAllowedFields<GenericObject>(
+    const parsedFilters = await this.processObjectAllowedFields<GenericObject>(
       filters || {},
       {
-        allowedFields: repository.columnNames,
         isEnabled: processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
-    )) as GenericObject;
+    );
     if (!findAll) {
       findResults.page = page;
       findResults.perPage = perPage;
@@ -295,14 +275,13 @@ export class RedisEntityService<
     const { filters } = options;
     const { processFiltersAllowedFieldsEnabled, requirePrimaryKeys } =
       privateOptions || {};
-    const parsedFilters = (await this.processObjectAllowedFields<GenericObject>(
+    const parsedFilters = await this.processObjectAllowedFields<GenericObject>(
       filters,
       {
-        allowedFields: this.repository.columnNames,
         isEnabled: processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
-    )) as GenericObject;
+    );
     if (Object.keys(parsedFilters).length === 0) {
       throw new ApplicationError(
         'At least one filter field is required for the findOne method.'
@@ -315,12 +294,24 @@ export class RedisEntityService<
     return result.items[0] || null;
   }
 
+  getColumnNames(): string[] {
+    return this.repository.columnNames;
+  }
+
+  getPrimaryKeys(): string[] {
+    return this.repository.primaryKeys;
+  }
+
   protected async save<
     Data extends Partial<Entity> | Partial<Entity>[],
     ReturnData = unknown
   >(data: Data, options: ServiceSaveOptions): Promise<ReturnData> {
-    const { repository } = this;
-    const { validationSettings } = this.settings;
+    const { configProvider, dataModuleName, entityName, repository } = this;
+    const { settingsPerEntity } = configProvider.config.data[
+      dataModuleName
+    ] as AppConfigDataNoSQL;
+    const validationSettings =
+      settingsPerEntity?.[entityName]?.validationSettings;
     const {
       delete: optDelete,
       generatePrimaryKeys,
@@ -331,20 +322,18 @@ export class RedisEntityService<
       validate
     } = options;
     if (optDelete) {
-      return (await repository.save(data as unknown as Entity, {
+      return (await repository.save(data, {
         delete: true,
         generatePrimaryKeys: false,
         transactionId,
         validate: false
       })) as ReturnData;
     }
-    const dataToSave: Data | Data[] =
-      await this.processObjectAllowedFields<Data>(data, {
-        allowedFields: repository.columnNames,
-        isEnabled: processObjectAllowedFieldsEnabled,
-        objectType: ProcessObjectAllowedFieldsType.Input
-      });
-    return (await repository.save(dataToSave as Entity, {
+    const dataToSave = await this.processObjectAllowedFields<Data>(data, {
+      isEnabled: processObjectAllowedFieldsEnabled,
+      objectType: ProcessObjectAllowedFieldsType.Input
+    });
+    return (await repository.save(dataToSave, {
       generatePrimaryKeys,
       onConflict,
       transactionId,

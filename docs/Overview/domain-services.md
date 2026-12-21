@@ -105,7 +105,7 @@ RDB data services take a `transactionManager` and Redis data services a `transac
 
 Writes to several data services that must succeed or fail together are business logic, so they belong in the domain service. RDB and Redis data services have a public `transaction(run)` method: the domain service opens the transaction with it and passes what `run` receives (the `transactionManager` for RDB, the `transactionId` for Redis) to every data service call inside `run`. It works with all the data services of the same data module (see [Relational databases](../Data/rdb.md#transactions) and [Redis / Valkey](../Data/redis.md#transactions)).
 
-The RDB and Redis data services keep their open transaction in an `AsyncLocalStorage` scope. A nested `transaction` call on a data service of the same data module, in the same or in another domain service, joins the outermost transaction and runs `run` in it, so that all of its writes commit together. The ClickHouse data module has no transactions, so its `transaction` runs `run` without one.
+Each `transaction` call opens a new transaction. The ClickHouse data module has no transactions, so its `transaction` runs `run` without one.
 
 > [!IMPORTANT]
 > The domain service reaches the storage only through its data services' public methods. It never uses a repository or a store, and data services never inject each other. A data service that calls another one is the start of a circular dependency, and it hides business logic in the data layer (see [Layers and modules](./layers.md#encapsulation)).
