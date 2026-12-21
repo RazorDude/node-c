@@ -5,21 +5,26 @@ import { type ExecException, exec, spawn } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import process from 'node:process';
+import { parseEnv } from 'node:util';
 
 import * as clickHouse from '@clickhouse/client';
 
 import { AppEnvironment } from '@node-c/core';
 
-import * as dotenv from 'dotenv';
 import Redis from 'ioredis';
 import * as mysql from 'mysql2';
 
 process.env.NODE_ENV = 'endToEndTests';
 
 function getRedisNodeList(
-  hosts: string,
-  ports: string
+  hosts: string | undefined,
+  ports: string | undefined
 ): { host: string; port: number }[] {
+  if (!hosts || !ports) {
+    throw new Error(
+      '[TestLogs]: The Redis hosts or ports are missing from the env file.'
+    );
+  }
   const hostList = hosts.split(',');
   const portList = ports.split(',');
   const nodeList: { host: string; port: number }[] = [];
@@ -170,15 +175,14 @@ async function teardownProcess(port: number): Promise<void> {
 export async function setup(): Promise<void> {
   // set the test server up and run the tests
   // parse the env vars
-  const envVars = dotenv.parse(
-    (
-      await fs.readFile(
-        path.resolve(
-          import.meta.dirname,
-          '../apps/test/envFiles/.endToEndTests.env'
-        )
-      )
-    ).toString()
+  const envVars = parseEnv(
+    await fs.readFile(
+      path.resolve(
+        import.meta.dirname,
+        '../apps/test/envFiles/.endToEndTests.env'
+      ),
+      'utf8'
+    )
   );
   // TODO: generate ormconfig and datasource files
   // set up the main DB, empty it and seed the test data
@@ -186,7 +190,7 @@ export async function setup(): Promise<void> {
   let connection = mysql.createConnection({
     host: envVars.DATA_DB_HOST,
     password: envVars.DATA_DB_PASSWORD,
-    port: Number.parseInt(envVars.DATA_DB_PORT, 10),
+    port: Number(envVars.DATA_DB_PORT),
     user: envVars.DATA_DB_USER
   });
   await new Promise<void>((resolve, reject) => {
@@ -272,7 +276,7 @@ export async function setup(): Promise<void> {
   connection = mysql.createConnection({
     host: envVars.DATA_DB_CONFIGS_HOST,
     password: envVars.DATA_DB_PASSWORD,
-    port: Number.parseInt(envVars.DATA_DB_PORT, 10),
+    port: Number(envVars.DATA_DB_PORT),
     user: envVars.DATA_DB_USER
   });
   await new Promise<void>((resolve, reject) => {

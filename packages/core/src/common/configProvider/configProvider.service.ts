@@ -1,10 +1,10 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { env } from 'node:process';
+import { parseEnv } from 'node:util';
 
 import { Inject, Injectable } from '@nestjs/common';
 
-import * as dotenv from 'dotenv';
 import ld from 'lodash';
 
 import { Constants } from '../definitions/common.constants.js';
@@ -287,12 +287,11 @@ export class ConfigProviderService<
       return env;
     }
     // populate the data from the .env file into the config object
-    const envVarsFromFile = dotenv.parse(
-      (
-        await fs.readFile(
-          path.join(projectRootPath, `envFiles/.${envName}.env`)
-        )
-      ).toString()
+    const envVarsFromFile = parseEnv(
+      await fs.readFile(
+        path.join(projectRootPath, `envFiles/.${envName}.env`),
+        'utf8'
+      )
     );
     if (useEnvFileWithPriority) {
       return ld.merge(env, envVarsFromFile);

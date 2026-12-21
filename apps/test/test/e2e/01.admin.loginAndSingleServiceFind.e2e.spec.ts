@@ -2,12 +2,12 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { parseEnv } from 'node:util';
 
 import { HttpStatus } from '@nestjs/common';
 
 import { HttpMethod } from '@node-c/core';
 
-import * as dotenv from 'dotenv';
 import { Redis } from 'ioredis';
 import { describe, expect, it } from 'vitest';
 
@@ -71,12 +71,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
   });
   it('should keep the issued tokens in the token store for as long as the refresh token is valid', async () => {
-    const envVars = dotenv.parse(
-      (
-        await fs.readFile(
-          path.resolve(import.meta.dirname, '../../envFiles/.endToEndTests.env')
-        )
-      ).toString()
+    const envVars = parseEnv(
+      await fs.readFile(
+        path.resolve(import.meta.dirname, '../../envFiles/.endToEndTests.env'),
+        'utf8'
+      )
     );
     const client = new Redis({
       host: envVars.DATA_CACHE_AUTH_HOST,

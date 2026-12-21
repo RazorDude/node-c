@@ -64,10 +64,18 @@
   - Removed the casts that the new types make unnecessary, the commented-out code and the comments that repeat the names of the e2e test cases.
   - The data module startup script registers only the modules of the variant that it runs, and picks the variant from the new `DataModuleVariant` enum. Added its `typeORMDeprecatedEntityName` variant, which connects to the test MySQL database with an entity schema whose export name ends with the deprecated `Entity`, and its `clickHouseDatetimes` variant, which writes login logs to its own `dataModuleVariantLoginLogs` table of the test ClickHouse database, which the global setup creates, with an ISO string that has a time zone offset and with a value in the ClickHouse format, and reads them back. Added e2e cases for both in the `00.general` spec.
   - The e2e tests define no functions inside other functions. Their helpers are top-level functions of the specs, or shared helpers in `e2e.common.ts`, such as the new `signStoredTestToken`, which signs a token and adds it to the token store.
+  - The e2e tests and the global setup parse the env file with `parseEnv` of `node:util` instead of `dotenv`. The global setup throws an error when the env file has no Redis hosts or ports.
 - `apps/first-steps`
   - `main.ts` passes the app module class to `NodeCApp.start` without a cast, and starts the app with `async`/`await` and `try`/`catch`, without a promise chain.
   - The tasks entity schema is now `DataDBTaskEntitySchema`, instead of `DataDBTaskEntity`.
 - `packages/core`
+  - BREAKING: `httpRequest` sends its requests with the global `fetch` of Node.js instead of axios, and the package no longer depends on `axios`:
+    - The new `requestInit` option takes the extra `fetch` options and replaces `axiosConfig`.
+    - `headers` takes string values only, and `fullResponse.headers` holds the response headers as an object of strings.
+    - The query of a GET request and the body of an `isFormData` request are serialized with `qs`, the same way as the content of the request signature. Any other body is sent as JSON.
+    - Unlike axios, `fetch` doesn't add a `Content-Type: application/json` header for a JSON body by itself, so set `isJSON` to send it.
+    - The response body is parsed as JSON when its `Content-Type` header says JSON. Otherwise, `data` holds the body as text.
+  - The config provider parses the env files with `parseEnv` of `node:util` instead of `dotenv`, and the package no longer depends on `dotenv`.
   - The default pino params give each HTTP request a v7 UUID as its id, instead of a v4 UUID.
   - The definitions files hold only types, interfaces and enums. `APP_CONFIG_FROM_ENV_KEYS`, `APP_CONFIG_FROM_ENV_KEYS_PARENT_NAMES` and `typeORMTypesByRDBType` moved to the new `configProvider.constants.ts`, and `DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS` moved to the new `domain.entity.service.constants.ts`. The package exports them under the same names.
   - `NodeCApp.start` closes every app that it has already created, including the failed one, when any step of the startup fails, for example because a port is taken, and then throws the error. It logs the errors of the closes that fail. Nest runs the lifecycle hooks before it listens, so the failed app had already opened its connections, and before this fix they stayed open.

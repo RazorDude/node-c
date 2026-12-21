@@ -27,8 +27,6 @@
     "@nestjs/core": "^12.0.3",
     "@nestjs/testing": "12.0.3",
     "@node-c/nestjs-pino": "^1.0.0-beta10",
-    "axios": "^1.13.5",
-    "dotenv": "^16.6.1",
     "lodash": "^4.17.21",
     "morgan": "^1.10.0",
     "nestjs-pino": "^5.2.0",

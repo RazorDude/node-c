@@ -52,10 +52,11 @@ Turns the exports of an index file (`import * as FolderData from './entities/db.
 
 ## `httpRequest(url, data)`
 
-An axios wrapper used for calls to other services (OAuth2 providers, other NodeC apps):
-- `method` (default GET), `query` (GET) or `body` (other methods), `headers`, `isJSON`, `isFormData`, `axiosConfig`
+A wrapper of the global `fetch` of Node.js, used for calls to other services (OAuth2 providers, other NodeC apps):
+- `method` (default GET), `query` (GET) or `body` (other methods), `headers`, `isJSON`, `isFormData`, and `requestInit` for extra `fetch` options.
+- The query and an `isFormData` body are serialized with `qs`. Any other body is sent as JSON. `fetch` doesn't add a `Content-Type: application/json` header by itself, so set `isJSON` to send it.
 - `apiKey` (+ `apiSecret` and `apiSecretHashingAlgorithm`) - sends `Authorization: ApiKey <key> <HMAC signature>`, the format the authorization middleware expects
-- returns `{ data, hasError, statusCode }`, or the full response with `returnFullResponse`. `throwOnError` throws an `ApplicationError` for 4xx/5xx - but note that axios itself already rejects on 4xx/5xx, unless `axiosConfig.validateStatus` allows them.
+- returns `{ data, hasError, statusCode }`, or the full response with `returnFullResponse`. The body is parsed as JSON when the response's `Content-Type` says JSON, and is returned as text otherwise. A 4xx or 5xx response sets `hasError`, and `throwOnError` turns it into an `ApplicationError`.
 
 ## Other exports
 

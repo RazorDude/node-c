@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { HttpStatus } from '@nestjs/common';
 
-import axios, { type AxiosResponse, type RawAxiosHeaders } from 'axios';
+import qs from 'qs';
 
 import { HttpMethod } from '../../definitions/common.constants.js';
 import { GenericObject } from '../../definitions/common.definitions.js';
@@ -13,15 +13,21 @@ import {
   HTTPRequestResponseData
 } from './httpRequest.definitions.js';
 
-function buildResponseData<ResponseData>(
-  response: AxiosResponse,
+async function buildResponseData<ResponseData>(
+  response: Response,
   data: HTTPRequestData
-): HTTPRequestResponseData<ResponseData> {
+): Promise<HTTPRequestResponseData<ResponseData>> {
   const { status } = response;
   const hasError = status >= HttpStatus.BAD_REQUEST;
+  const responseText = await response.text();
+  const responseBody =
+    responseText.length > 0 &&
+    /json/i.test(response.headers.get('content-type') ?? '')
+      ? JSON.parse(responseText)
+      : responseText;
   const usefulResponse = {
-    body: response.data,
-    headers: response.headers as RawAxiosHeaders,
+    body: responseBody,
+    headers: Object.fromEntries(response.headers),
     status
   };
   if (hasError && data.throwOnError) {
@@ -36,8 +42,8 @@ function buildResponseData<ResponseData>(
   };
   if (data.returnFullResponse) {
     returnData.fullResponse = usefulResponse;
-  } else if (response.data) {
-    returnData.data = response.data;
+  } else if (responseBody) {
+    returnData.data = responseBody;
   }
   return returnData;
 }
@@ -82,38 +88,35 @@ export const httpRequest = async <ResponseData = unknown>(
   data: HTTPRequestData
 ): Promise<HTTPRequestResponseData<ResponseData>> => {
   const { apiKey, apiSecret, apiSecretHashingAlgorithm, body, query } = data;
-  const headers: GenericObject<unknown> = {
+  const headers: GenericObject<string> = {
     ...data.headers,
     ...getContentTypeHeader(data)
   };
   const method = data.method || HttpMethod.GET;
-  const requestConfig = {
-    // return the error responses instead of throwing, so that they're handled by hasError and throwOnError
-    validateStatus: (): boolean => true,
-    ...data.axiosConfig,
-    method,
-    url
-  };
+  let requestBody: string | undefined;
+  let requestURL = url;
   if (query && method === HttpMethod.GET) {
-    requestConfig.params = query;
+    requestURL = `${url}${url.indexOf('?') === -1 ? '?' : '&'}${qs.stringify(query)}`;
   } else if (body && method !== HttpMethod.GET) {
-    requestConfig.data = body;
-  }
-  if (data.isJSON) {
-    requestConfig.responseType = 'json';
+    requestBody = data.isFormData ? qs.stringify(body) : JSON.stringify(body);
   }
   if (apiKey) {
     headers.Authorization = getApiKeyAuthorizationHeader({
       apiKey,
       apiSecret,
       apiSecretHashingAlgorithm,
-      body: requestConfig.data,
+      body,
       method,
-      query: requestConfig.params,
+      query,
       url
     });
   }
-  requestConfig.headers = headers as RawAxiosHeaders;
-  const response = await axios(requestConfig);
-  return buildResponseData<ResponseData>(response, data);
+  // fetch only uppercases the standard methods, so a lowercase "patch" would be sent as it is
+  const response = await fetch(requestURL, {
+    ...data.requestInit,
+    body: requestBody,
+    headers,
+    method: method.toUpperCase()
+  });
+  return await buildResponseData<ResponseData>(response, data);
 };

@@ -6,12 +6,12 @@ import * as fs from 'node:fs/promises';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import process from 'node:process';
+import { parseEnv } from 'node:util';
 
 import { HttpStatus } from '@nestjs/common';
 
 import { type GenericObject, HttpMethod } from '@node-c/core';
 
-import * as dotenv from 'dotenv';
 import { Cluster, Redis } from 'ioredis';
 import * as mysql from 'mysql2/promise';
 import { expect } from 'vitest';
@@ -436,16 +436,20 @@ export async function loginUser(
 }
 
 export async function readEndToEndTestsEnv(): Promise<Record<string, string>> {
-  return dotenv.parse(
-    (
-      await fs.readFile(
-        path.resolve(
-          import.meta.dirname,
-          '../../../envFiles/.endToEndTests.env'
-        )
-      )
-    ).toString()
+  const parsedEnvVars = parseEnv(
+    await fs.readFile(
+      path.resolve(import.meta.dirname, '../../../envFiles/.endToEndTests.env'),
+      'utf8'
+    )
   );
+  const envVars: Record<string, string> = {};
+  for (const key in parsedEnvVars) {
+    const value = parsedEnvVars[key];
+    if (typeof value === 'string') {
+      envVars[key] = value;
+    }
+  }
+  return envVars;
 }
 
 export async function requestCourseBookmarks<ResponseBody = GenericObject>(
