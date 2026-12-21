@@ -419,6 +419,13 @@ export async function setup(): Promise<void> {
   });
   await clickHouseClient.query({
     query:
+      `create table ${clickHouseDBName}.dataModuleVariantLoginLogs (` +
+      'datetime datetime not null, ' +
+      'userId bigint unsigned not null' +
+      ') engine Log'
+  });
+  await clickHouseClient.query({
+    query:
       `create table ${clickHouseDBName}.entityAuditLogs (` +
       'id UUID not null, ' +
       'action String not null, ' +
@@ -532,16 +539,18 @@ export async function setup(): Promise<void> {
       appPromiseFulfilled = true;
       reject();
     });
+    // main.ts logs "App started." after every app module has started, while each Nest app logs its own start
     appsProcess.on('message', (data) => {
       const dataText = JSON.stringify(data);
-      if (dataText.match(/Nest\sapplication\ssuccessfully\sstarted/)) {
+      if (dataText.match(/App\sstarted\./)) {
         appPromiseFulfilled = true;
         resolve();
       }
     });
     appsProcess.stdout.on('data', (data) => {
       const dataText = data?.toString() || '';
-      if (dataText.match(/Nest\sapplication\ssuccessfully\sstarted/)) {
+      if (dataText.match(/App\sstarted\./)) {
+        console.info('App started.');
         appPromiseFulfilled = true;
         resolve();
       }
@@ -559,27 +568,6 @@ export async function setup(): Promise<void> {
       appPromiseFulfilled = true;
       reject();
     });
-    const appLogsInterval = setInterval(() => {
-      (async (): Promise<void> => {
-        try {
-          const fileData = (await fs.readFile(logsFilePath)).toString();
-          if (fileData.match(/Nest\sapplication\ssuccessfully\sstarted/)) {
-            console.info('App started.');
-            resolve();
-            clearInterval(appLogsInterval);
-          }
-        } catch {
-          // console.info(e);
-        }
-      })().then(
-        () => true,
-        (err) => {
-          console.error(err);
-          clearInterval(appLogsInterval);
-          reject();
-        }
-      );
-    }, 500);
   });
   console.info('[TestLogs]: Global setup completed.');
 }

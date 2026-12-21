@@ -2,6 +2,7 @@ import {
   CallHandler,
   ExecutionContext,
   HttpStatus,
+  Inject,
   Injectable,
   NestInterceptor
 } from '@nestjs/common';
@@ -12,11 +13,12 @@ import { Observable } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import { ServerError } from '../common/definitions/common.errors.js';
-import { cleanUpAxiosError } from '../common/utils/utils.cleanUpAxiosError.js';
+import { cleanUpAxiosError } from '../common/utils/cleanUpAxiosError/cleanUpAxiosError.method.js';
 
 @Injectable()
 export class HTTPErrorInterceptor implements NestInterceptor {
-  constructor(protected logger: LoggerService) {}
+  @Inject(LoggerService)
+  protected logger: LoggerService;
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     return next.handle().pipe(

@@ -28,7 +28,7 @@ A relation used in `filters`, `select` or `orderBy` isn't in `include` - or the 
 ## Data
 
 **A new entity, module or service isn't found ("Nest can't resolve dependencies"), or a route is missing.**
-It isn't exported from its folder's index file, or its export name doesn't end with `Entity`, `Module`, `Service` or `Controller`. See [Layers and modules](./Overview/layers.md#folder-layout).
+It isn't exported from its folder's index file, or its export name doesn't end with `EntitySchema`, `Module`, `Service` or `Controller`. See [Layers and modules](./Overview/layers.md#folder-layout).
 
 **`create` with `dataServices: ['main', 'cache']` doesn't write to the cache.**
 Additional services are skipped when the first service returned a result - and a successful create always does. Pass `optionsOverridesByService: { cache: { runOnNoFirstServiceResultOnly: false } }`. See [Multiple data services](./Fundamentals/multiple-data-services.md).

@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestRequest,
+  TestTokenType,
   TestUserWithRoles
 } from './common/e2e.common.definitions.js';
 import {
@@ -20,6 +21,7 @@ import {
   loginUser,
   readEndToEndTestsEnv,
   requestCourses,
+  signStoredTestToken,
   signTestToken
 } from './common/e2e.common.js';
 
@@ -33,7 +35,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   beforeAll(async () => {
     user0AccessToken = await loginUser('user0@node-c.com', 'User0Password');
   });
-  // initiate an Okta login - the SSO app returns the URL of Okta's authorization endpoint
   it('should return the authorization code request URL when initiating an Okta login', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/okta`, {
       body: JSON.stringify({ auth: {} }),
@@ -59,7 +60,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(url.searchParams.get('nonce')).toBeTruthy();
     expect(url.searchParams.get('state')).toBeTruthy();
   });
-  // log user 0 in with Okta - the auth mock redirects to the SSO app's callback with a code, and the SSO app exchanges it
+  // the auth mock redirects to the SSO app's callback with a code, and the SSO app exchanges it
   it('should log user 0 in with Okta', async () => {
     callbackUrl = await authorizeWithAuthMock('user0@node-c.com');
     expect(`${callbackUrl.origin}${callbackUrl.pathname}`).toEqual(
@@ -81,7 +82,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(accessTokenPayload.exp - accessTokenPayload.iat).toEqual(3600);
     expect(idTokenPayload.exp - idTokenPayload.iat).toEqual(3600);
   });
-  // find courses as user 0 with the Okta login - the same as with the password login
   it('should find only the assigned courses as user 0 in the delegated API, the same as with the password login', async () => {
     const oktaResponse = await requestCourses(
       BASE_URL_COURSE_PLATFORM_DELEGATED,
@@ -97,7 +97,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(oktaResponse.body).toHaveProperty('result');
     expect(oktaResponse.body.result).toEqual(passwordResponse.body.result);
   });
-  // throw a forbidden error when user 0 tries to find a course that isn't assigned to them - the same as with the password login
   it("should throw a forbidden error when user 0 tries to find a course that isn't assigned to them in the delegated API", async () => {
     // course 3 isn't free and isn't assigned to user 0
     const response = await requestCourses(
@@ -108,7 +107,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(response.status).toEqual(HttpStatus.FORBIDDEN);
     expect(response.body).not.toHaveProperty('result');
   });
-  // fail to complete an Okta login with an authorization code that was already used - Okta rejects it
+  // Okta rejects a reused authorization code
   it('should fail to complete an Okta login with an authorization code that was already used', async () => {
     const response = await fetch(callbackUrl);
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
@@ -117,7 +116,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to complete an Okta login with a state that the SSO app didn't issue - there's no stored PKCE verifier for it
+  // the SSO app has no stored PKCE verifier for this state
   it("should fail to complete an Okta login with a state that the SSO app didn't issue", async () => {
     const validCallbackUrl = await authorizeWithAuthMock('user0@node-c.com');
     const code = validCallbackUrl.searchParams.get('code')!;
@@ -367,42 +366,66 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     const envVars = await readEndToEndTestsEnv();
     const { data, iss } = decodeTokenPayload(user0OktaAccessToken);
     const now = Math.floor(Date.now() / 1000);
-    const getAccessToken = (externalTokenPayload: object): string =>
-      signTestToken(
-        {
-          data: {
-            externalToken: signTestToken(
-              {
-                aud: BASE_URL_AUTH_MOCK,
-                iat: now,
-                sub: 'user0@node-c.com',
-                ...externalTokenPayload
-              },
-              'unverified'
-            ),
-            externalTokenAuthService: 'okta',
-            userId: data.userId
-          },
-          exp: now + 60,
-          iat: now,
-          iss
+    const accessTokenWithExpiryInMilliseconds = await signStoredTestToken(
+      {
+        data: {
+          externalToken: signTestToken(
+            {
+              aud: BASE_URL_AUTH_MOCK,
+              exp: (now + 60) * 10_000,
+              iat: now,
+              iss: BASE_URL_AUTH_MOCK,
+              sub: 'user0@node-c.com'
+            },
+            'unverified'
+          ),
+          externalTokenAuthService: 'okta',
+          userId: data.userId
         },
-        envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
-      );
+        exp: now + 60,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET,
+      TestTokenType.Access
+    );
     const responseWithExpiryInMilliseconds = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
         headers: {
-          authorization: `Bearer ${getAccessToken({ exp: (now + 60) * 10_000, iss: BASE_URL_AUTH_MOCK })}`
+          authorization: `Bearer ${accessTokenWithExpiryInMilliseconds}`
         }
       }
     );
     expect(responseWithExpiryInMilliseconds.status).toEqual(HttpStatus.OK);
+    const accessTokenWithOtherIssuer = await signStoredTestToken(
+      {
+        data: {
+          externalToken: signTestToken(
+            {
+              aud: BASE_URL_AUTH_MOCK,
+              exp: now + 60,
+              iat: now,
+              iss: 'http://example.com',
+              sub: 'user0@node-c.com'
+            },
+            'unverified'
+          ),
+          externalTokenAuthService: 'okta',
+          userId: data.userId
+        },
+        exp: now + 60,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET,
+      TestTokenType.Access
+    );
     const responseWithOtherIssuer = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
         headers: {
-          authorization: `Bearer ${getAccessToken({ exp: now + 60, iss: 'http://example.com' })}`
+          authorization: `Bearer ${accessTokenWithOtherIssuer}`
         }
       }
     );

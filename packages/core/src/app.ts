@@ -1,19 +1,27 @@
 /* oxlint-disable eslint/no-console -- No other logging method at startup. */
 
-import { DynamicModule, HttpStatus, INestApplication } from '@nestjs/common';
+import {
+  DynamicModule,
+  HttpStatus,
+  INestApplication,
+  Type
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import {
   type AppConfig,
-  type ConfigProviderModuleOptions,
-  NoSQLType,
-  RDBType
+  type ConfigProviderModuleOptions
 } from './common/configProvider/configProvider.definitions.js';
 import { ConfigProviderService } from './common/configProvider/configProvider.service.js';
 import { LoggerService } from './common/logger/logger.service.js';
 
 // not included in Nest's HttpStatus enum
 const HTTP_STATUS_REQUEST_HEADER_FIELDS_TOO_LARGE = 431;
+
+export interface NodeCAppAPIModuleOptions {
+  apiModuleName: string;
+  appModuleIndex: number;
+}
 
 export interface NodeCAppGenerateOrmConfigModuleOptions {
   [moduleName: string]:
@@ -26,7 +34,7 @@ export interface NodeCAppGenerateOrmConfigModuleOptions {
 }
 
 export interface NodeCAppStartOptions {
-  apiModulesOptions?: { appModuleIndex: number; apiModuleName: string }[];
+  apiModulesOptions?: NodeCAppAPIModuleOptions[];
   generateOrmConfig?: boolean;
   generateOrmConfigModuleOptions?: NodeCAppGenerateOrmConfigModuleOptions;
   loadConfigOptions?: ConfigProviderModuleOptions;
@@ -41,11 +49,9 @@ export class NodeCApp {
     const { data } = config;
     for (const moduleName in data) {
       const { type } = data[moduleName];
-      // ClickHouse and the NoSQL modules don't use TypeOrm, so they don't need an ormconfig
       if (
-        type === RDBType.ClickHouse ||
-        type === NoSQLType.Redis ||
-        type === NoSQLType.Valkey
+        typeof type !== 'string' ||
+        !ConfigProviderService.typeORMDataModuleTypes[type]
       ) {
         continue;
       }
@@ -80,7 +86,7 @@ export class NodeCApp {
 
   // TODO: start each server in a different process
   static async start(
-    appModules: DynamicModule[],
+    appModules: (DynamicModule | Type)[],
     options?: NodeCAppStartOptions
   ): Promise<INestApplication<unknown>[]> {
     console.info(`[Node-C]: Launching ${appModules.length} applications...`);
@@ -90,7 +96,7 @@ export class NodeCApp {
       generateOrmConfigModuleOptions,
       loadConfigOptions
     } = options || {};
-    const apiModulesOptionsMap = new Map<string, string>();
+    const apiModulesOptionsMap = new Map<string, NodeCAppAPIModuleOptions>();
     const apps: INestApplication<unknown>[] = [];
     let config: AppConfig | undefined;
     // generate the ormconfig.json files for the RDB data modules that use TypeOrm, such as MySQL and PostgreSQL
@@ -108,59 +114,80 @@ export class NodeCApp {
     }
     if (apiModulesOptions?.length) {
       apiModulesOptions.forEach((item) => {
-        apiModulesOptionsMap.set(`${item.appModuleIndex}`, item.apiModuleName);
+        apiModulesOptionsMap.set(`${item.appModuleIndex}`, item);
       });
     }
-    for (const i in appModules) {
-      console.info(`[Node-C]: Preparing app module no. ${i}...`);
-      // create the nest app from the module
-      const apiModuleName = apiModulesOptionsMap.get(i);
-      if (!apiModuleName) {
+    try {
+      for (const i in appModules) {
+        console.info(`[Node-C]: Preparing app module no. ${i}...`);
+        // create the nest app from the module
+        const apiModuleOptions = apiModulesOptionsMap.get(i);
+        if (!apiModuleOptions) {
+          console.info(
+            `[Node-C][${i}]: No api module found. Creating standalone app...`
+          );
+          const app = await NestFactory.createApplicationContext(appModules[i]);
+          app.useLogger(app.get(LoggerService));
+          apps.push(app as INestApplication);
+          console.info(`[Node-C][${i}]: Standalone created successfully.`);
+          continue;
+        }
+        const { apiModuleName } = apiModuleOptions;
         console.info(
-          `[Node-C][${i}]: No api module found. Creating standalone app...`
+          `[Node-C][${i}]: Api module found. Creating network app...`
         );
-        const app = await NestFactory.createApplicationContext(appModules[i]);
+        const app = await NestFactory.create(appModules[i], {
+          bodyParser: false
+        });
+        apps.push(app);
         app.useLogger(app.get(LoggerService));
-        apps.push(app as INestApplication);
-        console.info(`[Node-C][${i}]: Standalone created successfully.`);
-        continue;
-      }
-      console.info(`[Node-C][${i}]: Api module found. Creating network app...`);
-      const app = await NestFactory.create(appModules[i], {
-        bodyParser: false
-      });
-      app.useLogger(app.get(LoggerService));
-      console.info(
-        `[Node-C]: Created a network app for module no ${i} (API module name "${apiModuleName}").`
-      );
-      // TODO: starting the network app will potentially cause problems, so we can't rely on the config being loaded after the app
-      if (!config) {
-        config = app.get(ConfigProviderService).config;
-      }
-      const { api: apiConfigs } = config;
-      const apiConfig = apiConfigs[apiModuleName];
-      // start an API server, if requested in the options
-      if (apiConfig) {
+        console.info(
+          `[Node-C]: Created a network app for module no ${i} (API module name "${apiModuleName}").`
+        );
+        // TODO: starting the network app will potentially cause problems, so we can't rely on the config being loaded after the app
+        if (!config) {
+          config = app.get(ConfigProviderService).config;
+        }
+        const { api: apiConfigs } = config;
+        const apiConfig = apiConfigs[apiModuleName];
+        // start an API server, if requested in the options
+        if (!apiConfig) {
+          console.info(`[Node-C][${i}/${apiModuleName}]: No API config found.`);
+          continue;
+        }
         const listenerConfig = NodeCApp.getListenerConfig(
           apiConfig.hostname,
           apiConfig.port
         );
-        if (listenerConfig) {
-          await NodeCApp.startListeners({
-            ...listenerConfig,
-            apiModuleName,
-            app,
-            index: i
-          });
-        } else {
+        if (!listenerConfig) {
           console.info(
             `[Node-C][${i}/${apiModuleName}]: No listener configuration found.`
           );
+          continue;
         }
-      } else {
-        console.info(`[Node-C][${i}/${apiModuleName}]: No API config found.`);
+        await NodeCApp.startListeners({
+          ...listenerConfig,
+          apiModuleName,
+          app,
+          index: i
+        });
       }
-      apps.push(app as INestApplication);
+    } catch (error) {
+      // the lifecycle hooks may have run already, so the apps must close to release the connections that they opened
+      const closings: Promise<void>[] = [];
+      for (const app of apps) {
+        closings.push(app.close());
+      }
+      const closeResults = await Promise.allSettled(closings);
+      for (const closeResult of closeResults) {
+        if (closeResult.status === 'rejected') {
+          console.error(
+            '[Node-C]: Failed to close an app after a failed start:',
+            closeResult.reason
+          );
+        }
+      }
+      throw error;
     }
     return apps;
   }

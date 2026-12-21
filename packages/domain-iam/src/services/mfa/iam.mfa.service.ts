@@ -1,4 +1,10 @@
-import { ConfigProviderService, LoggerService } from '@node-c/core';
+import { Inject } from '@nestjs/common';
+
+import {
+  ConfigProviderService,
+  Constants as CoreConstants,
+  LoggerService
+} from '@node-c/core';
 
 import {
   IAMMFACompleteData,
@@ -16,11 +22,12 @@ export abstract class IAMMFAService<
 > {
   userSecretFields: string[] = [];
 
-  constructor(
-    protected configProvider: ConfigProviderService,
-    protected logger: LoggerService,
-    protected moduleName: string
-  ) {}
+  @Inject(ConfigProviderService)
+  protected configProvider: ConfigProviderService;
+  @Inject(LoggerService)
+  protected logger: LoggerService;
+  @Inject(CoreConstants.DOMAIN_MODULE_NAME)
+  protected moduleName: string;
 
   abstract complete(
     data: IAMMFACompleteData,

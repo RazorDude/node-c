@@ -1,6 +1,4 @@
 /* oxlint-disable eslint/require-await -- Abstract methods. */
-import { ConfigProviderService, LoggerService } from '@node-c/core';
-
 import { IAMAuthenticationConsumerService } from '../authenticationConsumer/iam.authenticationConsumer.service.js';
 import {
   IAMAuthenticationUserLocalConsumerCompleteData,
@@ -20,15 +18,6 @@ export class IAMAuthenticationUserLocalConsumerService<
   CompleteContext extends object,
   InitiateContext extends object
 > extends IAMAuthenticationConsumerService<CompleteContext, InitiateContext> {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    moduleName: string,
-    serviceName: string
-  ) {
-    super(configProvider, logger, moduleName, serviceName);
-  }
-
   async complete(
     data: IAMAuthenticationUserLocalConsumerCompleteData,
     options: IAMAuthenticationUserLocalConsumerCompleteOptions<CompleteContext>

@@ -7,11 +7,13 @@ Lets examine the smallest possible domain entity service, the one from [First st
 ```typescript
 @Injectable()
 export class DomainTasksService extends DomainEntityService<DataDBTask, DataDBTasksService> {
-  constructor(dataEntityService: DataDBTasksService, logger: LoggerService) {
-    super(dataEntityService, undefined, logger);
+  constructor(dataEntityService: DataDBTasksService) {
+    super(dataEntityService);
   }
 }
 ```
+
+The base class gets the logger through property injection (`@Inject(LoggerService) protected logger`), so the subclass constructor only takes the services that are specific to it.
 
 ## Anatomy
 
@@ -27,10 +29,9 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
 > {
   constructor(
     protected cache: DataCacheCoursesEntityService,
-    dataEntityService: DataDBCoursesService,
-    logger: LoggerService
+    dataEntityService: DataDBCoursesService
   ) {
-    super(dataEntityService, undefined, logger, { cache });
+    super(dataEntityService, undefined, { cache });
   }
 }
 ```
@@ -38,8 +39,10 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
 Constructor arguments:
 1. `dataEntityService` - the main data service (`'main'` in `dataServices`)
 2. `defaultMethods` - the enabled methods; `undefined` means `DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS` (`bulkCreate`, `create`, `delete`, `find`, `findOne`, `update`). A method that's not in the list throws `Method <name> not implemented for class ...`.
-3. `logger` - the app's logger service, from `@node-c/core`.
-4. `additionalDataEntityServices` - the other data services, by name. The names are what `dataServices` and `optionsOverridesByService` use.
+3. `additionalDataEntityServices` - the other data services. The object stores each service under its name, and `dataServices` and `optionsOverridesByService` use these names.
+4. `defaultAdditionalDataEntityServicesOptions` - the default options that each method passes to each additional data service. The object stores them under the method name, then under the service name.
+
+The logger isn't a constructor argument. The base class injects it as a property.
 
 The service is registered in and exported by the domain module class. For that to work, its file must be added as an export to the services index file for the module, and the class name must end with `Service`.
 
@@ -57,7 +60,7 @@ delete(options: DomainDeleteOptions, privateOptions?: DomainDeletePrivateOptions
 ```
 
 - **Public options** can come from an API request: `filters`, `include`, `select`, `orderBy`, `page`, ... plus the multi-service options `dataServices`, `optionsOverridesByService` and `saveAdditionalResultsInFirstService` (see [Multiple data services](../Fundamentals/multiple-data-services.md)).
-- **Private options** are for code only and are passed straight to the data services, e.g. `withDeleted`, `requirePrimaryKeys`, `processFiltersAllowedFieldsEnabled`, or service-specific ones like the reference app's `withPassword` for users.
+- **Private options** are for code only and are passed straight to the data services, e.g. `withDeleted`, `requirePrimaryKeys`, `processFiltersAllowedFieldsEnabled`, or service-specific ones like the reference app's `withPassword` for users. Every domain private options type also has the optional `userId`, `source` (`DomainActionSource.User` or `DomainActionSource.System`) and `requestId` fields of `DomainBasePrivateOptions`. The REST controllers set them from the request (see [Layers and modules](./layers.md#the-arguments-of-the-entity-methods)).
 - Results are `{ result, resultsByService? }`.
 
 How the additional services are called:
@@ -101,6 +104,8 @@ To expose a custom method over HTTP, add a custom route to the controller (see [
 RDB data services take a `transactionManager` and Redis data services a `transactionId` in their public options, and both open a transaction with `forceTransaction: true`.
 
 Writes to several data services that must succeed or fail together are business logic, so they belong in the domain service. RDB and Redis data services have a public `transaction(run)` method: the domain service opens the transaction with it and passes what `run` receives (the `transactionManager` for RDB, the `transactionId` for Redis) to every data service call inside `run`. It works with all the data services of the same data module (see [Relational databases](../Data/rdb.md#transactions) and [Redis / Valkey](../Data/redis.md#transactions)).
+
+The RDB and Redis data services keep their open transaction in an `AsyncLocalStorage` scope. A nested `transaction` call on a data service of the same data module, in the same or in another domain service, joins the outermost transaction and runs `run` in it, so that all of its writes commit together. The ClickHouse data module has no transactions, so its `transaction` runs `run` without one.
 
 > [!IMPORTANT]
 > The domain service reaches the storage only through its data services' public methods. It never uses a repository or a store, and data services never inject each other. A data service that calls another one is the start of a circular dependency, and it hides business logic in the data layer (see [Layers and modules](./layers.md#encapsulation)).

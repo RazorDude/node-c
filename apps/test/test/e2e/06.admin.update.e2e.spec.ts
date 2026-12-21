@@ -2,7 +2,7 @@
 
 import { HttpStatus } from '@nestjs/common';
 
-import { type GenericObject, HttpMethod } from '@node-c/core';
+import { HttpMethod } from '@node-c/core';
 
 import { type Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,14 +18,64 @@ import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   REDIS_TOPOLOGY_MODULE_CASES,
   connectToCacheHashmap,
-  findCourse,
   findCourseAuditLogs,
+  findCourse,
   findUserByEmail,
   getStoredCourseBookmarks,
   loginUser,
   requestCourseBookmarks,
+  requestCourses,
   requestCoursesWithBody
 } from './common/e2e.common.js';
+
+async function findAssignedRoleIds(
+  accessToken: string,
+  userId: number
+): Promise<number[]> {
+  const usersResponse = await fetch(
+    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=${userId}&include[]=assignedRoles`,
+    {
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        'content-type': 'application/json'
+      },
+      method: HttpMethod.GET
+    }
+  );
+  const [userWithRoles]: TestUserWithRoles[] = (await usersResponse.json())
+    .result.items;
+  const roleIds: number[] = [];
+  const assignedRoles = userWithRoles.assignedRoles;
+  for (const assignedRole of assignedRoles) {
+    roleIds.push(assignedRole.id);
+  }
+  return roleIds.sort((a, b) => a - b);
+}
+
+async function findCoursesWithLessons(
+  accessToken: string,
+  query: string
+): Promise<{ courses: TestCourseWithLessons[]; lessonIds: number[][] }> {
+  const { body, status } = await requestCourses<{
+    result: { items: TestCourseWithLessons[] };
+  }>(
+    BASE_URL_COURSE_PLATFORM_DELEGATED,
+    accessToken,
+    `?findAll=true&orderBy[id]=asc&include[]=lessons&${query}`
+  );
+  expect(status).toEqual(HttpStatus.OK);
+  const courses = body.result.items;
+  const lessonIds: number[][] = [];
+  for (const course of courses) {
+    const courseLessonIds: number[] = [];
+    const lessons = course.lessons;
+    for (const lesson of lessons) {
+      courseLessonIds.push(lesson.id);
+    }
+    lessonIds.push(courseLessonIds.sort((a, b) => a - b));
+  }
+  return { courses, lessonIds };
+}
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
   const userId = 999921;
@@ -38,7 +88,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
   afterAll(() => {
     client.disconnect();
   });
-  // update courses in the DB - filter by id only, 1 item - and return count only by default
   it('should update courses in the DB - filter by id only, 1 item - and return count only by default', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -98,7 +147,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       'Test bulk create course updated'
     );
   });
-  // update courses in the DB - filter by id only, 1 item - and return updated data if specified
   it('should update courses in the DB - filter by id only, 1 item - and return updated data if specified', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -169,7 +217,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       'Test bulk create course updated again'
     );
   });
-  // update courses in the DB - filter by id only, 1 item - and return both the updated and the original data if specified
   it('should update courses in the DB - filter by id only, 1 item - and return both the updated and the original data if specified', async () => {
     const dataPreBulkCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -240,7 +287,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       'Test bulk create course updated again and again'
     );
   });
-  // throw an error when trying to update courses in the DB without filters
   it('should throw an error when trying to update courses in the DB without filters', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -290,7 +336,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items
     );
   });
-  // throw a validation error when trying to update courses in the DB with duplicate unique fields
   it('should throw a validation error when trying to update courses in the DB with duplicate unique fields', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -346,7 +391,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items
     );
   });
-  // throw an error when trying to update courses in the DB with a null value inside a simple array filter
   it('should throw an error when trying to update courses in the DB with a null value inside a simple array filter', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -398,7 +442,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items
     );
   });
-  // throw an error when trying to update courses in the DB with filters nested deeper than the max depth
   it('should throw an error when trying to update courses in the DB with filters nested deeper than the max depth', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -455,7 +498,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items
     );
   });
-  // update courses in the DB - filter by id + other fields - simple filters
   it('should update courses in the DB - filter by id + other fields - simple filters', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -528,7 +570,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items.slice(1)
     );
   });
-  // update courses in the DB - filter by id + other fields - array of filters
   it('should update courses in the DB - filter by id + other fields - array of filters', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -544,9 +585,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     const preItems: TestCourse[] = dataPreUpdateBody.result.items;
     // the two courses must have different course types, so that the new name doesn't break the unique index
     const firstCourse = preItems[0];
-    const secondCourse = preItems.find(
-      (item) => item.courseTypeId !== firstCourse.courseTypeId
-    ) as TestCourse;
+    let secondCourse = firstCourse;
+    for (const item of preItems) {
+      if (item.courseTypeId !== firstCourse.courseTypeId) {
+        secondCourse = item;
+        break;
+      }
+    }
+    expect(secondCourse.courseTypeId).not.toEqual(firstCourse.courseTypeId);
     const courseIds = [firstCourse.id, secondCourse.id];
     const expectedItems = new Map<number, TestCourse>([
       [firstCourse.id, firstCourse],
@@ -617,14 +663,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(unchangedPostItems).toEqual(unchangedPreItems);
     for (const expectedItem of expectedItems) {
       const [id, preItem] = expectedItem;
-      const postItem = postItemsById.get(id) as TestCourse;
-      expect(postItem.name).toEqual('Test update course - array of filters');
-      expect(postItem.categoryId).toEqual(preItem.categoryId);
-      expect(postItem.courseTypeId).toEqual(preItem.courseTypeId);
-      expect(postItem.createdAt).toEqual(preItem.createdAt);
+      expect(postItemsById.get(id)).toMatchObject({
+        categoryId: preItem.categoryId,
+        courseTypeId: preItem.courseTypeId,
+        createdAt: preItem.createdAt,
+        name: 'Test update course - array of filters'
+      });
     }
   });
-  // update courses in the DB - filter by id + other fields - $and operator on a field
   it('should update courses in the DB - filter by id + other fields - $and operator on a field', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -718,14 +764,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(unchangedPostItems).toEqual(unchangedPreItems);
     for (const expectedItem of expectedItems) {
       const [id, preItem] = expectedItem;
-      const postItem = postItemsById.get(id) as TestCourse;
-      expect(postItem.categoryId).toEqual(1);
-      expect(postItem.courseTypeId).toEqual(preItem.courseTypeId);
-      expect(postItem.name).toEqual(preItem.name);
-      expect(postItem.createdAt).toEqual(preItem.createdAt);
+      expect(postItemsById.get(id)).toMatchObject({
+        categoryId: 1,
+        courseTypeId: preItem.courseTypeId,
+        createdAt: preItem.createdAt,
+        name: preItem.name
+      });
     }
   });
-  // update courses in the DB - filter by id + other fields - $or operator on a field
   it('should update courses in the DB - filter by id + other fields - $or operator on a field', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -741,9 +787,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     const preItems: TestCourse[] = dataPreUpdateBody.result.items;
     // the courseTypeId filter should exclude the second course, matched by the $or operator
     const firstCourse = preItems[0];
-    const secondCourse = preItems.find(
-      (item) => item.courseTypeId !== firstCourse.courseTypeId
-    ) as TestCourse;
+    let secondCourse = firstCourse;
+    for (const item of preItems) {
+      if (item.courseTypeId !== firstCourse.courseTypeId) {
+        secondCourse = item;
+        break;
+      }
+    }
+    expect(secondCourse.courseTypeId).not.toEqual(firstCourse.courseTypeId);
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
@@ -797,7 +848,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items.slice(1)
     );
   });
-  // update courses in the DB - filter by id + other fields - $gt and $lt operators on a field
   it('should update courses in the DB - filter by id + other fields - $gt and $lt operators on a field', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -891,14 +941,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(unchangedPostItems).toEqual(unchangedPreItems);
     for (const expectedItem of expectedItems) {
       const [id, preItem] = expectedItem;
-      const postItem = postItemsById.get(id) as TestCourse;
-      expect(postItem.categoryId).toEqual(1);
-      expect(postItem.courseTypeId).toEqual(preItem.courseTypeId);
-      expect(postItem.name).toEqual(preItem.name);
-      expect(postItem.createdAt).toEqual(preItem.createdAt);
+      expect(postItemsById.get(id)).toMatchObject({
+        categoryId: 1,
+        courseTypeId: preItem.courseTypeId,
+        createdAt: preItem.createdAt,
+        name: preItem.name
+      });
     }
   });
-  // update courses in the DB - filter by id + other fields - $gte and $lte operators on a field
   it('should update courses in the DB - filter by id + other fields - $gte and $lte operators on a field', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -913,11 +963,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     const dataPreUpdateBody = await dataPreUpdate.json();
     const preItems: TestCourse[] = dataPreUpdateBody.result.items;
     // use the other course type, compared to the $gt and $lt case
-    const courseTypeId = (
-      preItems.find(
-        (item) => item.courseTypeId !== preItems[0].courseTypeId
-      ) as TestCourse
-    ).courseTypeId;
+    let courseTypeId = preItems[0].courseTypeId;
+    for (const item of preItems) {
+      if (item.courseTypeId !== preItems[0].courseTypeId) {
+        courseTypeId = item.courseTypeId;
+        break;
+      }
+    }
+    expect(courseTypeId).not.toEqual(preItems[0].courseTypeId);
     const highId = preItems[0].id;
     const lowId = preItems[5].id;
     const expectedItems = new Map<number, TestCourse>();
@@ -997,14 +1050,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(unchangedPostItems).toEqual(unchangedPreItems);
     for (const expectedItem of expectedItems) {
       const [id, preItem] = expectedItem;
-      const postItem = postItemsById.get(id) as TestCourse;
-      expect(postItem.categoryId).toEqual(1);
-      expect(postItem.courseTypeId).toEqual(preItem.courseTypeId);
-      expect(postItem.name).toEqual(preItem.name);
-      expect(postItem.createdAt).toEqual(preItem.createdAt);
+      expect(postItemsById.get(id)).toMatchObject({
+        categoryId: 1,
+        courseTypeId: preItem.courseTypeId,
+        createdAt: preItem.createdAt,
+        name: preItem.name
+      });
     }
   });
-  // update courses in the DB - filter by id + other fields - full range of filters
   it('should update courses in the DB - filter by id + other fields - full range of filters', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -1020,11 +1073,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     const preItems: TestCourse[] = dataPreUpdateBody.result.items;
     const firstCourse = preItems[0];
     const firstCourseTypeId = firstCourse.courseTypeId;
-    const secondCourseTypeId = (
-      preItems.find(
-        (item) => item.courseTypeId !== firstCourse.courseTypeId
-      ) as TestCourse
-    ).courseTypeId;
+    let secondCourseTypeId = firstCourseTypeId;
+    for (const item of preItems) {
+      if (item.courseTypeId !== firstCourseTypeId) {
+        secondCourseTypeId = item.courseTypeId;
+        break;
+      }
+    }
+    expect(secondCourseTypeId).not.toEqual(firstCourseTypeId);
     const courseTypeIds = [firstCourseTypeId, secondCourseTypeId];
     const courseTypeIdsMap = new Map<number, boolean>([
       [firstCourseTypeId, true],
@@ -1115,14 +1171,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(unchangedPostItems).toEqual(unchangedPreItems);
     for (const expectedItem of expectedItems) {
       const [id, preItem] = expectedItem;
-      const postItem = postItemsById.get(id) as TestCourse;
-      expect(postItem.categoryId).toEqual(1);
-      expect(postItem.courseTypeId).toEqual(preItem.courseTypeId);
-      expect(postItem.name).toEqual(preItem.name);
-      expect(postItem.createdAt).toEqual(preItem.createdAt);
+      expect(postItemsById.get(id)).toMatchObject({
+        categoryId: 1,
+        courseTypeId: preItem.courseTypeId,
+        createdAt: preItem.createdAt,
+        name: preItem.name
+      });
     }
   });
-  // not update any courses in the DB if no items are found - and return empty data if specified
   it('should not update any courses in the DB if no items are found - and return empty data if specified', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -1181,7 +1237,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items
     );
   });
-  // not update any courses in the DB if no items are found - and return empty original data only if specified
   it('should not update any courses in the DB if no items are found - and return empty original data only if specified', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -1237,7 +1292,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items
     );
   });
-  // not update any courses in the DB if no items are found due to relation filters - and return count only by default
   it('should not update any courses in the DB if no items are found due to relation filters - and return count only by default', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -1291,7 +1345,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items
     );
   });
-  // update courses in the DB - filter by id + relation fields - and return both the updated and the original data without the relations
   it('should update courses in the DB - filter by id + relation fields - and return both the updated and the original data without the relations', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -1363,7 +1416,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(postItems[0].name).toEqual(newName);
     expect(postItems.slice(1)).toEqual(preItems.slice(1));
   });
-  // update courses in the cache - filter by id only
   it('should update courses in the cache - filter by id only', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -1425,16 +1477,19 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     for (const i in postItems) {
       postItemsById.set(postItems[i].id, postItems[i]);
     }
-    // the cache items have no timestamps, so the updated item is checked by its fields only
-    const updatedPostItem = postItemsById.get(courseToUpdate.id) as TestCourse;
-    expect(updatedPostItem.name).toEqual(newName);
-    expect(updatedPostItem.categoryId).toEqual(courseToUpdate.categoryId);
-    expect(updatedPostItem.courseTypeId).toEqual(courseToUpdate.courseTypeId);
+    const updatedCourse = postItemsById.get(courseToUpdate.id);
+    expect(updatedCourse).toEqual({
+      ...courseToUpdate,
+      name: newName,
+      updatedAt: expect.any(String)
+    });
+    expect(Date.parse(String(updatedCourse?.updatedAt))).toBeGreaterThan(
+      Date.parse(String(courseToUpdate.updatedAt))
+    );
     postItemsById.delete(courseToUpdate.id);
     preItemsById.delete(courseToUpdate.id);
     expect(postItemsById).toEqual(preItemsById);
   });
-  // throw an error when trying to update courses in the cache without an id filter
   it('should throw an error when trying to update courses in the cache without an id filter', async () => {
     const dataPreUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -1472,7 +1527,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(responseBody.statusCode).toEqual(400);
     expect(responseBody).toHaveProperty('error');
     expect(responseBody.error).toEqual(
-      '[RedisRepositoryService course][Find Error]: The primary key field id is required when requirePrimaryKeys is set to true.'
+      '[RedisEntityRepositoryServicecourse][Find Error]: The primary key field id is required when requirePrimaryKeys is set to true.'
     );
     const dataPostUpdate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -1827,26 +1882,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
   });
   it('should assign two roles to a user and remove them again, through the many-to-many relation of the user update', async () => {
     const user = await findUserByEmail(adminAccessToken, 'user1@node-c.com');
-    const getAssignedRoleIds = async (): Promise<number[]> => {
-      const usersResponse = await fetch(
-        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=${user.id}&include[]=assignedRoles`,
-        {
-          headers: {
-            authorization: `Bearer ${adminAccessToken}`,
-            'content-type': 'application/json'
-          },
-          method: HttpMethod.GET
-        }
-      );
-      const [userWithRoles]: TestUserWithRoles[] = (await usersResponse.json())
-        .result.items;
-      const roleIds: number[] = [];
-      for (const i in userWithRoles.assignedRoles) {
-        roleIds.push(userWithRoles.assignedRoles[i].id);
-      }
-      return roleIds.sort((a, b) => a - b);
-    };
-    const roleIdsPreUpdate = await getAssignedRoleIds();
+    const roleIdsPreUpdate = await findAssignedRoleIds(
+      adminAccessToken,
+      user.id
+    );
     expect(roleIdsPreUpdate).not.toContain(1);
     expect(roleIdsPreUpdate).not.toContain(3);
     const assignResponse = await fetch(
@@ -1869,7 +1908,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(assignResponseBody.result.count).toEqual(1);
     expect(assignResponseBody.result.items[0].id).toEqual(user.id);
     expect(assignResponseBody.result).not.toHaveProperty('originalItems');
-    expect(await getAssignedRoleIds()).toEqual(
+    expect(await findAssignedRoleIds(adminAccessToken, user.id)).toEqual(
       [...roleIdsPreUpdate, 1, 3].sort((a, b) => a - b)
     );
     const removeResponse = await fetch(
@@ -1896,7 +1935,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     const removeResponseBody = await removeResponse.json();
     expect(removeResponseBody.result.originalItems[0].id).toEqual(user.id);
     expect(removeResponseBody.result).not.toHaveProperty('items');
-    expect(await getAssignedRoleIds()).toEqual(roleIdsPreUpdate);
+    expect(await findAssignedRoleIds(adminAccessToken, user.id)).toEqual(
+      roleIdsPreUpdate
+    );
   });
   it('should throw an error when trying to update users in the DB with a filter on a field of a relation, since only the columns of the user are allowed', async () => {
     const response = await fetch(
@@ -2012,69 +2053,63 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     );
     expect(response.status).toEqual(400);
   });
-  const findCoursesWithLessons = async (
-    query: string
-  ): Promise<{ courses: TestCourseWithLessons[]; lessonIds: number[][] }> => {
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=asc&include[]=lessons&${query}`,
-      {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        method: HttpMethod.GET
-      }
-    );
-    expect(response.status).toEqual(HttpStatus.OK);
-    const courses: TestCourseWithLessons[] = (await response.json()).result
-      .items;
-    const lessonIds: number[][] = [];
-    for (const course of courses) {
-      const courseLessonIds: number[] = [];
-      for (const lesson of course.lessons) {
-        courseLessonIds.push(lesson.id);
-      }
-      lessonIds.push(courseLessonIds.sort((a, b) => a - b));
-    }
-    return { courses, lessonIds };
-  };
-  const updateCourses = (body: GenericObject): Promise<Response> =>
-    fetch(`${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`, {
-      headers: {
-        authorization: `Bearer ${adminAccessToken}`,
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify(body),
-      method: HttpMethod.PATCH.toUpperCase()
-    });
   it('should add a lesson to a course and change its name with one update, through the many-to-many relation of the course update', async () => {
     const {
       courses: [course],
       lessonIds: [lessonIdsPreUpdate]
     } = await findCoursesWithLessons(
+      adminAccessToken,
       `filters[name]=${encodeURIComponent('Test create course')}`
     );
     expect(lessonIdsPreUpdate).toEqual([7, 8]);
-    const response = await updateCourses({
-      data: { lessons: [{ id: 9 }], name: 'Test create course with lessons' },
-      filters: { id: course.id }
-    });
+    const response = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: {
+            lessons: [{ id: 9 }],
+            name: 'Test create course with lessons'
+          },
+          filters: { id: course.id }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
     expect(response.status).toEqual(HttpStatus.OK);
     const {
       courses: [updatedCourse],
       lessonIds: [lessonIdsPostUpdate]
-    } = await findCoursesWithLessons(`filters[id]=${course.id}`);
+    } = await findCoursesWithLessons(
+      adminAccessToken,
+      `filters[id]=${course.id}`
+    );
     expect(updatedCourse.name).toEqual('Test create course with lessons');
     expect(lessonIdsPostUpdate).toEqual([7, 8, 9]);
-    const restoreResponse = await updateCourses({
-      data: { lessons: [{ deleted: true, id: 9 }], name: 'Test create course' },
-      filters: { id: course.id }
-    });
+    const restoreResponse = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: {
+            lessons: [{ deleted: true, id: 9 }],
+            name: 'Test create course'
+          },
+          filters: { id: course.id }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
     expect(restoreResponse.status).toEqual(HttpStatus.OK);
     const {
       courses: [restoredCourse],
       lessonIds: [lessonIdsPostRestore]
-    } = await findCoursesWithLessons(`filters[id]=${course.id}`);
+    } = await findCoursesWithLessons(
+      adminAccessToken,
+      `filters[id]=${course.id}`
+    );
     expect(restoredCourse.name).toEqual('Test create course');
     expect(lessonIdsPostRestore).toEqual([7, 8]);
   });
@@ -2082,46 +2117,84 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     const {
       courses: [course]
     } = await findCoursesWithLessons(
+      adminAccessToken,
       `filters[name]=${encodeURIComponent('Test create course')}`
     );
-    const removeResponse = await updateCourses({
-      data: { lessons: [{ deleted: true, id: 7 }] },
-      filters: { id: course.id }
-    });
+    const removeResponse = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: { lessons: [{ deleted: true, id: 7 }] },
+          filters: { id: course.id }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
     expect(removeResponse.status).toEqual(HttpStatus.OK);
-    const removeResponseBody = await removeResponse.json();
-    expect(removeResponseBody.result).toEqual({ count: 1 });
+    expect(removeResponse.body.result).toEqual({ count: 1 });
     expect(
-      (await findCoursesWithLessons(`filters[id]=${course.id}`)).lessonIds
+      (
+        await findCoursesWithLessons(
+          adminAccessToken,
+          `filters[id]=${course.id}`
+        )
+      ).lessonIds
     ).toEqual([[8]]);
-    const addResponse = await updateCourses({
-      data: { lessons: [{ id: 7 }] },
-      filters: { id: course.id }
-    });
+    const addResponse = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: { lessons: [{ id: 7 }] },
+          filters: { id: course.id }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
     expect(addResponse.status).toEqual(HttpStatus.OK);
     expect(
-      (await findCoursesWithLessons(`filters[id]=${course.id}`)).lessonIds
+      (
+        await findCoursesWithLessons(
+          adminAccessToken,
+          `filters[id]=${course.id}`
+        )
+      ).lessonIds
     ).toEqual([[7, 8]]);
   });
   it("should fail to update a course with a lesson that doesn't exist, and roll back the name change of the same update", async () => {
     const {
       courses: [course]
     } = await findCoursesWithLessons(
+      adminAccessToken,
       `filters[name]=${encodeURIComponent('Test create course')}`
     );
-    const response = await updateCourses({
-      data: {
-        lessons: [{ id: 999 }],
-        name: 'Test create course with a missing lesson'
-      },
-      filters: { id: course.id }
-    });
+    const response = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: {
+            lessons: [{ id: 999 }],
+            name: 'Test create course with a missing lesson'
+          },
+          filters: { id: course.id }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
-    expect((await response.json()).error).toContain('ER_NO_REFERENCED_ROW_2');
+    expect(response.body.error).toContain('ER_NO_REFERENCED_ROW_2');
     const {
       courses: [coursePostUpdate],
       lessonIds
-    } = await findCoursesWithLessons(`filters[id]=${course.id}`);
+    } = await findCoursesWithLessons(
+      adminAccessToken,
+      `filters[id]=${course.id}`
+    );
     expect(coursePostUpdate.name).toEqual('Test create course');
     expect(lessonIds).toEqual([[7, 8]]);
   });
@@ -2129,35 +2202,61 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     const {
       courses: [course]
     } = await findCoursesWithLessons(
+      adminAccessToken,
       `filters[name]=${encodeURIComponent('Test create course')}`
     );
-    const response = await updateCourses({
-      data: { lessons: [{ id: 8 }] },
-      filters: { id: course.id }
-    });
+    const response = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: { lessons: [{ id: 8 }] },
+          filters: { id: course.id }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
-    expect((await response.json()).error).toContain('ER_DUP_ENTRY');
+    expect(response.body.error).toContain('ER_DUP_ENTRY');
     expect(
-      (await findCoursesWithLessons(`filters[id]=${course.id}`)).lessonIds
+      (
+        await findCoursesWithLessons(
+          adminAccessToken,
+          `filters[id]=${course.id}`
+        )
+      ).lessonIds
     ).toEqual([[7, 8]]);
   });
   it("should fail to update a course when its many-to-many field isn't an array", async () => {
     const {
       courses: [course]
     } = await findCoursesWithLessons(
+      adminAccessToken,
       `filters[name]=${encodeURIComponent('Test create course')}`
     );
-    const response = await updateCourses({
-      data: { lessons: { id: 9 } },
-      filters: { id: course.id }
-    });
+    const response = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: { lessons: { id: 9 } },
+          filters: { id: course.id }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
-    expect((await response.json()).error).toEqual(
+    expect(response.body.error).toEqual(
       'The value of the many-to-many field "lessons" must be an array.'
     );
   });
   it('should add a lesson to several courses with one update, and remove it from all of them with another', async () => {
-    const { courses } = await findCoursesWithLessons('filters[lessons.id]=9');
+    const { courses } = await findCoursesWithLessons(
+      adminAccessToken,
+      'filters[lessons.id]=9'
+    );
     const courseIds: number[] = [];
     for (const course of courses) {
       // the seeded course 4 has lesson 9 too
@@ -2167,27 +2266,46 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     }
     expect(courseIds).toHaveLength(2);
     const coursesQuery = `filters[id]=${courseIds[0]}&filters[id]=${courseIds[1]}`;
-    const preUpdate = await findCoursesWithLessons(coursesQuery);
+    const preUpdate = await findCoursesWithLessons(
+      adminAccessToken,
+      coursesQuery
+    );
     expect(preUpdate.lessonIds).toEqual([[9], [7, 9]]);
-    const addResponse = await updateCourses({
-      data: { lessons: [{ id: 8 }] },
-      filters: { id: courseIds },
-      returnData: true
+    const addResponse = await requestCoursesWithBody<{
+      result: { count: number };
+    }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+      body: {
+        data: { lessons: [{ id: 8 }] },
+        filters: { id: courseIds },
+        returnData: true
+      },
+      method: HttpMethod.PATCH,
+      path: ''
     });
     expect(addResponse.status).toEqual(HttpStatus.OK);
-    expect((await addResponse.json()).result.count).toEqual(2);
-    expect((await findCoursesWithLessons(coursesQuery)).lessonIds).toEqual([
+    expect(addResponse.body.result.count).toEqual(2);
+    expect(
+      (await findCoursesWithLessons(adminAccessToken, coursesQuery)).lessonIds
+    ).toEqual([
       [8, 9],
       [7, 8, 9]
     ]);
-    const removeResponse = await updateCourses({
-      data: { lessons: [{ deleted: true, id: 8 }] },
-      filters: { id: courseIds }
-    });
-    expect(removeResponse.status).toEqual(HttpStatus.OK);
-    expect((await findCoursesWithLessons(coursesQuery)).lessonIds).toEqual(
-      preUpdate.lessonIds
+    const removeResponse = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: { lessons: [{ deleted: true, id: 8 }] },
+          filters: { id: courseIds }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
     );
+    expect(removeResponse.status).toEqual(HttpStatus.OK);
+    expect(
+      (await findCoursesWithLessons(adminAccessToken, coursesQuery)).lessonIds
+    ).toEqual(preUpdate.lessonIds);
   });
   it('should update a bookmark in place, keeping the other bookmarks and the other data', async () => {
     const { body, status } = await requestCourseBookmarks<{

@@ -13,7 +13,7 @@ import {
   LoggerModule,
   NoSQLType
 } from '@node-c/core';
-import { RedisModule } from '@node-c/data-redis';
+import { RedisEntityModule } from '@node-c/data-redis';
 
 const dataModuleName = 'redisStoreVariant';
 const storeKey = 'store-redis-store-variant';
@@ -87,7 +87,7 @@ class DataRedisStoreVariantModule {}
       envName: AppEnvironment.Test
     }),
     LoggerModule.register(),
-    RedisModule.register({
+    RedisEntityModule.register({
       folderData: {},
       moduleClass: DataRedisStoreVariantModule,
       moduleName: dataModuleName

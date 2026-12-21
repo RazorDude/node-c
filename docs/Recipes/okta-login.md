@@ -39,8 +39,8 @@ The two env variables need `envKeys` entries that map them to `authServiceSettin
 ```typescript
 @Injectable()
 export class DomainIAMAuthenticationOktaService extends IAMAuthenticationOktaService<UserFields, UserFields> {
-  constructor(configProvider: ConfigProviderService, logger: LoggerService, @Inject(CoreConstants.DOMAIN_MODULE_NAME) moduleName: string) {
-    super(configProvider, logger, moduleName, 'okta');
+  constructor() {
+    super('okta');
   }
 
   // the fields a new local user is created with

@@ -40,7 +40,7 @@ export interface DataDBCourse extends DBEntity {
   name: string;
 }
 
-export const DataDBCourseEntity = new EntitySchema<DataDBCourse>({
+export const DataDBCourseEntitySchema = new EntitySchema<DataDBCourse>({
   columns: {
     ...DBEntitySchema.columns, // id, createdAt, updatedAt, deletedAt
     courseTypeId: { type: 'integer' },
@@ -58,7 +58,7 @@ export const DataDBCourseEntity = new EntitySchema<DataDBCourse>({
   imports: [
     TypeORMDBRepositoryModule.register({
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,
-      entityClass: DataDBCourseEntity,
+      entityClass: DataDBCourseEntitySchema,
       dataModuleName: Constants.DATA_DB_MODULE_NAME
     })
   ],
@@ -71,17 +71,18 @@ export class DataDBCoursesModule {}
 @Injectable()
 export class DataDBCoursesService extends TypeORMDBEntityService<DataDBCourse> {
   constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
     qb: SQLQueryBuilderService,
     @Inject(Constants.RDB_ENTITY_REPOSITORY) repository: TypeORMDBRepository<DataDBCourse>
   ) {
-    super(configProvider, logger, qb, repository, DataDBCourseEntity);
+    super(qb, repository, DataDBCourseEntitySchema);
   }
 }
 ```
 
+The base data entity service injects the config provider and the logger as properties, so the subclass passes only the query builder, the repository and the schema. The subclass still needs its own constructor, because Nest reads the types of the constructor parameters from the class that it creates.
+
 Key things to keep in mind:
+- The name of each entity schema constant ends with `EntitySchema`, such as `DataDBCourseEntitySchema`, in every data module type.
 - The shared columns are in `apps/test/src/data/dbBase/entity/base.db.entity.ts`. A column with `deleteDate: true` turns on soft deletes for the entity.
 - Relation names (`courseType`, `lessons`, ...) are what `include` refers to (see [Query filters](./query-filters.md)).
 - Files named `*.subscriber.*` in an entity folder are added to the generated ormconfig as subscribers.
@@ -98,8 +99,10 @@ Key things to keep in mind:
 ### Datasource files and migrations
 
 TypeORM's CLI needs a datasource file per data module and environment. They're generated at the project root as `ormconfig-<module>-<env>.json` and `datasource-<module>-<env>.js`. There are 2 ways of generating them:
-- on startup, when `NodeCApp.start` gets `generateOrmConfig: true` (for every RDB data module except ClickHouse, with the default paths `src/data/<module>/{entities,migrations,seeds}`), or
+- on startup, when `NodeCApp.start` gets `generateOrmConfig: true` (with the default paths `src/data/<module>/{entities,migrations,seeds}`), or
 - manually: `DATASOURCE_ENV=<env> MODULE_NAMES=<module> npm run generate:datasource-files:local` in `apps/test`.
+
+Both ways generate the files only for the data modules whose type `ConfigProviderService.typeORMDataModuleTypes` lists: `aurora`, `mysql`, `postgres` and `sqlite`. The other types, such as ClickHouse and Redis, don't use TypeORM.
 
 The datasource file loads the entities from the module's **built** index file (`dist/data/<module>/entities/<module>.entities.js`), and the migrations and `seeds/common` from `dist` too. Both files contain the database credentials in plain text - they're gitignored (`datasource*`, `ormconfig*`), so keep it that way.
 
@@ -128,8 +131,8 @@ Redis entities are plain schema objects from `@node-c/data-redis`:
 const defaultSchema = getDefaultEntitySchema(EntitySchemaColumnType.Integer, 'course');
 
 export type DataCacheCourse = RedisEntity<number> & DataDBCourse;
-export const DataCacheCourseSchema: EntitySchema = {
-  ...defaultSchema, // id (generated primary key), createdAt, updatedAt, deletedAt; name and storeKey = 'course'
+export const DataCacheCourseEntitySchema: EntitySchema = {
+  ...defaultSchema, // id (generated primary key), createdAt, updatedAt; name and storeKey = 'course'
   columns: {
     ...defaultSchema.columns,
     name: { type: EntitySchemaColumnType.String }
@@ -139,9 +142,9 @@ export const DataCacheCourseSchema: EntitySchema = {
 // courses.module.ts
 @Module({
   imports: [
-    RedisRepositoryModule.register<DataCacheCourse>({
+    RedisEntityRepositoryModule.register<DataCacheCourse>({
       dataModuleName: Constants.DATA_CACHE_MODULE_NAME,
-      schema: DataCacheCourseSchema
+      schema: DataCacheCourseEntitySchema
     })
   ],
   providers: [DataCacheCoursesEntityService],
@@ -152,12 +155,8 @@ export class DataCacheCoursesEntityModule {}
 // courses.service.ts
 @Injectable()
 export class DataCacheCoursesEntityService extends RedisEntityService<DataCacheCourse> {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    repository: RedisRepositoryService<DataCacheCourse>
-  ) {
-    super(configProvider, logger, repository);
+  constructor(repository: RedisEntityRepositoryService<DataCacheCourse>) {
+    super(repository);
   }
 }
 ```
@@ -169,13 +168,14 @@ Schema fields:
   - `type` - `array`, `boolean`, `integer`, `object`, `string`, `timestampTz` or `uuidv4`
   - `primary` + `primaryOrder` (required for primary keys) - primary keys make up the item's key, in `primaryOrder` order
   - `generated` - generate the value on create: an incrementing counter for `integer` (stored under `increment<delimiter><storeKey><delimiter><column>`), a UUID v4 for `uuidv4`
-  - `isCreationDate`, `isUpdateDate`, `isDeletionDate` - timestamps set automatically
+  - `isCreationDate` - a save sets the current date on this column when the item leaves it out, and an update keeps the stored date (see [Redis / Valkey](./redis.md))
+  - `isUpdateDate` - every save, including an update, sets the current date on this column, even when the item has its own (see [Redis / Valkey](./redis.md))
   - `isInnerPrimary` - identifies items inside an `isArray` entity, which needs at least one such column
   - `validationProperties` - class-validator schema properties, checked when `validationSettings.isEnabled` is set (see [Redis / Valkey](./redis.md)). The supported types are `isDefined`, `nestedValidation`, `conditionalValidation` (with the condition function as its first constraint), `promiseValidation` and `whitelistValidation`, with their `always`, `each`, `groups` and string `message` options. Any other type, such as `isString`, fails at startup, since class-validator doesn't run it from a schema
 - `isArray` - each key holds an array of items (e.g. all of a user's tokens of one type)
 - `nestedObjectContainerPath` - the items are stored inside an object, at this path
 
-The data module connects with `RedisModule.register({ folderData, moduleClass, moduleName })`. Its config is `config.data.<moduleName>` - see [Redis / Valkey](./redis.md) for the options and how keys are built.
+The data module connects with `RedisEntityModule.register({ folderData, moduleClass, moduleName })`. Its config is `config.data.<moduleName>` - see [Redis / Valkey](./redis.md) for the options and how keys are built.
 
 ## ClickHouse
 
@@ -186,10 +186,10 @@ export interface DataAuditUserLoginLog extends GenericObject {
   userId: number;
 }
 
-export const DataAuditUserLoginLogEntity: ClickHouseDBEntitySchema<DataAuditUserLoginLog> = {
+export const DataAuditUserLoginLogEntitySchema: ClickHouseDBEntitySchema<DataAuditUserLoginLog> = {
   options: {
     columns: {
-      datetime: { type: ClickHouseDBEntitySchemaColumnType.DateTime },
+      datetime: { isCreationDate: true, type: ClickHouseDBEntitySchemaColumnType.DateTime },
       userId: { type: ClickHouseDBEntitySchemaColumnType.BigInteger }
     },
     tableName: 'userLoginLogs',
@@ -201,7 +201,7 @@ export const DataAuditUserLoginLogEntity: ClickHouseDBEntitySchema<DataAuditUser
 @Module({
   imports: [
     ClickHouseDBRepositoryModule.register({
-      entitySchema: DataAuditUserLoginLogEntity,
+      entitySchema: DataAuditUserLoginLogEntitySchema,
       dataModuleName: Constants.DATA_AUDIT_MODULE_NAME
     })
   ],
@@ -213,16 +213,17 @@ export class DataAuditUserLoginLogsModule {}
 // userLoginLogs.service.ts - same shape as the TypeORM one
 export class DataAuditUserLoginLogsService extends ClickHouseDBEntityService<DataAuditUserLoginLog> {
   constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
     qb: SQLQueryBuilderService,
     @Inject(Constants.RDB_ENTITY_REPOSITORY) repository: ClickHouseDBRepository<DataAuditUserLoginLog>
   ) {
-    super(configProvider, logger, qb, repository, DataAuditUserLoginLogEntity);
+    super(qb, repository, DataAuditUserLoginLogEntitySchema);
   }
 }
 ```
 
+- `create` and `bulkCreate` return the rows that they insert, because a ClickHouse insert itself returns only a query summary.
+- ClickHouse's `DateTime` columns don't accept ISO strings, which have a `T` and milliseconds. The repository formats the `Date` objects and the ISO strings of the `DateTime` columns as `YYYY-MM-DD hh:mm:ss` before each insert, and it sets the current date on the `isCreationDate` columns that the data leaves out. The returned rows have the formatted values.
+- A `UUID` column with `generated: true`, such as the `id` of the entity audit logs, gets a random UUID when the data leaves it out.
 - The data module connects with `ClickHouseDBModule.register({ folderData, moduleClass, moduleName })`, with `type: 'clickhouse'` in its config.
 - There are no migrations for ClickHouse - create the tables yourself (the e2e global setup does it with plain SQL).
 - `orderBy` fields are checked against the schema's columns, so every column you sort by must be in the schema.

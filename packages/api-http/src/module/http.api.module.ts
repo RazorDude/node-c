@@ -2,11 +2,11 @@ import {
   DynamicModule,
   Inject,
   MiddlewareConsumer,
-  ModuleMetadata,
-  ValidationPipe
+  ModuleMetadata
 } from '@nestjs/common';
-import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER } from '@nestjs/core';
 
+import { APIAuthorizationService } from '@node-c/api-common';
 import { ConfigProviderService, loadDynamicModules } from '@node-c/core';
 
 import cookieParser from 'cookie-parser';
@@ -14,20 +14,17 @@ import express, { Response } from 'express';
 
 import { Constants } from '../common/definitions/common.constants.js';
 import { RequestWithLocals } from '../common/definitions/common.definitions.js';
-import { HttpExceptionFilter } from '../filters/http.filtes.exception.js';
-import { HTTPAccessControlInterceptor } from '../interceptors/http.interceptors.accessControl.js';
-import { HTTPErrorInterceptor } from '../interceptors/http.interceptors.error.js';
+import { HttpExceptionFilter } from '../filters/http.filters.exception.js';
 import { HTTPAuthorizationMiddleware } from '../middlewares/http.middlewares.authorization.js';
 import { HTTPCORSMiddleware } from '../middlewares/http.middlewares.cors.js';
 import { HTTPRequestLoggingMiddleware } from '../middlewares/http.middlewares.requestLogging.js';
 import { HTTPAPIModuleOptions } from './http.api.module.definitions.js';
 
 export class HTTPAPIModule {
-  constructor(
-    protected configProvider: ConfigProviderService,
-    @Inject(Constants.API_MODULE_NAME)
-    protected moduleName: string
-  ) {}
+  @Inject(ConfigProviderService)
+  protected configProvider: ConfigProviderService;
+  @Inject(Constants.API_MODULE_NAME)
+  protected moduleName: string;
 
   configure(consumer: MiddlewareConsumer): void {
     consumer
@@ -67,29 +64,15 @@ export class HTTPAPIModule {
       module: moduleClass as DynamicModule['module'],
       imports: [...(importsAtStart || []), ...(importsAtEnd || [])],
       providers: [
-        // configure DTO validation
-        {
-          provide: APP_PIPE,
-          useValue: new ValidationPipe({
-            whitelist: true
-          })
-        },
         {
           provide: Constants.API_MODULE_NAME,
           useValue: options.moduleName
         },
         {
-          provide: Constants.AUTHORIZATION_INTERCEPTOR,
-          useClass: HTTPAccessControlInterceptor
-        },
-        {
-          provide: Constants.ERROR_INTERCEPTOR,
-          useClass: HTTPErrorInterceptor
-        },
-        {
           provide: APP_FILTER,
           useClass: HttpExceptionFilter
         },
+        APIAuthorizationService,
         ...(options.providers || []),
         ...(services || [])
       ],

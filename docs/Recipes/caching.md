@@ -9,9 +9,9 @@ The reference app caches courses this way: `apps/test/src/data/cache` and `apps/
 ```typescript
 // src/data/cache/cache.module.ts
 @Module({})
-export class DataCacheModule extends RedisModule {
+export class DataCacheModule extends RedisEntityModule {
   static register(): DynamicModule {
-    return RedisModule.register({ folderData: FolderData, moduleClass: DataCacheModule, moduleName: 'cache' });
+    return RedisEntityModule.register({ folderData: FolderData, moduleClass: DataCacheModule, moduleName: 'cache' });
   }
 }
 ```
@@ -43,13 +43,13 @@ Import `DataCacheModule.register()` in the app module, and add `CACHE: 'cache'` 
 const defaultSchema = getDefaultEntitySchema(EntitySchemaColumnType.Integer, 'course');
 
 export type DataCacheCourse = RedisEntity<number> & DataDBCourse;
-export const DataCacheCourseSchema: EntitySchema = {
+export const DataCacheCourseEntitySchema: EntitySchema = {
   ...defaultSchema,
   columns: { ...defaultSchema.columns, name: { type: EntitySchemaColumnType.String } }
 };
 ```
 
-Plus the entity module (`RedisRepositoryModule.register({ dataModuleName: 'cache', schema: DataCacheCourseSchema })`) and the `RedisEntityService` - see [Defining entities](../Data/entities.md#redis-and-valkey).
+Plus the entity module (`RedisEntityRepositoryModule.register({ dataModuleName: 'cache', schema: DataCacheCourseEntitySchema })`) and the `RedisEntityService` - see [Defining entities](../Data/entities.md#redis-and-valkey).
 
 ## 3. Give the domain service both data services
 
@@ -63,10 +63,9 @@ export class DomainCoursesService extends DomainEntityService<
 > {
   constructor(
     protected cache: DataCacheCoursesEntityService,
-    dataEntityService: DataDBCoursesService,
-    logger: LoggerService
+    dataEntityService: DataDBCoursesService
   ) {
-    super(dataEntityService, undefined, logger, { cache });
+    super(dataEntityService, undefined, { cache });
   }
 }
 ```

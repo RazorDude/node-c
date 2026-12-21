@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   TestStoredToken,
+  TestTokenType,
   TestUserLoginLog,
   TestUserWithPermissions
 } from './common/e2e.common.definitions.js';
@@ -20,10 +21,15 @@ import {
   BASE_URL_AUTH_MOCK,
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_SSO,
+  connectToCacheAuth,
   decodeTokenPayload,
   findUserByEmail,
+  getStoredTestTokens,
+  loginUser,
   readEndToEndTestsEnv,
-  signTestToken
+  signTestToken,
+  storeTestToken,
+  wait
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-service find', () => {
@@ -143,10 +149,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
     const remainingToken: TestStoredToken = {
       token: 'other-access-token',
-      type: 'access',
+      type: TestTokenType.Access,
       userId
     };
-    const storeKey = `store-cache-auth:token:${userId}:access`;
+    const storeKey = `store-cache-auth:token:${userId}:${TestTokenType.Access}`;
     const client = new Redis({
       host: envVars.DATA_CACHE_AUTH_HOST,
       password: envVars.DATA_CACHE_AUTH_PASSWORD,
@@ -155,7 +161,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     await client.set(
       storeKey,
       JSON.stringify([
-        { token: accessToken, type: 'access', userId },
+        { token: accessToken, type: TestTokenType.Access, userId },
         remainingToken
       ]),
       'EX',
@@ -186,7 +192,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       { data: { refreshToken, userId }, exp: now - 60, iat: now - 120, iss },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
-    const storeKey = `store-cache-auth:token:${userId}:refresh`;
+    const storeKey = `store-cache-auth:token:${userId}:${TestTokenType.Refresh}`;
     const client = new Redis({
       host: envVars.DATA_CACHE_AUTH_HOST,
       password: envVars.DATA_CACHE_AUTH_PASSWORD,
@@ -194,7 +200,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     });
     await client.set(
       storeKey,
-      JSON.stringify([{ token: refreshToken, type: 'refresh', userId }]),
+      JSON.stringify([
+        { token: refreshToken, type: TestTokenType.Refresh, userId }
+      ]),
       'EX',
       3600
     );
@@ -417,6 +425,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
+    await storeTestToken({
+      token: refreshToken,
+      type: TestTokenType.Refresh,
+      userId: '999906'
+    });
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
@@ -436,9 +449,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     // the user has no user data in the token store, so the request itself isn't authorized
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
-  it('should renew the tokens of a user with a stored id token and authorize the request', async () => {
+  it('should renew the tokens of a user with a stored id token, replace the stored id token and authorize the request', async () => {
     const envVars = await readEndToEndTestsEnv();
     const { data, iss } = decodeTokenPayload(adminAccessToken);
+    const userId = String(data.userId);
     const now = Math.floor(Date.now() / 1000);
     const refreshToken = signTestToken(
       { data: { userId: data.userId }, exp: now + 3600, iat: now, iss },
@@ -448,10 +462,27 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       { data: { ...data, refreshToken }, exp: now - 60, iat: now - 120, iss },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
+    await storeTestToken({
+      token: refreshToken,
+      type: TestTokenType.Refresh,
+      userId
+    });
+    const client = await connectToCacheAuth();
+    const idTokensBeforeRenewal = await getStoredTestTokens(
+      client,
+      userId,
+      TestTokenType.Id
+    );
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
     );
+    const idTokensAfterRenewal = await getStoredTestTokens(
+      client,
+      userId,
+      TestTokenType.Id
+    );
+    await client.quit();
     expect(response.status).toEqual(HttpStatus.OK);
     const authorizationHeaderParts = (
       response.headers.get('authorization') || ''
@@ -463,8 +494,116 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(decodeTokenPayload(authorizationHeaderParts[1]).exp).toBeGreaterThan(
       now
     );
+    expect(idTokensBeforeRenewal.length).toBeGreaterThan(0);
+    expect(idTokensAfterRenewal.length).toEqual(idTokensBeforeRenewal.length);
+    expect(idTokensAfterRenewal).not.toContainEqual(
+      idTokensBeforeRenewal[idTokensBeforeRenewal.length - 1]
+    );
   });
-  // throw a not found error when calling a default route that is not enabled in the controller
+  it("should keep the user's stored id tokens on a login that issues an id token with the same content, and replace them when the content differs", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { data, iss } = decodeTokenPayload(adminAccessToken);
+    const userId = String(data.userId);
+    const client = await connectToCacheAuth();
+    await loginUser('admin@node-c.com', 'AdminPassword');
+    const idTokensBeforeLogin = await getStoredTestTokens(
+      client,
+      userId,
+      TestTokenType.Id
+    );
+    // two logins in the same second sign the same tokens
+    await wait(1100);
+    await loginUser('admin@node-c.com', 'AdminPassword');
+    const idTokensAfterLogin = await getStoredTestTokens(
+      client,
+      userId,
+      TestTokenType.Id
+    );
+    const now = Math.floor(Date.now() / 1000);
+    const idTokenWithOtherContent = signTestToken(
+      {
+        data: {
+          type: TestTokenType.Id,
+          user: { firstName: 'Changed' },
+          userId: data.userId
+        },
+        exp: now + 3600,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ID_SECRET
+    );
+    await storeTestToken({
+      token: idTokenWithOtherContent,
+      type: TestTokenType.Id,
+      userId
+    });
+    await loginUser('admin@node-c.com', 'AdminPassword');
+    const idTokensAfterContentChange = await getStoredTestTokens(
+      client,
+      userId,
+      TestTokenType.Id
+    );
+    await client.quit();
+    expect(idTokensAfterLogin.length).toEqual(idTokensBeforeLogin.length + 1);
+    expect(idTokensAfterContentChange.length).toEqual(1);
+    expect(idTokensAfterContentChange[0].token).not.toEqual(
+      idTokenWithOtherContent
+    );
+  });
+  it("should compare the id token of a login with the user's newest stored id token by its createdAt date, and not with the last one in the store", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { data, iss } = decodeTokenPayload(adminAccessToken);
+    const userId = String(data.userId);
+    const client = await connectToCacheAuth();
+    await loginUser('admin@node-c.com', 'AdminPassword');
+    const now = Math.floor(Date.now() / 1000);
+    const olderIdTokenWithOtherContent = signTestToken(
+      {
+        data: {
+          type: TestTokenType.Id,
+          user: { firstName: 'Older' },
+          userId: data.userId
+        },
+        exp: now + 3600,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ID_SECRET
+    );
+    await storeTestToken({
+      createdAt: new Date((now - 3600) * 1000).toISOString(),
+      token: olderIdTokenWithOtherContent,
+      type: TestTokenType.Id,
+      userId
+    });
+    const idTokensBeforeLogin = await getStoredTestTokens(
+      client,
+      userId,
+      TestTokenType.Id
+    );
+    // two logins in the same second sign the same tokens
+    await wait(1100);
+    await loginUser('admin@node-c.com', 'AdminPassword');
+    const idTokensAfterLogin = await getStoredTestTokens(
+      client,
+      userId,
+      TestTokenType.Id
+    );
+    await client.quit();
+    const newestIdToken = idTokensAfterLogin[idTokensAfterLogin.length - 1];
+    expect(idTokensBeforeLogin[idTokensBeforeLogin.length - 1].token).toEqual(
+      olderIdTokenWithOtherContent
+    );
+    expect(idTokensAfterLogin.length).toEqual(idTokensBeforeLogin.length + 1);
+    expect(newestIdToken.createdAt).toEqual(expect.any(String));
+    expect(
+      new Date(newestIdToken.createdAt || '').getTime()
+    ).toBeGreaterThanOrEqual(now * 1000);
+    expect(idTokensAfterLogin).toContainEqual(
+      expect.objectContaining({ token: olderIdTokenWithOtherContent })
+    );
+  });
   it('should throw a not found error when calling a default route that is not enabled in the controller', async () => {
     // the users controller only enables the find, findOne and update routes
     const response = await fetch(
@@ -487,7 +626,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(HttpStatus.NOT_FOUND);
   });
-  // return no results if no users are found with the provided filters
   it('should return no results if no users are found with the provided filters', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=0`,
@@ -510,7 +648,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items.length).toEqual(0);
   });
-  // find users in the DB (no options)
   it('should find users in the DB (no options)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users`,
@@ -537,7 +674,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (pagination, page 1 - implicitly set)
   it('should find users in the DB (pagination, page 1 - implicitly set)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?perPage=2`,
@@ -564,7 +700,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (pagination, page 1 - explicitly set)
   it('should find users in the DB (pagination, page 1 - explicitly set)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?page=1&perPage=2`,
@@ -591,7 +726,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (pagination, page 2, perPage - implicitly set)
   it('should find users in the DB (pagination, page 2, perPage - implicitly set)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?page=2`,
@@ -614,7 +748,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items.length).toEqual(0);
   });
-  // find users in the DB (pagination, page 2, perPage - explicitly set)
   it('should find users in the DB (pagination, page 2, perPage - explicitly set)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?page=2&perPage=2`,
@@ -641,7 +774,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i + 2);
     }
   });
-  // find users in the DB (sorting)
   it('should find users in the DB (sorting)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?orderBy[id]=desc`,
@@ -668,7 +800,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(6 - i);
     }
   });
-  // find courses in the DB (sorting on multiple fields, including aliased ones)
   it('should find courses in the DB (sorting on multiple fields, including aliased ones)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -697,7 +828,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
   });
-  // find courses in the DB (filters - simple, on an aliased field)
   it('should find courses in the DB (filters - simple, on an aliased field)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[categoryId]=1`,
@@ -722,7 +852,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items[0].id).toEqual(4);
     expect(responseBody.result.items[0].categoryId).toEqual(1);
   });
-  // find courses in the DB (filters - operator on an aliased field)
   it('should find courses in the DB (filters - operator on an aliased field)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[categoryId][$gte]=1`,
@@ -746,7 +875,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items.length).toEqual(1);
     expect(responseBody.result.items[0].id).toEqual(4);
   });
-  // find courses in the DB (filters - aliased field inside a top-level $or operator)
   it('should find courses in the DB (filters - aliased field inside a top-level $or operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -775,7 +903,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
   });
-  // find users in the DB (filters - simple)
   it('should find users in the DB (filters - simple)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=1`,
@@ -800,7 +927,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     // check the properties of the returned item
     expect(responseBody.result.items[0].id).toEqual(1);
   });
-  // find users in the DB (filters - array of items)
   it('should find users in the DB (filters - array of items)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?` +
@@ -828,7 +954,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - $like operator)
   it('should find users in the DB (filters - $like operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[email][$like]=${encodeURIComponent('%node-c.com%')}`,
@@ -855,7 +980,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - array of items + $like operator)
   it('should find users in the DB (filters - array of items + $like operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?` +
@@ -884,7 +1008,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (filters: array of items with a $gt operator inside - demonstrates deeply nested filters capability)
   it('should find users in the DB (filters: array of items with a $gt operator inside - demonstrates deeply nested filters capability)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?` +
@@ -913,7 +1036,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - top-level $and operator on the same field)
   it('should find users in the DB (filters - top-level $and operator on the same field)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?` +
@@ -941,7 +1063,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 2].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - top-level $and operator on different fields)
   it('should find users in the DB (filters - top-level $and operator on different fields)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?` +
@@ -970,7 +1091,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
   });
-  // find users in the DB (filters - top-level $and operator on different fields, with a nested $like operator inside)
   it('should find users in the DB (filters - top-level $and operator on different fields, with a nested $like operator inside)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?` +
@@ -1000,7 +1120,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
   });
-  // find users in the DB (filters - $or operator inside a field)
   it('should find users in the DB (filters - $or operator inside a field)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$or][]=1&filters[id][$or][]=2&filters[id][$or][]=3`,
@@ -1027,7 +1146,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - top-level $or operator on different fields)
   it('should find users in the DB (filters - top-level $or operator on different fields)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[$or][0][id]=1&filters[$or][1][accountStatusId]=2`,
@@ -1055,7 +1173,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
   });
-  // find users in the DB (filters - field + top-level $or operator)
   it('should find users in the DB (filters - field + top-level $or operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?` +
@@ -1081,7 +1198,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items.length).toEqual(1);
     expect(responseBody.result.items[0].id).toEqual(1);
   });
-  // find users in the DB (filters - top-level $and operator + top-level $or operator)
   it('should find users in the DB (filters - top-level $and operator + top-level $or operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?` +
@@ -1112,7 +1228,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
   });
-  // find users in the DB (filters - $ilike operator)
   it('should find users in the DB (filters - $ilike operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[email][$ilike]=${encodeURIComponent('%USER0%')}`,
@@ -1136,7 +1251,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items.length).toEqual(1);
     expect(responseBody.result.items[0].id).toEqual(2);
   });
-  // find users in the DB (filters - $not operator + $ilike operator)
   it('should find users in the DB (filters - $not operator + $ilike operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[email][$not][$ilike]=${encodeURIComponent('%USER%')}`,
@@ -1160,7 +1274,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items.length).toEqual(1);
     expect(responseBody.result.items[0].id).toEqual(1);
   });
-  // find users in the DB (filters - $not operator inside a field, as a single value)
   it('should find users in the DB (filters - $not operator inside a field, as a single value)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][]=1`,
@@ -1187,7 +1300,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 2].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - $not operator inside a field, as an array)
   it('should find users in the DB (filters - $not operator inside a field, as an array)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][]=1&filters[id][$not][]=2&filters[id][$not][]=3`,
@@ -1214,7 +1326,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 4].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - $gt operator)
   it('should find users in the DB (filters - $gt operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$gt]=1`,
@@ -1241,7 +1352,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 2].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - $gte operator)
   it('should find users in the DB (filters - $gte operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$gte]=2`,
@@ -1268,7 +1378,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 2].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - $lt operator)
   it('should find users in the DB (filters - $lt operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$lt]=5`,
@@ -1295,7 +1404,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - $lte operator)
   it('should find users in the DB (filters - $lte operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$lte]=2`,
@@ -1322,7 +1430,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find users in the DB (filters - $between operator)
   it('should find users in the DB (filters - $between operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$between][]=2&filters[id][$between][]=4`,
@@ -1349,7 +1456,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 2].id).toEqual(i);
     }
   });
-  // throw an error when finding users in the DB with a $between operator that doesn't have exactly 2 values
   it("should throw an error when finding users in the DB with a $between operator that doesn't have exactly 2 values", async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$between][]=2`,
@@ -1484,7 +1590,13 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
           if (resources === null) {
             continue;
           }
-          if (resources.includes('findOne')) {
+          let hasFindOne = false;
+          for (const resource of resources) {
+            if (resource === 'findOne') {
+              hasFindOne = true;
+            }
+          }
+          if (hasFindOne) {
             hasContaining = true;
           } else {
             hasNotContaining = true;
@@ -1597,7 +1709,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('error');
     expect(responseBody.error).toContain('$not $in operator already active.');
   });
-  // throw an error when finding users in the DB with an operator other than $or or $between on a simple array
   it('should throw an error when finding users in the DB with an operator other than $or or $between on a simple array', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$gt][]=1&filters[id][$gt][]=2`,
@@ -1618,7 +1729,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw an error when finding users in the DB with nested filters under an operator other than $and, $or or $not
   it('should throw an error when finding users in the DB with nested filters under an operator other than $and, $or or $not', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$gt][$lt]=5`,
@@ -1639,7 +1749,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw an error when finding users in the DB with an operator directly inside a top-level $or operator
   it('should throw an error when finding users in the DB with an operator directly inside a top-level $or operator', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[$or][$like]=${encodeURIComponent('%node-c%')}`,
@@ -1660,7 +1769,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw an error when finding users in the DB with a $not operator nested under another $not operator
   it('should throw an error when finding users in the DB with a $not operator nested under another $not operator', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][$not]=1`,
@@ -1681,7 +1789,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw an error when finding users in the DB with an operator that is not allowed under $not
   it('should throw an error when finding users in the DB with an operator that is not allowed under $not', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][$not][$or][]=1`,
@@ -1702,7 +1809,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // find all users in the DB if findAll is set to true
   it('should find all users in the DB if findAll is set to true', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?findAll=true`,
@@ -1728,7 +1834,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find all users in the DB if findAll is set to true even if pagination params are set
   it('should find all users in the DB if findAll is set to true even if pagination params are set', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?findAll=true&page=2&perPage=30`,
@@ -1754,7 +1859,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
-  // find courses in the DB (included relations)
   it('should find courses in the DB (included relations)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?include[]=courseType&include[]=lessons.lessonType`,
@@ -1791,7 +1895,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       );
     }
   });
-  // find courses (included relations with filters on relations - shallow, include added also)
   it('should find courses in the DB (included relations with filters on relations - shallow, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseType.id]=1&` +
@@ -1831,7 +1934,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     }
   });
   // TODO: find with filter on aliased field - shallow, include added
-  // not find courses due to inner join filters (included relations with filters on relations - shallow, include added also)
   it('should not find courses due to inner join filters in the DB (included relations with filters on relations - shallow, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseType.id]=175&` +
@@ -1856,7 +1958,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items.length).toEqual(0);
   });
   // TODO: not find with filter on aliased field - shallow, include added
-  // throw a forbidden relation error on an attempt to find lessons (included relations with filters on relations - shallow, include not added)
   it('should throw a forbidden relation error on an attempt to find courses in the DB (included relations with filters on relations - shallow, include not added)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseType.id]=1&include[]=lessons.lessonType`,
@@ -1894,7 +1995,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('error');
   });
   // TODO: throw error with filter on aliased field - shallow, include not added
-  // find courses in the DB (included relations with filters on relations - deep, include added also)
   it('should find courses in the DB (included relations with filters on relations - deep, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.lessonType.id]=1&` +
@@ -1934,7 +2034,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     }
   });
   // TODO: find with filter on aliased field - deep, include added
-  // not find courses in the DB due to inner join filters (included relations with filters on relations - deep, include added also)
   it('should not find courses in the DB due to inner join filters (included relations with filters on relations - deep, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.lessonType.id]=1758&` +
@@ -1959,7 +2058,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items.length).toEqual(0);
   });
   // TODO: not find with filter on aliased field - deep, include added
-  // throw a forbidden relation error on an attempt to find courses in the DB (included relations with filters on relations - deep, include not added at lvl 1)
   it('should throw a forbidden relation error on an attempt to find courses in the DB (included relations with filters on relations - deep, include not added at lvl 1)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.lessonType.id]=1&` +
@@ -1983,7 +2081,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.statusCode).toEqual(400);
   });
   // TODO: throw error with filter on aliased field - deep, include not added at lvl 1
-  // throw a forbidden relation error on an attempt to find courses in the DB (included relations with filters on relations - deep, include not added at lvl 2)
   it('should throw a forbidden relation error on an attempt to find courses in the DB (included relations with filters on relations - deep, include not added at lvl 2)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.lessonType.id]=1&` +
@@ -2007,7 +2104,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.statusCode).toEqual(400);
   });
   // TODO: throw error with filter on aliased field - deep, include not added at lvl 2
-  // find courses in the DB - select specific fields only, including aliased fields
   it('should find courses in the DB - select specific fields only, including aliased fields', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -2034,7 +2130,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(item).not.toHaveProperty('courseTypeId');
     expect(item).not.toHaveProperty('createdAt');
   });
-  // throw an error when trying to find courses in the DB - full range of options (filters, included relations, ordering), NO multi-data-service search
   it('should throw an error when trying to find courses in the DB - full range of options (filters, included relations, ordering), NO multi-data-service search', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -2060,7 +2155,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw a forbidden relation error on an attempt to find courses in the DB (select on a relation field - deep, include not added at lvl 2)
   it('should throw a forbidden relation error on an attempt to find courses in the DB (select on a relation field - deep, include not added at lvl 2)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -2084,7 +2178,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw a forbidden relation error on an attempt to find courses in the DB (ordered by a field of a relation, include not added)
   it('should throw a forbidden relation error on an attempt to find courses in the DB (ordered by a field of a relation, include not added)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?orderBy[lessons.id]=desc`,
@@ -2106,7 +2199,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // find courses in the DB - full range of options (filters, included relations, ordering), NO multi-data-service search
   it('should find courses in the DB - full range of options (filters, included relations, ordering), NO multi-data-service search', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -2148,7 +2240,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items[1].lessons[2].id).toEqual(3);
     expect(responseBody.result.items[1].lessons[3].id).toEqual(4);
   });
-  // find courses in the DB - full range of options (filters, included relations, ordering) with findAll, NO multi-data-service search
   it('should find courses in the DB - full range of options (filters, included relations, ordering) with findAll, NO multi-data-service search', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -2187,7 +2278,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items[1]).toHaveProperty('lessons');
     expect(responseBody.result.items[1].lessons).toHaveLength(4);
   });
-  // throw an error when searching for courses in the cache if findAll=true and individualSearch is set to true explicitly
   it('should throw an error when searching for courses in the cache if findAll=true and individualSearch is set to true explicitly', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -2207,7 +2297,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     const responseBody = await response.json();
     expect(responseBody).toHaveProperty('error');
     expect(responseBody.error).toEqual(
-      '[RedisRepositoryService course][Error]: Primary key filters are required when findAll and individualSearchEnabled are enabled in the find method.'
+      '[RedisEntityRepositoryServicecourse][Error]: Primary key filters are required when findAll and individualSearchEnabled are enabled in the find method.'
     );
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(HttpStatus.BAD_REQUEST);
@@ -2227,7 +2317,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     const responseBody = await response.json();
     expect(responseBody).toHaveProperty('error');
     expect(responseBody.error).toEqual(
-      '[RedisRepositoryService course][Error]: Either filters or findAll is required when calling the find method.'
+      '[RedisEntityRepositoryServicecourse][Error]: Either filters or findAll is required when calling the find method.'
     );
   });
   it('should throw an error when searching for courses in the cache with individualSearch, but without a primary key filter', async () => {
@@ -2249,7 +2339,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     const responseBody = await response.json();
     expect(responseBody).toHaveProperty('error');
     expect(responseBody.error).toEqual(
-      '[RedisRepositoryService course][Find Error]: The primary key field id is required when individualSearchEnabled is set to true.'
+      '[RedisEntityRepositoryServicecourse][Find Error]: The primary key field id is required when individualSearchEnabled is set to true.'
     );
   });
   // the cache is empty until the courses are created in the next file, so the cases below return no items
@@ -2364,7 +2454,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.items[0].id).toEqual(1);
   });
   // TODO: all of the above tests except relations, but with the cache
-  // log in as admin again, so that there are at least 2 login logs with different datetimes for the login logs cases
+  // the login logs cases need at least 2 login logs with different datetimes
   it('should log the admin user in successfully again', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -2383,7 +2473,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('refreshToken');
     adminAccessToken = responseBody.accessToken;
   });
-  // find all login logs of the admin user (findAll, sorting) - the results are used as a benchmark in the next cases
+  // the next cases use these results as a benchmark
   it('should find all login logs of the admin user (findAll, sorting)', async () => {
     adminUserId = (await findUserByEmail(adminAccessToken, 'admin@node-c.com'))
       .id;
@@ -2414,7 +2504,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     }
     adminLoginLogs = items;
   });
-  // find login logs of the admin user (no options)
   it('should find login logs of the admin user (no options)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
@@ -2443,7 +2532,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       expect(Number(items[i].userId)).toEqual(adminUserId);
     }
   });
-  // find login logs of the admin user (pagination, page 1)
   it('should find login logs of the admin user (pagination, page 1)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?orderBy[datetime]=asc&page=1&perPage=1`,
@@ -2466,7 +2554,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items).toEqual(adminLoginLogs.slice(0, 1));
   });
-  // find login logs of the admin user (pagination, page 2)
   it('should find login logs of the admin user (pagination, page 2)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?orderBy[datetime]=asc&page=2&perPage=1`,
@@ -2488,7 +2575,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items).toEqual(adminLoginLogs.slice(1, 2));
   });
-  // find all login logs of the admin user if findAll is set to true even if pagination params are set
   it('should find all login logs of the admin user if findAll is set to true even if pagination params are set', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&page=2&perPage=1`,
@@ -2506,7 +2592,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.perPage).toEqual(adminLoginLogs.length);
     expect(responseBody.result.items).toEqual(adminLoginLogs);
   });
-  // find login logs of the admin user (sorting, desc)
   it('should find login logs of the admin user (sorting, desc)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=desc`,
@@ -2527,7 +2612,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     }
     expect(responseBody.result.items).toEqual(expectedItems);
   });
-  // find login logs of the admin user (filters - simple)
   it('should find login logs of the admin user (filters - simple)', async () => {
     const { datetime } = adminLoginLogs[adminLoginLogs.length - 1];
     const expectedItems: TestUserLoginLog[] = [];
@@ -2579,7 +2663,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.items).toEqual(expectedItems);
   });
-  // find login logs of the admin user (filters - array of items)
   it('should find login logs of the admin user (filters - array of items)', async () => {
     const firstDatetime = adminLoginLogs[0].datetime;
     const lastDatetime = adminLoginLogs[adminLoginLogs.length - 1].datetime;
@@ -2607,7 +2690,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.items).toEqual(expectedItems);
   });
-  // find login logs of the admin user (filters - $gt and $lte operators)
   it('should find login logs of the admin user (filters - $gt and $lte operators)', async () => {
     const firstDatetime = adminLoginLogs[0].datetime;
     const lastDatetime = adminLoginLogs[adminLoginLogs.length - 1].datetime;
@@ -2635,7 +2717,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.items).toEqual(expectedItems);
   });
-  // find login logs of the admin user (filters - $gte and $lt operators)
   it('should find login logs of the admin user (filters - $gte and $lt operators)', async () => {
     const firstDatetime = adminLoginLogs[0].datetime;
     const lastDatetime = adminLoginLogs[adminLoginLogs.length - 1].datetime;
@@ -2663,7 +2744,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.items).toEqual(expectedItems);
   });
-  // find login logs of the admin user (filters - $between operator)
   it('should find login logs of the admin user (filters - $between operator)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&` +
@@ -2683,7 +2763,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     // the range is inclusive and covers all of the items
     expect(responseBody.result.items).toEqual(adminLoginLogs);
   });
-  // find login logs of the admin user (filters - $not operator inside a field, as a single value)
   it('should find login logs of the admin user (filters - $not operator inside a field, as a single value)', async () => {
     const excludedDatetime = adminLoginLogs[0].datetime;
     const expectedItems: TestUserLoginLog[] = [];
@@ -2709,7 +2788,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.items).toEqual(expectedItems);
   });
-  // find login logs of the admin user (filters - top-level $or operator)
   it('should find login logs of the admin user (filters - top-level $or operator)', async () => {
     const firstDatetime = adminLoginLogs[0].datetime;
     const lastDatetime = adminLoginLogs[adminLoginLogs.length - 1].datetime;
@@ -2738,7 +2816,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     // the userId filter added by the controller must still apply to all items, despite the top-level $or
     expect(responseBody.result.items).toEqual(expectedItems);
   });
-  // return no login logs of the admin user if none match the provided filters
   it('should return no login logs of the admin user if none match the provided filters', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?` +
@@ -2762,7 +2839,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items.length).toEqual(0);
   });
-  // find login logs of the admin user (sorting on multiple fields)
   it('should find login logs of the admin user (sorting on multiple fields)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=desc&orderBy[userId]=asc`,
@@ -2784,7 +2860,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     }
     expect(responseBody.result.items).toEqual(expectedItems);
   });
-  // throw an error when trying to find login logs of the admin user with specific fields selected (not implemented for ClickHouse)
   it('should throw an error when trying to find login logs of the admin user with specific fields selected (not implemented for ClickHouse)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?select[]=datetime`,
@@ -2805,7 +2880,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw an error when trying to find login logs of the admin user with included relations (not implemented for ClickHouse)
   it('should throw an error when trying to find login logs of the admin user with included relations (not implemented for ClickHouse)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?include[]=user`,
@@ -2826,7 +2900,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // find login logs of the admin user (filters - array of more than 10 items, so that parameter names like _1 and _10 coexist)
   it('should find login logs of the admin user (filters - array of more than 10 items, so that parameter names like _1 and _10 coexist)', async () => {
     const datetimes: string[] = [];
     const datetimesMap: Record<string, boolean> = {};
@@ -2860,7 +2933,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.items).toEqual(adminLoginLogs);
   });
-  // throw an error when trying to find login logs of the admin user with an SQL injection attempt in a filter value
   it('should throw an error when trying to find login logs of the admin user with an SQL injection attempt in a filter value', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&` +
@@ -2882,7 +2954,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(HttpStatus.INTERNAL_SERVER_ERROR);
   });
-  // throw an error when trying to find login logs of the admin user with an SQL injection attempt in a filter field name
   it('should throw an error when trying to find login logs of the admin user with an SQL injection attempt in a filter field name', async () => {
     const fieldName = 'datetime`=`datetime`or`1';
     const response = await fetch(
@@ -2906,7 +2977,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw an error when trying to find login logs of the admin user with an SQL injection attempt in a sorting field
   it('should throw an error when trying to find login logs of the admin user with an SQL injection attempt in a sorting field', async () => {
     const fieldName = 'datetime,(select(1))';
     const response = await fetch(
@@ -2929,7 +2999,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw an error when trying to find login logs of the admin user with a negative page value (invalid skip count)
   it('should throw an error when trying to find login logs of the admin user with a negative page value (invalid skip count)', async () => {
     // non-numeric values are dropped by the find DTO, so a negative page is used to get a negative skip count - (-1 - 1) * 10
     const response = await fetch(
@@ -2951,7 +3020,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw an error when trying to find login logs of the admin user with a negative perPage value (invalid take count)
   it('should throw an error when trying to find login logs of the admin user with a negative perPage value (invalid take count)', async () => {
     // on page 1 the skip count is 0, so only the take count (perPage + 1) is invalid
     const response = await fetch(

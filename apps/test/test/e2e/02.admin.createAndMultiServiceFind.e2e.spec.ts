@@ -164,19 +164,19 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
   const invalidContainerCases = [
     {
       error:
-        "[RedisRepositoryService courseBookmark][Save Error]: The item can't be created, since the nested object container path matches 2 arrays.",
+        "[RedisEntityRepositoryServicecourseBookmark][Save Error]: The item can't be created, since the nested object container path matches 2 arrays.",
       storedValue: { library: [{ bookmarks: [] }, { bookmarks: [] }] },
       userId: 999924
     },
     {
       error:
-        "[RedisRepositoryService courseBookmark][Save Error]: The value at library.bookmarks isn't an array.",
+        "[RedisEntityRepositoryServicecourseBookmark][Save Error]: The value at library.bookmarks isn't an array.",
       storedValue: { library: { bookmarks: 'none' } },
       userId: 999925
     },
     {
       error:
-        "[RedisRepositoryService courseBookmark][Save Error]: The inner item array at library.bookmarks can't be created.",
+        "[RedisEntityRepositoryServicecourseBookmark][Save Error]: The inner item array at library.bookmarks can't be created.",
       storedValue: { library: [] },
       userId: 999926
     }
@@ -206,7 +206,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     client.disconnect();
     sentinelClient.disconnect();
   });
-  // throw an error when attempting to create a course without a required field
   it('should throw an error when attempting to create a course without a required field', async () => {
     const dataPreCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -257,7 +256,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       dataPreCreateBody.result.items.length
     );
   });
-  // throw an error when attempting to create a course with a relation field for a relation value that does not exist
   it('should throw an error when attempting to create a course with a relation field for a relation value that does not exist', async () => {
     const dataPreCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -309,7 +307,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       dataPreCreateBody.result.items.length
     );
   });
-  // create a course in the DB
   it('should create a course in the DB', async () => {
     const dataPreCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -377,7 +374,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     const createdCourse: TestCourseWithLessons = (await response.json()).result
       .items[0];
     const lessonIds: number[] = [];
-    for (const lesson of createdCourse.lessons) {
+    const lessons = createdCourse.lessons;
+    for (const lesson of lessons) {
       lessonIds.push(lesson.id);
     }
     expect(lessonIds.sort((a, b) => a - b)).toEqual([7, 8]);
@@ -471,7 +469,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       );
     }
   });
-  // throw an error when attempting to create a course with a duplicate unique field
   it('should throw an error when attempting to create a course with a duplicate unique field', async () => {
     const dataPreCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -550,7 +547,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       `?filters[name]=${encodeURIComponent('Test create course with a new lesson')}&include[]=lessons`
     );
     const lessonIds: number[] = [];
-    for (const lesson of body.result.items[0].lessons) {
+    const lessons: TestCourseWithLessons['lessons'] =
+      body.result.items[0].lessons;
+    for (const lesson of lessons) {
       lessonIds.push(lesson.id);
     }
     expect(lessonIds.sort((a, b) => a - b)).toEqual([7, newLessonIds[0]]);
@@ -577,7 +576,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     );
     expect(await findDBLessonIds('Test rolled back lesson')).toEqual([]);
   });
-  // fail to create a course in the cache directly because a non-generated PK has not been provided
   it('should fail to create a course in the cache directly because a non-generated PK has not been provided', async () => {
     const dataPreCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -613,7 +611,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(responseBody.statusCode).toEqual(400);
     expect(responseBody).toHaveProperty('error');
     expect(responseBody.error).toEqual(
-      '[RedisRepositoryService course][Validation Error]: A value is required for generated PK column id when the generatePrimaryKeys is set to false or isArray is set to true.'
+      '[RedisEntityRepositoryServicecourse][Validation Error]: A value is required for generated PK column id when the generatePrimaryKeys is set to false or isArray is set to true.'
     );
     const dataPostCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -632,7 +630,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     );
   });
   // TODO: tests for redis validations
-  // create a course in the cache directly
   it('should create a course in the cache directly if all data has been provided correctly', async () => {
     const dataPreCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -710,10 +707,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
     const responseBody = await response.json();
     expect(responseBody.error).toEqual(
-      '[RedisRepositoryService course][Unique Error]: An entry already exists for key 4.'
+      '[RedisEntityRepositoryServicecourse][Unique Error]: An entry already exists for key 4.'
     );
   });
-  // search for courses in the cache and create using db data because its not in the cache (runOnFirstServiceResultOnly=true, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=true)
   it('should search for courses in the cache and create using db data because its not in the cache (runOnFirstServiceResultOnly=true, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=true)', async () => {
     const dataPreCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -808,7 +804,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
     const responseBody = await response.json();
     expect(responseBody.error).toEqual(
-      '[RedisRepositoryService course][Unique Error]: An entry already exists for key 4.'
+      '[RedisEntityRepositoryServicecourse][Unique Error]: An entry already exists for key 4.'
     );
     const responseCheck = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?dataServices[]=cache&findAll=true`,
@@ -904,7 +900,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       expect(idsToFind[id]).toEqual(true);
     }
   });
-  // find courses in the cache with pagination and filters (page 1)
   it('should find courses in the cache with pagination and filters (page 1)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -935,7 +930,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
   });
-  // find courses in the cache with pagination and filters (page 2)
   it('should find courses in the cache with pagination and filters (page 2)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -966,7 +960,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
   });
-  // find courses in the cache with filters - primary key + non-primary-key field
   it('should find courses in the cache with filters - primary key + non-primary-key field', async () => {
     const idsQuery =
       'filters[id][]=1&filters[id][]=2&filters[id][]=3&filters[id][]=4&';
@@ -1026,7 +1019,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       expect(item.courseTypeId).toEqual(courseTypeId);
     }
   });
-  // find courses in the cache and the DB, with additional filters for the DB in optionsOverridesByService
   it('should find courses in the cache and the DB, with additional filters for the DB in optionsOverridesByService', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -1073,7 +1065,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       );
     }
   });
-  // find courses in the cache and the DB, with an additional top-level $or filter for the DB in optionsOverridesByService
   it('should find courses in the cache and the DB, with an additional top-level $or filter for the DB in optionsOverridesByService', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -1379,7 +1370,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
     const itemsById: Record<string, TestCourse> = {};
-    for (const item of responseBody.result.items) {
+    const items: TestCourse[] = responseBody.result.items;
+    for (const item of items) {
       itemsById[item.id] = item;
     }
     expect(Object.keys(itemsById)).toEqual(['1', '4', '5', '50']);
@@ -1479,7 +1471,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     );
     expect(status).toEqual(HttpStatus.BAD_REQUEST);
     expect(body.error).toEqual(
-      '[RedisRepositoryService courseBookmark][Unique Error]: An inner item with the same inner primary keys already exists at library.bookmarks.'
+      '[RedisEntityRepositoryServicecourseBookmark][Unique Error]: An inner item with the same inner primary keys already exists at library.bookmarks.'
     );
   });
   it('should create the library and the nested container of a user without a stored value', async () => {

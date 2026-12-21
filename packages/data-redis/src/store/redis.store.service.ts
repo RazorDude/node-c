@@ -39,39 +39,41 @@ const DEFAULT_SENTINEL_ROLE = 'master';
 const RETRY_INTERVAL_TIMER_MS = 500;
 const RETRY_INTERVAL_MS = 60_000;
 
-// TODO: support switching between hashmap and non-hashmap methods (e.g. hget/get) on the method basis, rather than
-// for the whole store
 // TODO: support sets
 @Injectable()
 export class RedisStoreService {
-  protected clusterMode: boolean;
-  protected defaultTTL?: number;
-  protected storeDelimiter: string;
-  protected storeKey: string;
+  @Inject(ConfigProviderService)
+  protected configProvider: ConfigProviderService;
+  @Inject(CoreConstants.DATA_MODULE_NAME)
+  protected dataModuleName: string;
+  @Inject(LoggerService)
+  protected logger: LoggerService;
   protected transactions: GenericObject<RedisStoreTransaction | undefined>;
-  protected useHashmap: boolean;
 
-  constructor(
-    protected configProvider: ConfigProviderService,
-    @Inject(Constants.REDIS_CLIENT)
-    protected client: Redis.default | Cluster,
-    @Inject(CoreConstants.DATA_MODULE_NAME)
-    protected dataModuleName: string,
-    protected logger: LoggerService
-  ) {
-    const { clusterMode, defaultTTL, storeDelimiter, storeKey, useHashmap } =
-      configProvider.config.data[dataModuleName] as AppConfigDataNoSQL;
-    this.clusterMode = Boolean(clusterMode);
-    this.defaultTTL = defaultTTL;
-    this.storeDelimiter = storeDelimiter || Constants.DEFAULT_STORE_DELIMITER;
-    this.storeKey = storeKey;
-    this.transactions = {};
-    this.useHashmap = typeof useHashmap === 'undefined' ? true : useHashmap;
+  protected get clusterMode(): boolean {
+    const { clusterMode } = this.configProvider.config.data[
+      this.dataModuleName
+    ] as AppConfigDataNoSQL;
+    return Boolean(clusterMode);
+  }
+  protected get storeKey(): string {
+    const { storeKey } = this.configProvider.config.data[
+      this.dataModuleName
+    ] as AppConfigDataNoSQL;
+    return storeKey;
+  }
+  protected get useHashmap(): boolean {
+    const { useHashmap } = this.configProvider.config.data[
+      this.dataModuleName
+    ] as AppConfigDataNoSQL;
+    return typeof useHashmap === 'undefined' ? true : useHashmap;
   }
 
-  // the queued commands are only sent to the server on exec, so dropping them discards the transaction
-  abortTransaction(transactionId: string): void {
-    delete this.transactions[transactionId];
+  constructor(
+    @Inject(Constants.REDIS_CLIENT)
+    protected client: Redis.default | Cluster
+  ) {
+    this.transactions = {};
   }
 
   protected static async connectClient(
@@ -406,7 +408,10 @@ export class RedisStoreService {
   }
 
   protected getFullKey(handle: string): string {
-    return `${this.storeKey}${this.storeDelimiter}${handle}`;
+    const { storeDelimiter, storeKey } = this.configProvider.config.data[
+      this.dataModuleName
+    ] as AppConfigDataNoSQL;
+    return `${storeKey}${storeDelimiter || Constants.DEFAULT_STORE_DELIMITER}${handle}`;
   }
 
   // HSCAN returns the fields and their values in one list - field, value, field, value...
@@ -447,21 +452,6 @@ export class RedisStoreService {
         port: Number.parseInt(portList[hostIndex] || portList[0], 10)
       };
     });
-  }
-
-  // SCAN on a cluster client runs on a single node, so the keys of a cluster are scanned node by node
-  protected getScanClients(): (Redis.default | Cluster)[] {
-    const { client, useHashmap } = this;
-    if (useHashmap || !('nodes' in client)) {
-      return [client];
-    }
-    return client
-      .nodes('master')
-      .sort((node0, node1) =>
-        `${node0.options.host}:${node0.options.port}`.localeCompare(
-          `${node1.options.host}:${node1.options.port}`
-        )
-      );
   }
 
   protected getTransaction(transactionId: string): RedisStoreTransaction {
@@ -523,15 +513,26 @@ export class RedisStoreService {
       scanAll,
       withValues
     } = options;
+    const { client, useHashmap } = this;
     const getValues = typeof withValues === 'undefined' || withValues === true;
-    const scanClients = this.getScanClients();
+    // SCAN on a cluster client runs on a single node, so the keys of a cluster are scanned node by node
+    const scanClients: (Redis.default | Cluster)[] =
+      useHashmap || !('nodes' in client)
+        ? [client]
+        : client
+            .nodes('master')
+            .sort((node0, node1) =>
+              `${node0.options.host}:${node0.options.port}`.localeCompare(
+                `${node1.options.host}:${node1.options.port}`
+              )
+            );
     const lastNodeIndex = scanClients.length - 1;
     const values: ScanValue[] = [];
     let cursor = 0;
     let nodeIndex = 0;
     if (scanAll) {
       // the non-hashmap full scan doesn't use COUNT
-      const scanAllCount = this.useHashmap ? count : undefined;
+      const scanAllCount = useHashmap ? count : undefined;
       for (const scanClient of scanClients) {
         do {
           const stepData = await this.scanStep({
@@ -623,7 +624,11 @@ export class RedisStoreService {
     entry: Entry,
     options?: SetOptions
   ): Promise<void> {
-    const { client, defaultTTL, storeKey, useHashmap } = this;
+    const { client, configProvider, dataModuleName, storeKey, useHashmap } =
+      this;
+    const { defaultTTL } = configProvider.config.data[
+      dataModuleName
+    ] as AppConfigDataNoSQL;
     const { keepTTL, transactionId, ttl } = options || ({} as SetOptions);
     const actualTTL = keepTTL ? undefined : ttl || defaultTTL;
     const key = useHashmap ? storeKey : this.getFullKey(handle);
@@ -692,7 +697,8 @@ export class RedisStoreService {
     try {
       result = await run(transactionId);
     } catch (error) {
-      this.abortTransaction(transactionId);
+      // the queued commands are only sent to the server on exec, so dropping them discards the transaction
+      delete this.transactions[transactionId];
       throw error;
     }
     await this.endTransaction(transactionId);

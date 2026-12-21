@@ -71,6 +71,7 @@ Whether you're coding by hand or using AI, you get to focus on building your pro
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@node-c/core`            | Shared definitions, the base data and domain entity services, utilities (`getNested`, `setNested`, `loadDynamicModules`, ...), app startup, config and logging. |
 | `@node-c/api-http`        | HTTP API module base, middlewares (CORS, request logging, authorization), access control and error handling.                                                    |
+| `@node-c/api-common`      | `APIEntityBase`, the entity DTOs, the validation pipe and the token authorization service that the API packages share.                                          |
 | `@node-c/api-rest`        | `RESTAPIEntityController` - default CRUD routes with DTO validation.                                                                                            |
 | `@node-c/domain-iam`      | Authentication (local, OAuth2, federated, passthrough), tokens, users and the permissions system (`IAMAuthorizationService`).                                   |
 | `@node-c/domain-iam-okta` | Okta authentication for `domain-iam`.                                                                                                                           |

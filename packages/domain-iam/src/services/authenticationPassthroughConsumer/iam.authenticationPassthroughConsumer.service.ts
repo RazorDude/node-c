@@ -1,8 +1,6 @@
 import {
   AppConfigDomainIAM,
-  AppConfigDomainIAMAuthenticationStep,
-  ConfigProviderService,
-  LoggerService
+  AppConfigDomainIAMAuthenticationStep
 } from '@node-c/core';
 
 import ld from 'lodash';
@@ -30,15 +28,6 @@ export abstract class IAMAuthenticationPassthroughConsumerService<
   CompleteContext extends object,
   InitiateContext extends object
 > extends IAMAuthenticationConsumerService<CompleteContext, InitiateContext> {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    moduleName: string,
-    serviceName: string
-  ) {
-    super(configProvider, logger, moduleName, serviceName);
-  }
-
   async complete(
     data: IAMAuthenticationPassthroughConsumerCompleteData,
     options: IAMAuthenticationPassthroughConsumerCompleteOptions<CompleteContext>

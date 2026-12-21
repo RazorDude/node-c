@@ -29,8 +29,8 @@ anonymousAccessRoutes: { '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.
 ```typescript
 @Injectable()
 export class DomainAuthenticationUserLocalConsumerService extends IAMAuthenticationUserLocalConsumerService<UserFields, UserFields> {
-  constructor(configProvider: ConfigProviderService, logger: LoggerService, @Inject(CoreConstants.DOMAIN_MODULE_NAME) moduleName: string) {
-    super(configProvider, logger, moduleName, 'userLocal');
+  constructor() {
+    super('userLocal');
   }
 }
 ```

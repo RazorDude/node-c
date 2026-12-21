@@ -351,7 +351,8 @@ describe('TOTP MFA - enrollment, login, recovery codes and the auth mock authent
     expect(statuses).toEqual([HttpStatus.OK, HttpStatus.BAD_REQUEST]);
   });
   it('should log user 0 in with Okta and with the generic OAuth2 login without TOTP, since MFA is only part of the userLocal login', async () => {
-    for (const authType of ['okta', 'oauth2']) {
+    const authTypes = ['okta', 'oauth2'];
+    for (const authType of authTypes) {
       const callbackUrl = await authorizeWithAuthMock(
         TOTP_USER_EMAIL,
         authType

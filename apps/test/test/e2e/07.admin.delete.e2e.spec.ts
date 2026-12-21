@@ -22,7 +22,6 @@ import {
   connectToRedisSentinel,
   deleteStoredCourseBookmarks,
   findAllCourseIds,
-  findAllUserLoginLogs,
   findCourse,
   findCourseAuditLogs,
   getCourseBookmarksTTL,
@@ -50,7 +49,22 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
   let sentinelClient: Redis;
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
-    adminLoginLogs = await findAllUserLoginLogs(adminAccessToken);
+    const adminLoginLogsResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    if (adminLoginLogsResponse.status !== HttpStatus.OK) {
+      throw new Error(
+        `Failed to find the login logs of the admin user: status ${adminLoginLogsResponse.status}.`
+      );
+    }
+    adminLoginLogs = (await adminLoginLogsResponse.json()).result.items;
     client = await connectToCacheHashmap();
     clusterClient = await connectToRedisCluster();
     sentinelClient = await connectToRedisSentinel();
@@ -101,7 +115,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     });
     expect(await getCourseBookmarksTTL(client, userId)).toBeGreaterThan(3500);
   });
-  // throw a not found error when trying to delete users, since the delete route is not enabled in the users controller
   it('should throw a not found error when trying to delete users, since the delete route is not enabled in the users controller', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?findAll=true`,
@@ -148,7 +161,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       dataPreDeleteBody.result.items
     );
   });
-  // throw an error when trying to delete login logs of the admin user (not implemented for ClickHouse)
   it('should throw an error when trying to delete login logs of the admin user (not implemented for ClickHouse)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
@@ -184,7 +196,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const dataPostDeleteBody = await dataPostDelete.json();
     expect(dataPostDeleteBody.result.items).toEqual(adminLoginLogs);
   });
-  // delete courses in the DB - filter by id
   it('should delete courses in the DB - filter by id', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -232,7 +243,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     // the deleted course was the first one, so the rest should remain the same
     expect(dataPostDeleteBody.result.items).toEqual(preItems.slice(1));
   });
-  // throw an error when trying to delete courses in the DB without filters
   it('should throw an error when trying to delete courses in the DB without filters', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -279,7 +289,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       dataPreDeleteBody.result.items
     );
   });
-  // delete courses in the DB - filter by id + other fields (all filtering options from find)
   it('should delete courses in the DB - filter by id + other fields (all filtering options from find)', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -295,11 +304,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const preItems: TestCourse[] = dataPreDeleteBody.result.items;
     const firstCourse = preItems[0];
     const firstCourseTypeId = firstCourse.courseTypeId;
-    const secondCourseTypeId = (
-      preItems.find(
-        (item) => item.courseTypeId !== firstCourse.courseTypeId
-      ) as TestCourse
-    ).courseTypeId;
+    let secondCourseTypeId = firstCourseTypeId;
+    for (const item of preItems) {
+      if (item.courseTypeId !== firstCourseTypeId) {
+        secondCourseTypeId = item.courseTypeId;
+        break;
+      }
+    }
+    expect(secondCourseTypeId).not.toEqual(firstCourseTypeId);
     const courseTypeIds = [firstCourseTypeId, secondCourseTypeId];
     const courseTypeIdsMap = new Map<number, boolean>([
       [firstCourseTypeId, true],
@@ -374,7 +386,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     }
     expect(dataPostDeleteBody.result.items).toEqual(expectedPostItems);
   });
-  // delete courses in the DB - filter by id + a field of a relation (shallow)
   it('should delete courses in the DB - filter by id + a field of a relation (shallow)', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -455,7 +466,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     }
     expect(dataPostDeleteBody.result.items).toEqual(expectedPostItems);
   });
-  // delete courses in the DB - filter by id + a field of a relation (deep)
   it('should delete courses in the DB - filter by id + a field of a relation (deep)', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -527,7 +537,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     }
     expect(dataPostDeleteBody.result.items).toEqual(expectedPostItems);
   });
-  // not delete any courses in the DB due to inner join filters - filter by id + a field of a relation (deep)
   it('should not delete any courses in the DB due to inner join filters - filter by id + a field of a relation (deep)', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -575,7 +584,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const dataPostDeleteBody = await dataPostDelete.json();
     expect(dataPostDeleteBody.result.items).toEqual(preItems);
   });
-  // delete courses in the cache - filter by id
   it('should delete courses in the cache - filter by id', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -635,7 +643,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       expect(item).toEqual(preItemsById.get(item.id));
     }
   });
-  // throw an error when trying to delete courses in the cache without an id filter
   it('should throw an error when trying to delete courses in the cache without an id filter', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -670,7 +677,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     expect(responseBody.statusCode).toEqual(400);
     expect(responseBody).toHaveProperty('error');
     expect(responseBody.error).toEqual(
-      '[RedisRepositoryService course][Find Error]: The primary key field id is required when requirePrimaryKeys is set to true.'
+      '[RedisEntityRepositoryServicecourse][Find Error]: The primary key field id is required when requirePrimaryKeys is set to true.'
     );
     const dataPostDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -687,7 +694,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       dataPreDeleteBody.result.items
     );
   });
-  // delete courses in the cache - filter by id + simple field
   it('should delete courses in the cache - filter by id + simple field', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -988,7 +994,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     );
     expect(status).toEqual(HttpStatus.BAD_REQUEST);
     expect(body.error).toEqual(
-      "[RedisRepositoryService courseBookmark][Delete Error]: The value at library.bookmarks isn't an array."
+      "[RedisEntityRepositoryServicecourseBookmark][Delete Error]: The value at library.bookmarks isn't an array."
     );
     expect(await getStoredCourseBookmarks(client, nonArrayUserId)).toEqual(
       storedValue
@@ -1112,7 +1118,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       );
       const rawClient =
         topology === TestRedisTopology.Cluster ? clusterClient : sentinelClient;
-      for (const id of [1001, 1002, 1003, 1004]) {
+      const courseIds = [1001, 1002, 1003, 1004];
+      for (const id of courseIds) {
         const exists = useHashmap
           ? await rawClient.hexists(storeKeyPrefix, `course-${id}`)
           : await rawClient.exists(`${storeKeyPrefix}-course-${id}`);
@@ -1150,7 +1157,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     await switchMasterPromise;
     sentinelCommandClient.disconnect();
     sentinelSubscriber.disconnect();
-    for (const dataServiceName of ['cacheSentinel', 'cacheSentinelHashmap']) {
+    const dataServiceNames = ['cacheSentinel', 'cacheSentinelHashmap'];
+    for (const dataServiceName of dataServiceNames) {
       // the clients reconnect to the new primary once the old one drops their connections
       let status = 0;
       for (let attempt = 0; attempt < 20; attempt++) {

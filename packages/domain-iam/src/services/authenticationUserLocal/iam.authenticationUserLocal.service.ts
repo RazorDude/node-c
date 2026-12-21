@@ -3,9 +3,7 @@ import crypto from 'node:crypto';
 import {
   AppConfigDomainIAM,
   AppConfigDomainIAMAuthenticationStep,
-  ApplicationError,
-  ConfigProviderService,
-  LoggerService
+  ApplicationError
 } from '@node-c/core';
 
 import ld from 'lodash';
@@ -33,17 +31,13 @@ export class IAMAuthenticationUserLocalService<
   CompleteContext extends object,
   InitiateContext extends object
 > extends IAMAuthenticationService<CompleteContext, InitiateContext> {
-  // oxlint-disable-next-line eslint/max-params -- DI in constructor.
   constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    moduleName: string,
     serviceName: string,
     protected mfaServices?: Partial<
       Record<IAMMFAType, IAMMFAService<object, object>>
     >
   ) {
-    super(configProvider, logger, moduleName, serviceName);
+    super(serviceName);
     this.isLocal = true;
   }
 

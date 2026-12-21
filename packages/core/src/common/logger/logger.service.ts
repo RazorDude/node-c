@@ -42,6 +42,12 @@ export class LoggerService extends NestjsPino.Logger {
     super(logger, params);
   }
 
+  // pino-http binds reqId to the request's child logger only with quietReqLogger
+  getRequestId(): string | undefined {
+    const { reqId } = this.logger.logger.bindings();
+    return typeof reqId === 'string' ? reqId : undefined;
+  }
+
   info(...args: unknown[]): void {
     this.logger.info.apply(this, args as [unknown, string, ...unknown[]]);
   }

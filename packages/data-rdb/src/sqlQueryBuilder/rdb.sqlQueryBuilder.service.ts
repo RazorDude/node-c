@@ -8,7 +8,6 @@ import {
   DataOrderByDirection,
   DataSelectOperator,
   GenericObject,
-  LoggerService,
   RDBType
 } from '@node-c/core';
 
@@ -88,38 +87,15 @@ export class SQLQueryBuilderService {
     [DataSelectOperator.Or]: DataSelectOperator.Or
   };
 
+  @Inject(ConfigProviderService)
+  public configProvider: ConfigProviderService;
+  @Inject(CoreConstants.DATA_MODULE_NAME)
+  public dataModuleName: string;
+
   constructor(
-    public configProvider: ConfigProviderService,
     @Inject(Constants.SQL_BUILDER_DB_CONFIG_PATH)
-    public dbConfigPath: string,
-    @Inject(CoreConstants.DATA_MODULE_NAME)
-    public dataModuleName: string,
-    public logger: LoggerService
-  ) {
-    const { type }: { type: string } = ld.get(configProvider, dbConfigPath);
-    this.dbType = type;
-    if (
-      type === RDBType.Aurora ||
-      type === RDBType.ClickHouse ||
-      type === RDBType.MySQL
-    ) {
-      this.columnQuotesSymbol = '`';
-      this.iLikeSupported = false;
-      this.returningSupported = false;
-    } else if (type === RDBType.PG) {
-      this.columnQuotesSymbol = '"';
-      this.iLikeSupported = true;
-      this.returningSupported = true;
-    } else if (type === RDBType.SQLite) {
-      this.columnQuotesSymbol = '"';
-      this.iLikeSupported = false;
-      this.returningSupported = false;
-    } else {
-      throw new ApplicationError(
-        `[SQLQueryBuilderService][${dataModuleName}]: Unsupported RDB type "${type}".`
-      );
-    }
-  }
+    public dbConfigPath: string
+  ) {}
 
   protected applyIncludeJoins<Entity>(
     ormQueryBuilder: OrmSelectQueryBuilder<Entity>,
@@ -218,7 +194,7 @@ export class SQLQueryBuilderService {
       withDeletedPerRelation
     } = options;
     const cqs = this.columnQuotesSymbol;
-    const where = { ...(optWhere || {}) };
+    const where = { ...optWhere };
     if ('withDeleted' in ormQueryBuilder) {
       if (withDeleted) {
         ormQueryBuilder.withDeleted();
@@ -473,6 +449,34 @@ export class SQLQueryBuilderService {
       params: { [paramName]: parsedInnerValue },
       query: `${fieldString} ${isNot ? sqlOperator.negated : sqlOperator.operator} :${paramName}`
     };
+  }
+
+  // the config comes through property injection, which runs after the constructor
+  onModuleInit(): void {
+    const { configProvider, dataModuleName, dbConfigPath } = this;
+    const { type }: { type: string } = ld.get(configProvider, dbConfigPath);
+    this.dbType = type;
+    if (
+      type === RDBType.Aurora ||
+      type === RDBType.ClickHouse ||
+      type === RDBType.MySQL
+    ) {
+      this.columnQuotesSymbol = '`';
+      this.iLikeSupported = false;
+      this.returningSupported = false;
+    } else if (type === RDBType.PG) {
+      this.columnQuotesSymbol = '"';
+      this.iLikeSupported = true;
+      this.returningSupported = true;
+    } else if (type === RDBType.SQLite) {
+      this.columnQuotesSymbol = '"';
+      this.iLikeSupported = false;
+      this.returningSupported = false;
+    } else {
+      throw new ApplicationError(
+        `[SQLQueryBuilderService][${dataModuleName}]: Unsupported RDB type "${type}".`
+      );
+    }
   }
 
   protected parseArrayOfFilters(
@@ -791,7 +795,7 @@ export class SQLQueryBuilderService {
       const innerQuery = fieldWhereData.query;
       parsedFilterItem.params = {
         ...parsedFilterItem.params,
-        ...(fieldWhereData.params || {})
+        ...fieldWhereData.params
       };
       if (parsedValueCount > 0) {
         parsedFilterItem.query += mode.isOr ? ' or ' : ' and ';
@@ -910,7 +914,7 @@ export class SQLQueryBuilderService {
     const { allowedInclude, throwErrorOnForbiddenInclude } = options;
     const { currentInclude, newIncludeItems, unparsedInclude } = data;
     const allowedIncludeMap: GenericObject<boolean> = {};
-    const resultInclude: IncludeItems = { ...(currentInclude || {}) };
+    const resultInclude: IncludeItems = { ...currentInclude };
     allowedInclude.forEach((allowedIncludeItem) => {
       let currentParent = '';
       allowedIncludeItem.split('.').forEach((innerItem) => {

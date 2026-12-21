@@ -2,10 +2,8 @@ import {
   AppConfigDomainIAM,
   AppConfigDomainIAMAuthenticationStep,
   ApplicationError,
-  ConfigProviderService,
   GenericObject,
   HttpMethod,
-  LoggerService,
   httpRequest
 } from '@node-c/core';
 
@@ -36,13 +34,8 @@ export class IAMAuthenticationConsumerService<
   CompleteContext extends object,
   InitiateContext extends object
 > extends IAMAuthenticationService<CompleteContext, InitiateContext> {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    moduleName: string,
-    serviceName: string
-  ) {
-    super(configProvider, logger, moduleName, serviceName);
+  constructor(serviceName: string) {
+    super(serviceName);
     this.isLocal = false;
   }
 

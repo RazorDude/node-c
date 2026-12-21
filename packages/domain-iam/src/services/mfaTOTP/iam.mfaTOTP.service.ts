@@ -1,13 +1,7 @@
 /* oxlint-disable eslint/require-await -- The interface methods are async, but this implementation has no async work. */
 import * as crypto from 'node:crypto';
 
-import {
-  AppConfigDomainIAM,
-  ConfigProviderService,
-  LoggerService,
-  base32Encode,
-  getNested
-} from '@node-c/core';
+import { AppConfigDomainIAM, base32Encode, getNested } from '@node-c/core';
 
 import { IAMMFAService } from '../mfa/iam.mfa.service.js';
 
@@ -44,21 +38,15 @@ export class IAMMFATOTPService<
   protected static readonly RECOVERY_CODE_LENGTH_IN_BYTES = 8;
   protected static readonly SECRET_LENGTH_IN_BYTES = 20;
 
-  protected settings: IAMMFATOTPSettings;
   userSecretFields = [
     'mfaTOTPLastUsedStep',
     'mfaTOTPRecoveryCodes',
     'mfaTOTPSecret'
   ];
 
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    moduleName: string
-  ) {
-    super(configProvider, logger, moduleName);
-    this.settings = (
-      configProvider.config.domain[moduleName] as AppConfigDomainIAM
+  protected get settings(): IAMMFATOTPSettings {
+    return (
+      this.configProvider.config.domain[this.moduleName] as AppConfigDomainIAM
     ).mfaServiceSettings!.totp!;
   }
 

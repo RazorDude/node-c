@@ -9,26 +9,16 @@ import {
 } from '@nestjs/common';
 import { ModuleRef, Reflector } from '@nestjs/core';
 
-import {
-  GenericObject,
-  LoggerService,
-  Constants as NodeCCoreConstants,
-  setNested
-} from '@node-c/core';
+import { APIAccessControlBase } from '@node-c/api-common';
+import { setNested } from '@node-c/core';
 import {
   IAMAuthorizationService,
-  IAMUserWithPermissionsData,
-  Constants as NodeCDomainIAMConstants
+  IAMUserWithPermissionsData
 } from '@node-c/domain-iam';
 
 import { Observable, map } from 'rxjs';
 
 import { RequestWithLocals } from '../common/definitions/common.definitions.js';
-import { AccessControlContextValue } from '../decorators/http.decorators.accessControl.definitions.js';
-import {
-  AccessControlContext,
-  AccessControlResource
-} from '../decorators/http.decorators.accessControl.js';
 
 /**
  * Access control interceptor - used for both role-based and fine-grained access control.
@@ -36,56 +26,12 @@ import {
 @Injectable()
 export class HTTPAccessControlInterceptor<
   User extends IAMUserWithPermissionsData<unknown, unknown>
-> implements NestInterceptor {
-  constructor(
-    protected logger: LoggerService,
-    protected moduleRef: ModuleRef,
-    protected reflector: Reflector
-  ) {}
-
-  // Moved to a separate method to reducle cognitive complexity.
-  protected getModuleName(): string | undefined {
-    const { moduleRef } = this;
-    let accessControlModuleName: string | undefined;
-    try {
-      accessControlModuleName = moduleRef.get(
-        NodeCDomainIAMConstants.ACCESS_CONTROL_MODULE_NAME
-      );
-    } catch {
-      // moduleRef.get throws when the API module doesn't provide its own access control module name
-    }
-    return (
-      accessControlModuleName ||
-      moduleRef.get(NodeCCoreConstants.API_MODULE_NAME)
-    );
-  }
-
-  // Moved to a separate method to reducle cognitive complexity.
-  protected getResourceData(context: ExecutionContext): {
-    resource: string;
-    resourceContext: string;
-  } {
-    const { reflector } = this;
-    const contextClass = context.getClass();
-    const contextHandler = context.getHandler();
-    const resource = reflector.get(AccessControlResource, contextHandler);
-    // undefined when the controller has no AccessControlContext decorator
-    const resourceContextData = reflector.get<
-      AccessControlContextValue | undefined
-    >(AccessControlContext.KEY, contextClass);
-    if (typeof resourceContextData === 'string') {
-      return {
-        resource: resource || contextHandler.name,
-        resourceContext: resourceContextData || contextClass.name
-      };
-    }
-    return {
-      resource:
-        resource ||
-        resourceContextData?.resourceMap[contextHandler.name] ||
-        contextHandler.name,
-      resourceContext: resourceContextData?.context || contextClass.name
-    };
+>
+  extends APIAccessControlBase
+  implements NestInterceptor
+{
+  constructor(moduleRef: ModuleRef, reflector: Reflector) {
+    super(moduleRef, reflector);
   }
 
   async intercept(
@@ -137,7 +83,7 @@ export class HTTPAccessControlInterceptor<
         query: req.query
       },
       user,
-      { ...accessControlOptions, logger }
+      accessControlOptions
     );
     if (!hasAccess) {
       logger.error(
@@ -150,27 +96,12 @@ export class HTTPAccessControlInterceptor<
         removeNestedFieldEscapeSign: true
       });
     }
-    return next.handle().pipe(
-      map((data?: unknown) => {
-        if (
-          typeof data === 'undefined' ||
-          data === null ||
-          typeof data !== 'object' ||
-          data instanceof Date
-        ) {
-          return data;
-        }
-        const actualData = data as GenericObject;
-        const { outputDataToBeMutated } =
-          IAMAuthorizationService.processOutputData(
-            usedPermissions,
-            actualData
-          );
-        for (const key in outputDataToBeMutated) {
-          setNested(actualData, key, outputDataToBeMutated[key]);
-        }
-        return actualData;
-      })
-    );
+    return next
+      .handle()
+      .pipe(
+        map((data?: unknown) =>
+          IAMAuthorizationService.filterOutputData(usedPermissions, data)
+        )
+      );
   }
 }

@@ -16,6 +16,11 @@ import type {
   DataUpdateResult
 } from '../../data/entityService/data.entity.service.definitions.js';
 
+export enum DomainActionSource {
+  System = 'system',
+  User = 'user'
+}
+
 export interface DomainBaseAdditionalServiceOptionsOverrides {
   filterByFirstServiceResultFields?: GenericObject<string>;
   returnData?: boolean;
@@ -49,17 +54,25 @@ export interface DomainBaseOptionsWithSearchData<
   };
 }
 
+// a type, and not an interface, so that it fits the GenericObject of the data private options
+export type DomainBasePrivateOptions = {
+  requestId?: string;
+  source?: DomainActionSource;
+  userId?: number | string;
+};
+
 export interface DomainBaseResult<Result> {
   result: Result;
   resultsByService?: GenericObject<Result | undefined>;
 }
 
-export type DomainBulkCreatePrivateOptions = DataBulkCreatePrivateOptions;
-
 export type DomainBulkCreateData<Entity> = Partial<Entity>[];
 
 export type DomainBulkCreateOptions<Options = object> =
   DomainBaseOptions<Options>;
+
+export type DomainBulkCreatePrivateOptions = DataBulkCreatePrivateOptions &
+  DomainBasePrivateOptions;
 
 export type DomainBulkCreateResult<Entity> = DomainBaseResult<Entity[]>;
 
@@ -67,14 +80,23 @@ export type DomainCreateData<Entity> = Partial<Entity>;
 
 export type DomainCreateOptions<Options = object> = DomainBaseOptions<Options>;
 
-export type DomainCreatePrivateOptions = DataCreatePrivateOptions;
+export type DomainCreatePrivateOptions = DataCreatePrivateOptions &
+  DomainBasePrivateOptions;
 
 export type DomainCreateResult<Entity> = DomainBaseResult<Entity>;
+
+export enum DomainDataEntityServiceType {
+  All = 'all',
+  Main = 'main'
+}
+
+export type DomainDataServicesKey = DomainDataEntityServiceType | string;
 
 export type DomainDeleteOptions<Options = object> = Options &
   DomainBaseOptions<DataDeleteOptions>;
 
-export type DomainDeletePrivateOptions = DataDeletePrivateOptions;
+export type DomainDeletePrivateOptions = DataDeletePrivateOptions &
+  DomainBasePrivateOptions;
 
 export type DomainDeleteResult<Entity> = DomainBaseResult<
   DataDeleteResult<Entity>
@@ -90,7 +112,8 @@ export type DomainFindOneOptions<Options = object> = Options &
   DomainBaseOptions<DataFindOneOptions> &
   DomainBaseOptionsWithSearchData<DomainCreateOptions>;
 
-export type DomainFindOnePrivateOptions = DataFindOnePrivateOptions;
+export type DomainFindOnePrivateOptions = DataFindOnePrivateOptions &
+  DomainBasePrivateOptions;
 
 export type DomainFindOneResult<Entity> = DomainBaseResult<Entity | null>;
 
@@ -98,7 +121,8 @@ export type DomainFindOptions<Options = object> = Options &
   DomainBaseOptions<DataFindOptions> &
   DomainBaseOptionsWithSearchData<DomainBulkCreateOptions>;
 
-export type DomainFindPrivateOptions = DataFindPrivateOptions;
+export type DomainFindPrivateOptions = DataFindPrivateOptions &
+  DomainBasePrivateOptions;
 
 export type DomainFindResult<Entity> = DomainBaseResult<
   DataFindResults<Entity>
@@ -113,28 +137,12 @@ export enum DomainMethod {
   Update = 'update'
 }
 
-export const DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS: DomainMethod[] = [
-  DomainMethod.BulkCreate,
-  DomainMethod.Create,
-  DomainMethod.Delete,
-  DomainMethod.Find,
-  DomainMethod.FindOne,
-  DomainMethod.Update
-];
-
-export enum DomainDataEntityServiceType {
-  All = 'all',
-  Main = 'main'
-}
-
-export type DomainDataServicesKey = DomainDataEntityServiceType | string;
-
 export interface DomainRunMethodInAdditionalServicesOptions<Options> {
   firstServiceResult?: unknown;
   hasFirstServiceResult: boolean;
-  methodArgs?: unknown[];
+  methodArgs: unknown[];
   methodName: string;
-  optionsArgIndex?: number;
+  optionsArgIndex: number;
   optionsOverridesByService?: GenericObject<
     (Partial<Options> & DomainBaseAdditionalServiceOptionsOverrides) | undefined
   >;
@@ -145,7 +153,8 @@ export type DomainUpdateData<Entity> = Partial<Entity>;
 export type DomainUpdateOptions<Options = object> = Options &
   DomainBaseOptions<DataUpdateOptions>;
 
-export type DomainUpdatePrivateOptions = DataUpdatePrivateOptions;
+export type DomainUpdatePrivateOptions = DataUpdatePrivateOptions &
+  DomainBasePrivateOptions;
 
 export type DomainUpdateResult<Entity> = DomainBaseResult<
   DataUpdateResult<Entity>

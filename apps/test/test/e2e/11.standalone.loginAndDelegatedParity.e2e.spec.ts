@@ -26,6 +26,17 @@ import {
   signTestToken
 } from './common/e2e.common.js';
 
+function logInThroughStandaloneAPI(
+  email: string,
+  password: string
+): Promise<Response> {
+  return fetch(`${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/userLocal`, {
+    body: JSON.stringify({ auth: { password }, filters: { email } }),
+    headers: { 'content-type': 'application/json' },
+    method: HttpMethod.POST
+  });
+}
+
 // The standalone API logs users in itself, against the same users as the SSO app, and signs its own tokens with its
 // own secrets. These tests cover its login and check that it returns the same results as the delegated API - the data
 // and domain behaviour itself is covered by the earlier files.
@@ -39,7 +50,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
     user0AccessToken = await loginUser('user0@node-c.com', 'User0Password');
   });
-  // log the admin user in through the standalone API
   it('should log the admin user in through the standalone API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/userLocal`,
@@ -59,7 +69,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody).toHaveProperty('refreshToken');
     adminStandaloneAccessToken = responseBody.accessToken;
   });
-  // log user 0 in through the standalone API
   it('should log user 0 in through the standalone API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/userLocal`,
@@ -79,7 +88,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody).toHaveProperty('refreshToken');
     user0StandaloneAccessToken = responseBody.accessToken;
   });
-  // throw a bad request error when logging in through the standalone API without the auth field (invalid body vs dto)
   it('should throw a bad request error when logging in through the standalone API without the auth field (invalid body vs dto)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/userLocal`,
@@ -99,7 +107,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     );
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to log in through the standalone API with a wrong password
   it('should fail to log in through the standalone API with a wrong password', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/userLocal`,
@@ -118,7 +125,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to log in through the standalone API with an email that doesn't exist
   it("should fail to log in through the standalone API with an email that doesn't exist", async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/userLocal`,
@@ -137,14 +143,13 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // return an empty 401 when calling a non-anonymous route of the standalone API without an access token
   it('should return an error with status 401 when calling the standalone API without an access token', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
-  // return an empty 401 when calling the standalone API with a token issued by the SSO app - it uses its own secrets
+  // the standalone API signs its tokens with its own secrets
   it('should return an error with status 401 when calling the standalone API with an access token issued by the SSO app', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`,
@@ -344,7 +349,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(accessTokenPayload.exp - accessTokenPayload.iat).toEqual(120);
     expect(refreshTokenPayload.exp - refreshTokenPayload.iat).toEqual(7200);
   });
-  // find all courses as the admin user - the same as in the delegated API
   it('should find all courses as the admin user, the same as the delegated API', async () => {
     const query = '?findAll=true&orderBy[id]=asc';
     const standaloneResponse = await requestCourses(
@@ -363,7 +367,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
       delegatedResponse.body.result
     );
   });
-  // find one course as the admin user - the same as in the delegated API
   it('should find one course as the admin user, the same as the delegated API', async () => {
     // course 2 isn't deleted by the earlier files
     const standaloneResponse = await requestCourses(
@@ -382,7 +385,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
       delegatedResponse.body.result
     );
   });
-  // find courses as user 0 - only the assigned ones, the same as in the delegated API
   it('should find only the assigned courses as user 0, the same as the delegated API', async () => {
     const standaloneResponse = await requestCourses(
       BASE_URL_COURSE_PLATFORM_STANDALONE,
@@ -400,7 +402,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
       delegatedResponse.body.result
     );
   });
-  // throw a forbidden error when user 0 tries to find a course that isn't assigned to them, the same as in the delegated API
   it("should throw a forbidden error when user 0 tries to find a course that isn't assigned to them, the same as the delegated API", async () => {
     // course 3 isn't free and isn't assigned to user 0
     const standaloneResponse = await requestCourses(
@@ -417,7 +418,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(standaloneResponse.body).not.toHaveProperty('result');
     expect(delegatedResponse.status).toEqual(HttpStatus.FORBIDDEN);
   });
-  // find the login logs of user 0 - the same as in the delegated API
   it('should find only the login logs of user 0, the same as the delegated API', async () => {
     const path = '/userLoginLogs?findAll=true&orderBy[datetime]=asc';
     const standaloneResponse = await fetch(
@@ -446,7 +446,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(standaloneResponseBody).toHaveProperty('result');
     expect(standaloneResponseBody.result).toEqual(delegatedResponseBody.result);
   });
-  // create a course through the standalone API - it's visible in the delegated API
   it('should create a course through the standalone API, visible in the delegated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`,
@@ -558,15 +557,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(createdUser.assignedRoles).toHaveLength(1);
     expect(createdUser.assignedRoles[0].id).toEqual(2);
   });
-  const logInThroughStandaloneAPI = (
-    email: string,
-    password: string
-  ): Promise<Response> =>
-    fetch(`${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/userLocal`, {
-      body: JSON.stringify({ auth: { password }, filters: { email } }),
-      headers: { 'content-type': 'application/json' },
-      method: HttpMethod.POST
-    });
   it('should create a user through the standalone API without returning its password fields, and log the user in with the password it was created with', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users`,
@@ -634,7 +624,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(newPasswordLoginResponse.status).toEqual(HttpStatus.CREATED);
     expect(await newPasswordLoginResponse.json()).toHaveProperty('accessToken');
   });
-  // update the created course through the standalone API - the change is visible in the delegated API
   it('should update a course through the standalone API, visible in the delegated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`,
@@ -666,7 +655,6 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
       'Test standalone course updated'
     );
   });
-  // delete the created course through the standalone API - it's no longer visible in the delegated API
   it('should delete a course through the standalone API, no longer visible in the delegated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`,

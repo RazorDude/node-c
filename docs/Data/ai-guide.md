@@ -10,7 +10,7 @@ Checklists for working with the data layer. See the [main AI guide](../ai-guide.
 | RDB find/update/delete, error mapping | `packages/data-rdb/src/entity/rdb.entity.service.ts` |
 | Option types (public and private) | `packages/core/src/data/entityService/data.entity.service.definitions.ts` |
 | ClickHouse query builder | `packages/data-clickhouse/src/ormQueryBuilder/clickhouse.selectQueryBuilder.ts` |
-| Redis lookups, schema handling | `packages/data-redis/src/repository/redis.repository.service.ts` |
+| Redis lookups, schema handling | `packages/data-redis/src/entityRepository/redis.entity.repository.service.ts` |
 | Redis keys, hashmap vs keys, TTL | `packages/data-redis/src/store/redis.store.service.ts` |
 | Datasource/ormconfig generation | `packages/core/src/common/configProvider/configProvider.service.ts` (`generateOrmconfig`) |
 | Entity examples (reference app) | `apps/test/src/data/db/entities/courses`, `apps/test/src/data/cache/entities/courses`, `apps/test/src/data/audit/entities/userLoginLogs` |
@@ -56,4 +56,5 @@ The data service encapsulates its repository, and the repository encapsulates th
 
 - Cached data isn't invalidated by direct database changes (seeds, SQL) - flush Valkey or wait for the TTL.
 - ClickHouse has no update or delete - a default delete route on ClickHouse data always fails.
+- A data entity service uses its data as its types describe it: an array in `bulkCreate` and an object in `create` and `update`. Don't add `Array.isArray` checks for shapes that the types exclude, and don't cast the result of `processObjectAllowedFields`, which returns the shape that it received.
 - Access control can change `include` and `filters` before they reach the data layer - check the permission's input rules when results differ from the request.

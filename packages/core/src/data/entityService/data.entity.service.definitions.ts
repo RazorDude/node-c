@@ -156,7 +156,6 @@ export interface DataUpdateResult<Item> {
 }
 
 export interface ProcessObjectAllowedFieldsOptions {
-  allowedFields: string[];
   isEnabled?: boolean;
   objectType: string;
 }

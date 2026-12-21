@@ -1,9 +1,7 @@
 /* oxlint-disable eslint/require-await -- Abstract methods */
 import {
   AppConfigDomainIAM,
-  AppConfigDomainIAMAuthenticationStep,
-  ConfigProviderService,
-  LoggerService
+  AppConfigDomainIAMAuthenticationStep
 } from '@node-c/core';
 
 import ld from 'lodash';
@@ -34,15 +32,6 @@ export class IAMAuthenticationOAuth2ConsumerService<
   CompleteContext extends object,
   InitiateContext extends object
 > extends IAMAuthenticationConsumerService<CompleteContext, InitiateContext> {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    moduleName: string,
-    serviceName: string
-  ) {
-    super(configProvider, logger, moduleName, serviceName);
-  }
-
   async complete(
     data: IAMAuthenticationOAuth2ConsumerCompleteData,
     options: IAMAuthenticationOAuth2ConsumerCompleteOptions<CompleteContext>

@@ -41,12 +41,12 @@ Turns the exports of an index file (`import * as FolderData from './entities/db.
 | Export name ends with | Goes into | Used by |
 |---|---|---|
 | `Controller` | `controllers` | HTTP API modules |
-| `Entity` | `entities` | TypeORM data modules, generated datasource files |
+| `EntitySchema` (or the deprecated `Entity`, which logs a warning) | `entities` | TypeORM data modules, generated datasource files |
 | `Module` | `modules` - `register(options)` is called if the class has it | data modules (entity modules) |
 | `Service` | `services` | domain modules, HTTP API modules |
 
 - Names starting with `base` are skipped.
-- Anything else (interfaces, constants, schemas like `DataCacheCourseSchema`) is ignored.
+- Anything else (interfaces, constants, schemas like `DataCacheCourseEntitySchema`) is ignored.
 - A controller or service with a static `injectionToken` is also registered under that token.
 - `options.moduleRegisterOptions` / `options.registerOptionsPerModule[exportName]` are passed to the modules' `register`.
 
@@ -66,4 +66,4 @@ An axios wrapper used for calls to other services (OAuth2 providers, other NodeC
 
 ---
 
-Previous: [HTTP API module](./http-module.md) · Next: [Defining entities](../Data/entities.md)
+Previous: [API common](./api-common.md) · Next: [Defining entities](../Data/entities.md)

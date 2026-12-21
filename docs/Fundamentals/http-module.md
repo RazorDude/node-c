@@ -33,8 +33,8 @@ export class APICoursePlatformDelegatedModule extends HTTPAPIModule {
     moduleName: 'coursePlatformDelegated', // config.api.<moduleName>
     providers: [
       { provide: NodeCDomainIAMConstants.ACCESS_CONTROL_MODULE_NAME, useValue: 'coursePlatform' },
-      { provide: NodeCAPIHTTPConstants.API_MODULE_AUTHORIZATION_SERVICE, useExisting: DomainIAMAuthorizationService },
-      { provide: NodeCAPIHTTPConstants.AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE, useExisting: DomainIAMAuthenticationManagerService },
+      { provide: NodeCAPICommonConstants.API_MODULE_AUTHORIZATION_SERVICE, useExisting: DomainIAMAuthorizationService },
+      { provide: NodeCAPICommonConstants.API_MODULE_AUTHENTICATION_MANAGER_SERVICE, useExisting: DomainIAMAuthenticationManagerService },
       { provide: NodeCAPIHTTPConstants.AUTHORIZATION_MIDDLEWARE_TOKEN_MANAGER_SERVICE, useExisting: DomainIAMTokenManagerService }
     ]
   };
@@ -45,6 +45,8 @@ APICoursePlatformDelegatedModule.register(APICoursePlatformDelegatedModule.modul
 ```
 
 Options: `folderData`, `moduleClass`, `moduleName`, `providers`, `controllers` (in addition to the ones in `folderData`), `exports`, `imports: { atStart, atEnd }`.
+
+`NodeCAPICommonConstants` are the `Constants` of `@node-c/api-common`, which holds the two IAM tokens that every API package uses. Only the token manager token comes from the `Constants` of `@node-c/api-http`. The module itself provides `APIAuthorizationService` of `@node-c/api-common`, which injects the two IAM services through these tokens and which the authorization middleware uses for the bearer tokens.
 
 - `ACCESS_CONTROL_MODULE_NAME` is the `moduleName` that permissions must use. Several API modules can share one (the reference app's three course platform APIs all use `coursePlatform`). Provide it in every API module with non-public routes: the interceptor falls back to the API module name only when the provider's value is empty, and a missing provider fails the lookup.
 - All three IAM providers are optional:
@@ -66,7 +68,7 @@ flowchart TD
   AU --> RT[Routing]
   RT --> AC[HTTPAccessControlInterceptor]
   AC --> EI[HTTPErrorInterceptor]
-  EI --> VP["Global ValidationPipe({ whitelist: true })<br/>for DTO-typed parameters"]
+  EI --> VP["UpdatableValidationPipe({ whitelist: true })<br/>for DTO-typed parameters"]
   VP --> H[Handler]
   AC -. exceptions .-> F[HttpExceptionFilter]
   RT -. 404 .-> F
@@ -81,10 +83,10 @@ flowchart TD
 | `HTTPAuthorizationMiddleware` | Anonymous routes, API keys and bearer tokens - see [Authentication](../Security/authentication.md) |
 | `HTTPAccessControlInterceptor` | Permissions - see [Access Control](../Security/access-control.md) |
 | `HTTPErrorInterceptor` | Errors thrown by the handler → `{ error, statusCode }` |
-| Global `ValidationPipe` | Validates and whitelists parameters typed with DTO classes |
+| `UpdatableValidationPipe` | Validates and whitelists parameters typed with DTO classes, with the options of `@RewriteValidationOptions` on a DTO class |
 | `HttpExceptionFilter` (global) | Everything else that's thrown (access control 403s, Nest's 404s, errors in other interceptors or pipes) → `{ error: message, statusCode }` |
 
-The interceptors are applied by `RESTAPIEntityController` with `@UseInterceptors(HTTPAccessControlInterceptor, HTTPErrorInterceptor)`. A controller that doesn't extend it must add them itself.
+The interceptors are applied by `RESTAPIEntityController` with `@UseInterceptors(HTTPAccessControlInterceptor, HTTPErrorInterceptor)`, and the pipe with `@UsePipes(UpdatableValidationPipe)`. A controller that doesn't extend it must add them itself. The HTTP API module doesn't register a global pipe, because Nest would apply it to every transport of the app, where it would run before the transport's own pipes.
 
 ## Config
 
@@ -92,11 +94,11 @@ The interceptors are applied by `RESTAPIEntityController` with `@UseInterceptors
 
 ## File uploads
 
-`@node-c/api-rest` exports an `UploadFileDto` (`contentType` - a valid MIME type - and `name`) for routes that accept file metadata, e.g. to create a signed upload URL. There's no built-in upload route or multipart handling.
+`@node-c/api-common` exports an `UploadFileDto` (`contentType` - a valid MIME type - and `name`) for routes that accept file metadata, e.g. to create a signed upload URL. There's no built-in upload route or multipart handling.
 
 > [!WARNING]
 > Every middleware runs for every route, **before routing** - so a request to a route that doesn't exist gets the authorization middleware's empty 401 (unless it has a valid token), not a 404.
 
 ---
 
-Previous: [Multiple data services](./multiple-data-services.md) · Next: [Core utilities](./core-utilities.md)
+Previous: [Multiple data services](./multiple-data-services.md) · Next: [API common](./api-common.md)

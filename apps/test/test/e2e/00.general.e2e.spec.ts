@@ -10,9 +10,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BASE_URL_SSO,
+  readEndToEndTestsEnv,
   runStartupVariant,
   sendRawHttpRequest
 } from './common/e2e.common.js';
+import { DataModuleVariant } from './scripts/startWithDataModuleVariant.definitions.js';
+import { RedisSchemaVariant } from './scripts/startWithRedisSchemaVariant.definitions.js';
 
 const SSO_PORT = 2081;
 
@@ -35,7 +38,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
   // TODO: make sure query params are ignored in the originalUrl
-  // throw a bad request error when trying to issue an access token without the auth field (invalid body vs dto)
   it('should throw a bad request error when trying to issue an access token without the auth field (invalid body vs dto)', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -54,7 +56,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     );
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // throw a bad request error when trying to issue an access token with an empty email filter (invalid body vs dto)
   it('should throw a bad request error when trying to issue an access token with an empty email filter (invalid body vs dto)', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -72,7 +73,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(responseBody.error).toContain('filters.email should not be empty');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // throw a bad request error when trying to issue an access token with a non-string password (invalid body vs dto)
   it('should throw a bad request error when trying to issue an access token with a non-string password (invalid body vs dto)', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -90,7 +90,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(responseBody.error).toContain('auth.password must be a string');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to issue an access token for an email that doesn't exist
   it("should fail to issue an access token for an email that doesn't exist", async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -108,7 +107,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to issue an access token for an existing email with a wrong password
   it('should fail to issue an access token for an existing email with a wrong password', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -126,7 +124,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to issue an access token for an existing email with another user's password
   it("should fail to issue an access token for an existing email with another user's password", async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -144,7 +141,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to issue an access token for an existing email without a password
   it('should fail to issue an access token for an existing email without a password', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -162,7 +158,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to issue an access token without an email filter
   it('should fail to issue an access token without an email filter', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -230,7 +225,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
         DATA_REDIS_SCHEMA_VARIANT_HOST: '127.0.0.1',
         DATA_REDIS_SCHEMA_VARIANT_MODULE_TYPE: 'NOSQL',
         DATA_REDIS_SCHEMA_VARIANT_PORT: '1',
-        REDIS_SCHEMA_VARIANT: 'isArrayWithoutInnerPrimary'
+        REDIS_SCHEMA_VARIANT: RedisSchemaVariant.IsArrayWithoutInnerPrimary
       },
       10000
     );
@@ -238,6 +233,46 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     expect(output).toContain(
       'At schema "schemaVariantItem": isArray schemas require at least one isInnerPrimary column.'
     );
+  }, 60000);
+  it('should keep the stored Redis entry when a save with the doNothing onConflict option finds it', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { exitCode, output } = await runStartupVariant(
+      'startWithRedisSchemaVariant',
+      {
+        DATA_REDIS_SCHEMA_VARIANT_HOST: envVars.DATA_CACHE_STANDALONE_HOST,
+        DATA_REDIS_SCHEMA_VARIANT_MODULE_TYPE: 'NOSQL',
+        DATA_REDIS_SCHEMA_VARIANT_PASSWORD:
+          envVars.DATA_CACHE_STANDALONE_PASSWORD,
+        DATA_REDIS_SCHEMA_VARIANT_PORT: envVars.DATA_CACHE_STANDALONE_PORT,
+        REDIS_SCHEMA_VARIANT: RedisSchemaVariant.DoNothingOnConflict
+      },
+      20000
+    );
+    expect(exitCode).toEqual(0);
+    expect(output).toContain('Kept item: {"id":1,"name":"first"}');
+  }, 60000);
+  it('should set the current date on the missing isCreationDate columns and on the isUpdateDate columns of the saved Redis entries, keep the creation date and move the update date on an update, and keep a given creation date', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { exitCode, output } = await runStartupVariant(
+      'startWithRedisSchemaVariant',
+      {
+        DATA_REDIS_SCHEMA_VARIANT_HOST: envVars.DATA_CACHE_STANDALONE_HOST,
+        DATA_REDIS_SCHEMA_VARIANT_MODULE_TYPE: 'NOSQL',
+        DATA_REDIS_SCHEMA_VARIANT_PASSWORD:
+          envVars.DATA_CACHE_STANDALONE_PASSWORD,
+        DATA_REDIS_SCHEMA_VARIANT_PORT: envVars.DATA_CACHE_STANDALONE_PORT,
+        REDIS_SCHEMA_VARIANT: RedisSchemaVariant.DateColumns
+      },
+      20000
+    );
+    expect(exitCode).toEqual(0);
+    expect(output).toContain(
+      'Created item has a creation date: true, update date equal to it: true'
+    );
+    expect(output).toContain(
+      'Updated item: second, creation date kept: true, update date moved forward: true'
+    );
+    expect(output).toContain('Given creation date: 2020-01-01T00:00:00.000Z');
   }, 60000);
   // the Redis store variants are in apps/test/test/e2e/scripts/startWithRedisStoreVariant.ts - none of them can connect
   it('should start when the Redis store fails to connect and failOnConnectionError is false', async () => {
@@ -299,9 +334,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
   // have no DB server
   it('should start when a data module fails to connect and failOnConnectionError is false, or when it makes no connection', async () => {
     const variants = [
-      'clickHouseContinue',
-      'postgresQueryBuilder',
-      'typeORMContinue'
+      DataModuleVariant.ClickHouseContinue,
+      DataModuleVariant.PostgresQueryBuilder,
+      DataModuleVariant.TypeORMContinue
     ];
     for (const i in variants) {
       const { exitCode } = await runStartupVariant(
@@ -321,7 +356,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     }
   }, 60000);
   it('should fail to start when a data module fails to connect and failOnConnectionError is true', async () => {
-    const variants = ['clickHouseFail', 'typeORMFail'];
+    const variants = [
+      DataModuleVariant.ClickHouseFail,
+      DataModuleVariant.TypeORMFail
+    ];
     for (const i in variants) {
       const { exitCode, output } = await runStartupVariant(
         'startWithDataModuleVariant',
@@ -340,6 +378,52 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       expect(output).toContain('ECONNREFUSED');
     }
   }, 60000);
+  it('should load the TypeORM entity schemas whose export names end with the deprecated "Entity", and warn about each of them', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { exitCode, output } = await runStartupVariant(
+      'startWithDataModuleVariant',
+      {
+        DATA_MODULE_VARIANT: DataModuleVariant.TypeORMDeprecatedEntityName,
+        DATA_VARIANT_DATABASE_NAME: envVars.DATA_DB_DATABASE_NAME,
+        DATA_VARIANT_HOST: envVars.DATA_DB_HOST,
+        DATA_VARIANT_MODULE_TYPE: envVars.DATA_DB_MODULE_TYPE,
+        DATA_VARIANT_PASSWORD: envVars.DATA_DB_PASSWORD,
+        DATA_VARIANT_PORT: envVars.DATA_DB_PORT,
+        DATA_VARIANT_USER: envVars.DATA_DB_USER
+      },
+      20000
+    );
+    expect(exitCode).toEqual(0);
+    expect(output).toContain(
+      '[loadDynamicModules]: The export name "DataModuleVariantItemEntity" ends with "Entity", which is deprecated.'
+    );
+    expect(output).not.toContain('No metadata');
+  }, 30000);
+  it('should store the ISO strings of the ClickHouse DateTime columns in UTC in the ClickHouse format, and keep the values that already have that format', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { exitCode, output } = await runStartupVariant(
+      'startWithDataModuleVariant',
+      {
+        DATA_MODULE_VARIANT: DataModuleVariant.ClickHouseDatetimes,
+        DATA_VARIANT_DATABASE_NAME: envVars.DATA_AUDIT_DATABASE_NAME,
+        DATA_VARIANT_HOST: envVars.DATA_AUDIT_HOST,
+        DATA_VARIANT_MODULE_TYPE: envVars.DATA_AUDIT_MODULE_TYPE,
+        DATA_VARIANT_PASSWORD: envVars.DATA_AUDIT_PASSWORD,
+        DATA_VARIANT_PORT: envVars.DATA_AUDIT_PORT,
+        DATA_VARIANT_USER: envVars.DATA_AUDIT_USER
+      },
+      20000
+    );
+    expect(exitCode).toEqual(0);
+    expect(output).toContain(
+      'Created login log datetime: 2026-03-04 03:06:07\n' +
+        'Created login log datetime: 2026-03-04 03:06:08\n'
+    );
+    expect(output).toContain(
+      'Found login log datetime: 2026-03-04 03:06:07\n' +
+        'Found login log datetime: 2026-03-04 03:06:08\n'
+    );
+  }, 30000);
   // the app variants are in apps/test/test/e2e/scripts/startWithAppVariant.ts
   it('should start the apps of the start options variants', async () => {
     // the apiAccessControl* and apiAuthorization* variants request their own API once, with an incomplete request pipeline

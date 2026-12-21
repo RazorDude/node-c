@@ -8,104 +8,94 @@ import {
   Patch,
   Post,
   Query,
-  Type,
+  Req,
   UseInterceptors,
-  ValidationPipe
+  UsePipes
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
 import {
+  APIEntityBase,
+  type APIEntityDtos,
+  APIEntityMethod,
+  BaseAdditionalServiceOptionsOverridesDto,
+  type BulkCreateBody,
+  BulkCreateDto,
+  type CreateBody,
+  CreateDto,
+  type DefaultDtos,
+  DeleteAdditionalServiceOptionsOverridesDto,
+  DeleteDto,
+  FindAdditionalServiceOptionsOverridesDto,
+  FindDto,
+  FindOneAdditionalServiceOptionsOverridesDto,
+  FindOneDto,
+  UpdatableValidationPipe,
+  UpdateAdditionalServiceOptionsOverridesDto,
+  type UpdateBody,
+  UpdateDto
+} from '@node-c/api-common';
+import {
   HTTPAccessControlInterceptor,
-  HTTPErrorInterceptor
+  HTTPErrorInterceptor,
+  type RequestWithLocals
 } from '@node-c/api-http';
 import {
   DataDefaultData,
+  DataEntityService,
+  DomainActionSource,
+  type DomainBasePrivateOptions,
   DomainBulkCreateResult,
   DomainCreateResult,
   type DomainDeleteOptions,
   DomainDeleteResult,
+  DomainEntityService,
   DomainEntityServiceDefaultData,
   type DomainFindOneOptions,
   DomainFindOneResult,
   type DomainFindOptions,
   DomainFindResult,
-  DomainUpdateResult,
-  GenericObject,
-  LoggerService
+  DomainUpdateResult
 } from '@node-c/core';
-
-import { UpdatableValidationPipe } from '../utils/updateableValidationPipe.utils.js';
-
-import { BaseAdditionalServiceOptionsOverridesDto } from './dto/base.dto.js';
-import {
-  BulkCreateDto as BaseBulkCreateDto,
-  BulkCreateDto
-} from './dto/bulkCreate.dto.js';
-import { CreateDto as BaseCreateDto, CreateDto } from './dto/create.dto.js';
-import {
-  DeleteDto as BaseDeleteDto,
-  DeleteAdditionalServiceOptionsOverridesDto,
-  DeleteDto
-} from './dto/delete.dto.js';
-import {
-  FindDto as BaseFindDto,
-  FindAdditionalServiceOptionsOverridesDto,
-  FindDto
-} from './dto/find.dto.js';
-import {
-  FindOneDto as BaseFindOneDto,
-  FindOneAdditionalServiceOptionsOverridesDto,
-  FindOneDto
-} from './dto/findOne.dto.js';
-import {
-  UpdateDto as BaseUpdateDto,
-  UpdateAdditionalServiceOptionsOverridesDto,
-  UpdateDto
-} from './dto/update.dto.js';
-import type {
-  BulkCreateBody,
-  CreateBody,
-  DefaultDomainEntityService,
-  UpdateBody
-} from './rest.entity.controller.definitions.js';
-import { DefaultDtos } from './rest.entity.controller.dto.definitions.js';
 
 // TODO: a middleware for converting string booleans to booleans
 // TODO: add the ability to specify which dataServices are exposed by the domainService and for which methods
 @UseInterceptors(HTTPAccessControlInterceptor, HTTPErrorInterceptor)
 export class RESTAPIEntityControllerWithoutDto<
   Entity,
-  EntityDomainService extends DefaultDomainEntityService<
+  EntityDomainService extends DomainEntityService<
     Entity,
+    DataEntityService<Entity, DataEntityServiceData>,
     DomainEntityServiceData,
+    Record<string, DataEntityService<Partial<Entity>, DataDefaultData<object>>>,
     DataEntityServiceData
   >,
   DomainEntityServiceData extends DomainEntityServiceDefaultData<Entity> =
     DomainEntityServiceDefaultData<Entity>,
   DataEntityServiceData extends DataDefaultData<Entity> =
     DataDefaultData<Entity>
+> extends APIEntityBase<
+  Entity,
+  EntityDomainService,
+  DomainEntityServiceData,
+  DataEntityServiceData
 > {
-  static allDefaultRoutes = [
-    'bulkCreate',
-    'create',
-    'count',
-    'delete',
-    'find',
-    'findOne',
-    'update'
-  ];
-  protected inUseDefaultRoutes: { [handlerName: string]: boolean };
-
-  constructor(
-    protected domainEntityService: EntityDomainService,
-    protected logger: LoggerService,
-    protected defaultRouteMethods?: string[]
-  ) {
-    this.refreshDefaultRoutes();
+  @Post('bulk')
+  async bulkCreate(
+    @Body() body: BulkCreateBody<Entity>,
+    @Req() req: RequestWithLocals<unknown>
+  ): Promise<DomainBulkCreateResult<Entity>> {
+    this.checkMethod(APIEntityMethod.BulkCreate);
+    const { data, ...options } = body;
+    return await this.domainEntityService.bulkCreate(
+      data,
+      options,
+      this.getPrivateOptions(req)
+    );
   }
 
-  protected checkRoute(handlerName: string): void {
-    if (!this.inUseDefaultRoutes[handlerName]) {
+  protected checkMethod(method: string): void {
+    if (!this.inUseDefaultMethods[method]) {
       throw new HttpException(
         { message: 'Not found', statusCode: HttpStatus.NOT_FOUND },
         HttpStatus.NOT_FOUND
@@ -113,95 +103,85 @@ export class RESTAPIEntityControllerWithoutDto<
     }
   }
 
-  public bulkCreate(
-    _body: BulkCreateBody<Entity>,
-    ..._args: unknown[]
-  ): Promise<DomainBulkCreateResult<Entity> | void>;
-  @Post('bulk')
-  async bulkCreate(
-    @Body() body: BulkCreateBody<Entity>
-  ): Promise<DomainBulkCreateResult<Entity>> {
-    this.checkRoute('bulkCreate');
-    const { data, ...options } = body;
-    return await this.domainEntityService.bulkCreate(data, options);
-  }
-
-  public create(
-    _body: CreateBody<Entity>,
-    ..._args: unknown[]
-  ): Promise<DomainCreateResult<Entity> | void>;
   @Post()
   async create(
-    @Body() body: CreateBody<Entity>
+    @Body() body: CreateBody<Entity>,
+    @Req() req: RequestWithLocals<unknown>
   ): Promise<DomainCreateResult<Entity>> {
-    this.checkRoute('create');
+    this.checkMethod(APIEntityMethod.Create);
     const { data, ...options } = body;
-    return await this.domainEntityService.create(data, options);
+    return await this.domainEntityService.create(
+      data,
+      options,
+      this.getPrivateOptions(req)
+    );
   }
 
-  public delete(
-    _body: DomainDeleteOptions,
-    ..._args: unknown[]
-  ): Promise<DomainDeleteResult<Entity> | void>;
   @Delete()
   async delete(
-    @Body() body: DomainDeleteOptions
+    @Body() body: DomainDeleteOptions,
+    @Req() req: RequestWithLocals<unknown>
   ): Promise<DomainDeleteResult<Entity>> {
-    this.checkRoute('delete');
-    return await this.domainEntityService.delete(body);
+    this.checkMethod(APIEntityMethod.Delete);
+    return await this.domainEntityService.delete(
+      body,
+      this.getPrivateOptions(req)
+    );
   }
 
-  public find(
-    _query: DomainFindOptions,
-    ..._args: unknown[]
-  ): Promise<DomainFindResult<Entity> | void>;
   @Get()
   async find(
-    @Query() query: DomainFindOptions
+    @Query() query: DomainFindOptions,
+    @Req() req: RequestWithLocals<unknown>
   ): Promise<DomainFindResult<Entity> | void> {
-    this.checkRoute('find');
-    return await this.domainEntityService.find(query);
+    this.checkMethod(APIEntityMethod.Find);
+    return await this.domainEntityService.find(
+      query,
+      this.getPrivateOptions(req)
+    );
   }
 
-  public findOne(
-    _id: number | string,
-    _query: Omit<DomainFindOneOptions, 'filters'> &
-      Partial<Pick<DomainFindOneOptions, 'filters'>>,
-    ..._args: unknown[]
-  ): Promise<DomainFindOneResult<Entity> | void>;
   @Get('/item/:id')
   async findOne(
     @Param('id') id: number | string,
-    @Query() query: Omit<DomainFindOneOptions, 'filters'> &
-      Partial<Pick<DomainFindOneOptions, 'filters'>>
+    @Query()
+    query: Omit<DomainFindOneOptions, 'filters'> &
+      Partial<Pick<DomainFindOneOptions, 'filters'>>,
+    @Req() req: RequestWithLocals<unknown>
   ): Promise<DomainFindOneResult<Entity> | void> {
-    this.checkRoute('findOne');
-    const filters = query.filters || {};
-    filters.id = id;
-    return await this.domainEntityService.findOne({ ...query, filters });
+    this.checkMethod(APIEntityMethod.FindOne);
+    return await this.domainEntityService.findOne(
+      { ...query, filters: { ...query.filters, id } },
+      this.getPrivateOptions(req)
+    );
   }
 
-  protected refreshDefaultRoutes(newDefaultRoutes?: string[]): void {
-    const defaultRouteMethods = newDefaultRoutes || this.defaultRouteMethods;
-    this.inUseDefaultRoutes = {};
-    if (Array.isArray(defaultRouteMethods)) {
-      defaultRouteMethods.forEach((item) => {
-        this.inUseDefaultRoutes[item] = true;
-      });
-    }
+  // the requests with an API key come from other systems, and the rest from users, including anonymous ones
+  protected getPrivateOptions(
+    req: RequestWithLocals<unknown>
+  ): DomainBasePrivateOptions {
+    const { id, locals } = req;
+    return {
+      requestId: typeof id === 'string' ? id : undefined,
+      source: locals?.isApiKeyRoute
+        ? DomainActionSource.System
+        : DomainActionSource.User,
+      userId: locals?.userId
+    };
   }
 
-  public update(
-    _body: UpdateBody<Entity>,
-    ..._args: unknown[]
-  ): Promise<DomainUpdateResult<Entity> | void>;
   @Patch()
   async update(
-    @Body() body: UpdateBody<Entity>
+    @Body() body: UpdateBody<Entity>,
+    @Req() req: RequestWithLocals<unknown>
   ): Promise<DomainUpdateResult<Entity>> {
-    this.checkRoute('update');
+    this.checkMethod(APIEntityMethod.Update);
     const { data, ...options } = body;
-    return await this.domainEntityService.update(data, options);
+    return await this.domainEntityService.update(
+      data,
+      options,
+      this.getPrivateOptions(req)
+    );
   }
 }
 
@@ -212,11 +192,14 @@ export class RESTAPIEntityControllerWithoutDto<
  *
  * At this point, it's a decade-old issue.
  */
+@UsePipes(UpdatableValidationPipe)
 export class RESTAPIEntityController<
   Entity,
-  EntityDomainService extends DefaultDomainEntityService<
+  EntityDomainService extends DomainEntityService<
     Entity,
+    DataEntityService<Entity, DataEntityServiceData>,
     DomainEntityServiceData,
+    Record<string, DataEntityService<Partial<Entity>, DataDefaultData<object>>>,
     DataEntityServiceData
   >,
   Dto extends DefaultDtos<Entity> = DefaultDtos<Entity>,
@@ -224,49 +207,26 @@ export class RESTAPIEntityController<
     DomainEntityServiceDefaultData<Entity>,
   DataEntityServiceData extends DataDefaultData<Entity> =
     DataDefaultData<Entity>
-> extends RESTAPIEntityControllerWithoutDto<Entity, EntityDomainService> {
+> extends RESTAPIEntityControllerWithoutDto<
+  Entity,
+  EntityDomainService,
+  DomainEntityServiceData,
+  DataEntityServiceData
+> {
   protected settings: { validationWhitelist?: boolean } = {
     validationWhitelist: true
   };
-  protected validationPipe: ValidationPipe;
 
-  // oxlint-disable-next-line eslint/max-params -- DI.
   constructor(
     domainEntityService: EntityDomainService,
-    protected dto: {
-      bulkCreate?: Dto['BulkCreate'];
-      create?: Dto['Create'];
-      delete?: Dto['Delete'];
-      find?: Dto['Find'];
-      findOne?: Dto['FindOne'];
-      update?: Dto['Update'];
-    },
-    logger: LoggerService,
+    protected dto: APIEntityDtos<Dto>,
     protected readonly reflector: Reflector,
     defaultRouteMethods: string[] = []
   ) {
-    const filteredDefaultRoutesMap: GenericObject<boolean> = {};
-    const dtoKeys = Object.keys(dto);
-    if (defaultRouteMethods.length > 0) {
-      const potentiallyAllowedKeys: GenericObject<boolean> = {};
-      RESTAPIEntityControllerWithoutDto.allDefaultRoutes.forEach((item) => {
-        potentiallyAllowedKeys[item] = true;
-      });
-      defaultRouteMethods.forEach((item) => {
-        filteredDefaultRoutesMap[item] = true;
-      });
-      dtoKeys.forEach((item) => {
-        if (potentiallyAllowedKeys[item] && !filteredDefaultRoutesMap[item]) {
-          return;
-        }
-        filteredDefaultRoutesMap[item] = true;
-      });
-    } else {
-      dtoKeys.forEach((item) => {
-        filteredDefaultRoutesMap[item] = true;
-      });
-    }
-    super(domainEntityService, logger, Object.keys(filteredDefaultRoutesMap));
+    super(
+      domainEntityService,
+      RESTAPIEntityController.getEnabledMethods(dto, defaultRouteMethods)
+    );
     const { validationWhitelist } = this.settings;
     this.validationPipe = new UpdatableValidationPipe(reflector, {
       whitelist: validationWhitelist
@@ -276,15 +236,15 @@ export class RESTAPIEntityController<
   @Post('bulk')
   async bulkCreate(
     @Body() body: Dto['BulkCreate'],
-    ...args: unknown[]
-  ): Promise<DomainBulkCreateResult<Entity> | void> {
+    @Req() req: RequestWithLocals<unknown>
+  ): Promise<DomainBulkCreateResult<Entity>> {
     return await super.bulkCreate.apply(this, [
       await this.processNestedValidations<BulkCreateDto<Entity>>(body, {
         dto: this.dto.bulkCreate,
         dtoType: 'body',
         optionsOverridesByServiceDto: BaseAdditionalServiceOptionsOverridesDto
       }),
-      ...args
+      req
     ]);
   }
 
@@ -292,37 +252,37 @@ export class RESTAPIEntityController<
   async create(
     @Body()
     body: Dto['Create'],
-    ...args: unknown[]
-  ): Promise<DomainCreateResult<Entity> | void> {
+    @Req() req: RequestWithLocals<unknown>
+  ): Promise<DomainCreateResult<Entity>> {
     return await super.create.apply(this, [
       await this.processNestedValidations<CreateDto<Entity>>(body, {
         dto: this.dto.create,
         dtoType: 'body',
         optionsOverridesByServiceDto: BaseAdditionalServiceOptionsOverridesDto
       }),
-      ...args
+      req
     ]);
   }
 
   @Delete()
   async delete(
     @Body() body: Dto['Delete'],
-    ...args: unknown[]
-  ): Promise<DomainDeleteResult<Entity> | void> {
+    @Req() req: RequestWithLocals<unknown>
+  ): Promise<DomainDeleteResult<Entity>> {
     return await super.delete.apply(this, [
       await this.processNestedValidations<DeleteDto>(body, {
         dto: this.dto.delete,
         dtoType: 'body',
         optionsOverridesByServiceDto: DeleteAdditionalServiceOptionsOverridesDto
       }),
-      ...args
+      req
     ]);
   }
 
   @Get()
   async find(
     @Query() query: Dto['Find'],
-    ...args: unknown[]
+    @Req() req: RequestWithLocals<unknown>
   ): Promise<DomainFindResult<Entity> | void> {
     return await super.find.apply(this, [
       await this.processNestedValidations<FindDto>(query, {
@@ -330,7 +290,7 @@ export class RESTAPIEntityController<
         dtoType: 'query',
         optionsOverridesByServiceDto: FindAdditionalServiceOptionsOverridesDto
       }),
-      ...args
+      req
     ]);
   }
 
@@ -338,7 +298,7 @@ export class RESTAPIEntityController<
   async findOne(
     @Param('id') id: number | string,
     @Query() query: Dto['FindOne'],
-    ...args: unknown[]
+    @Req() req: RequestWithLocals<unknown>
   ): Promise<DomainFindOneResult<Entity> | void> {
     return await super.findOne.apply(this, [
       id,
@@ -348,84 +308,22 @@ export class RESTAPIEntityController<
         optionsOverridesByServiceDto:
           FindOneAdditionalServiceOptionsOverridesDto
       }),
-      ...args
+      req
     ]);
-  }
-
-  static getDefaultDtos<EntityForDtos>(): {
-    bulkCreate: DefaultDtos<EntityForDtos>['BulkCreate'];
-    create: DefaultDtos<EntityForDtos>['Create'];
-    delete: DefaultDtos<EntityForDtos>['Delete'];
-    find: DefaultDtos<EntityForDtos>['Find'];
-    findOne: DefaultDtos<EntityForDtos>['FindOne'];
-    update: DefaultDtos<EntityForDtos>['Update'];
-  } {
-    return {
-      bulkCreate:
-        BaseBulkCreateDto as unknown as DefaultDtos<EntityForDtos>['BulkCreate'],
-      create: BaseCreateDto as unknown as DefaultDtos<EntityForDtos>['Create'],
-      delete: BaseDeleteDto as unknown as DefaultDtos<EntityForDtos>['Delete'],
-      find: BaseFindDto as unknown as DefaultDtos<EntityForDtos>['Find'],
-      findOne:
-        BaseFindOneDto as unknown as DefaultDtos<EntityForDtos>['FindOne'],
-      update: BaseUpdateDto as unknown as DefaultDtos<EntityForDtos>['Update']
-    };
-  }
-
-  protected async processNestedValidations<
-    InputData extends {
-      optionsOverridesByService?: GenericObject<BaseAdditionalServiceOptionsOverridesDto> | null;
-    }
-  >(
-    data: InputData,
-    options: {
-      dto: unknown;
-      dtoType: 'body' | 'query';
-      optionsOverridesByServiceDto: unknown;
-    }
-  ): Promise<InputData> {
-    const { dto, dtoType, optionsOverridesByServiceDto } = options;
-    const validatedData = await this.validationPipe.transform(data, {
-      metatype: dto as Type,
-      type: dtoType
-    });
-    const { optionsOverridesByService } = data;
-    if (
-      typeof optionsOverridesByService === 'object' &&
-      optionsOverridesByService !== null &&
-      !(optionsOverridesByService instanceof Date) &&
-      !Array.isArray(optionsOverridesByService)
-    ) {
-      const validatedOptionsOverridesByService: GenericObject<BaseAdditionalServiceOptionsOverridesDto> =
-        {};
-      for (const serviceName in optionsOverridesByService) {
-        validatedOptionsOverridesByService[serviceName] =
-          await this.validationPipe.transform(
-            optionsOverridesByService[serviceName],
-            {
-              metatype: optionsOverridesByServiceDto as Type,
-              type: dtoType
-            }
-          );
-      }
-      validatedData.optionsOverridesByService =
-        validatedOptionsOverridesByService;
-    }
-    return validatedData;
   }
 
   @Patch()
   async update(
     @Body() body: Dto['Update'],
-    ...args: unknown[]
-  ): Promise<DomainUpdateResult<Entity> | void> {
+    @Req() req: RequestWithLocals<unknown>
+  ): Promise<DomainUpdateResult<Entity>> {
     return await super.update.apply(this, [
       await this.processNestedValidations<UpdateDto<Entity>>(body, {
         dto: this.dto.update,
         dtoType: 'body',
         optionsOverridesByServiceDto: UpdateAdditionalServiceOptionsOverridesDto
       }),
-      ...args
+      req
     ]);
   }
 }

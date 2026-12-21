@@ -1,3 +1,5 @@
+import { Inject } from '@nestjs/common';
+
 import {
   AppConfigCommonData,
   AppConfigCommonDataEntityServiceSettings
@@ -32,22 +34,15 @@ export abstract class DataEntityService<
   Entity,
   Data extends DataDefaultData<Entity> = DataDefaultData<Entity>
 > {
-  protected settings: AppConfigCommonDataEntityServiceSettings;
+  @Inject(ConfigProviderService)
+  protected configProvider: ConfigProviderService;
+  @Inject(LoggerService)
+  protected logger: LoggerService;
 
   constructor(
-    protected configProvider: ConfigProviderService,
     protected dataModuleName: string,
-    protected logger: LoggerService,
     protected entityName: string
-  ) {
-    const { settingsPerEntity } = configProvider.config.data[
-      dataModuleName
-    ] as AppConfigCommonData;
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (!this.settings) {
-      this.settings = settingsPerEntity?.[entityName] || {};
-    }
-  }
+  ) {}
 
   public abstract bulkCreate(
     data: Data['BulkCreate'],
@@ -81,18 +76,34 @@ export abstract class DataEntityService<
     privateOptions?: DataFindOnePrivateOptions
   ): Promise<Entity | null>;
 
+  public abstract getColumnNames(): string[];
+
   public getEntityName(): string {
     return this.entityName;
   }
 
+  public abstract getPrimaryKeys(): string[];
+
   // TODO: handle relations' fields
+  protected processObjectAllowedFields<DataObject = Partial<Entity>>(
+    data: DataObject[],
+    options: ProcessObjectAllowedFieldsOptions
+  ): Promise<DataObject[]>;
+  protected processObjectAllowedFields<DataObject = Partial<Entity>>(
+    data: DataObject,
+    options: ProcessObjectAllowedFieldsOptions
+  ): Promise<DataObject>;
   // oxlint-disable-next-line eslint/require-await -- Legacy.
   protected async processObjectAllowedFields<DataObject = Partial<Entity>>(
     data: DataObject | DataObject[],
     options: ProcessObjectAllowedFieldsOptions
   ): Promise<DataObject | DataObject[]> {
-    const { settings } = this;
-    const { allowedFields, isEnabled, objectType } = options;
+    const { settingsPerEntity } = this.configProvider.config.data[
+      this.dataModuleName
+    ] as AppConfigCommonData;
+    const settings: AppConfigCommonDataEntityServiceSettings =
+      settingsPerEntity?.[this.entityName] || {};
+    const { isEnabled, objectType } = options;
     if (
       isEnabled === false ||
       (typeof isEnabled === 'undefined' &&
@@ -100,6 +111,7 @@ export abstract class DataEntityService<
     ) {
       return data;
     }
+    const allowedFields = this.getColumnNames();
     const actualData = Array.isArray(data) ? data : [data];
     const processedData: DataObject[] = [];
     actualData.forEach((dataItem) => {
@@ -113,8 +125,13 @@ export abstract class DataEntityService<
       });
       processedData.push(processedDataItem);
     });
-    return processedData.length === 1 ? processedData[0] : processedData;
+    return Array.isArray(data) ? processedData : processedData[0];
   }
+
+  // each storage passes its own transaction context to run, e.g. a transaction manager or a transaction id
+  public abstract transaction<Result>(
+    run: (transactionContext: unknown) => Promise<Result>
+  ): Promise<Result>;
 
   public abstract update(
     data: Data['Update'],

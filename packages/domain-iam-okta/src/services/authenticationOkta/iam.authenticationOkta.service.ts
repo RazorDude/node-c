@@ -3,9 +3,7 @@
 import {
   AppConfigDomainIAM,
   AppConfigDomainIAMAuthenticationStep,
-  ApplicationError,
-  ConfigProviderService,
-  LoggerService
+  ApplicationError
 } from '@node-c/core';
 import { IAMAuthenticationOAuth2Service } from '@node-c/domain-iam';
 
@@ -32,15 +30,6 @@ export class IAMAuthenticationOktaService<
   CompleteContext extends object,
   InitiateContext extends object
 > extends IAMAuthenticationOAuth2Service<CompleteContext, InitiateContext> {
-  constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
-    moduleName: string,
-    serviceName: string
-  ) {
-    super(configProvider, logger, moduleName, serviceName);
-  }
-
   async complete(
     data: IAMAuthenticationOktaCompleteData,
     options: IAMAuthenticationOktaCompleteOptions<CompleteContext>

@@ -19,13 +19,14 @@ export interface DecodedTokenContent<TokenEntityFields> {
 }
 
 export type TokenEntity<TokenEntityFields extends object> = {
+  createdAt?: Date;
   token: string;
   type: TokenType;
 } & TokenEntityFields &
   BaseTokenEntityFields;
 
 export type TokenManagerCreateData<TokenEntityFields extends object> = Partial<
-  Omit<TokenEntity<TokenEntityFields>, 'token' | 'type'>
+  Omit<TokenEntity<TokenEntityFields>, 'createdAt' | 'token' | 'type'>
 > & { type: TokenType };
 
 export type TokenManagerCreateOptions = {

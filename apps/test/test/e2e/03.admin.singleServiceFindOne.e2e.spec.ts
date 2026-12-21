@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-disabled-tests -- Test file. */
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
 
 import { HttpStatus } from '@nestjs/common';
@@ -19,7 +18,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
   });
-  // throw a 404 error if the id is missing from the params
   it('should throw a 404 error if the id is missing from the params', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users/item`,
@@ -33,7 +31,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     );
     expect(response.status).toEqual(HttpStatus.NOT_FOUND);
   });
-  // not find a course in the DB by id if it doesn't exist
   it("should not find a course in the DB by id if it doesn't exist", async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/100`,
@@ -51,7 +48,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // find a course in the DB by id (no filters)
   it('should find a course in the DB by id (no filters)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2`,
@@ -68,7 +64,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(2);
   });
-  // find a course in the DB (filters - simple filter)
   it('should find a course in the DB (filters - simple filter)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
@@ -87,7 +82,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.id).toEqual(2);
     expect(responseBody.result.courseTypeId).toEqual(1);
   });
-  // find a course in the DB (filters - array of items with a match)
   it('should find a course in the DB (filters - array of items with a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/1?` +
@@ -105,7 +99,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(1);
   });
-  // not find a course in the DB (filters - array of items with no match)
   it('should not find a course in the DB (filters - array of items with no match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/1?` +
@@ -123,7 +116,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toEqual(null);
   });
-  // find a course in the DB (filters - $like operator with a match)
   it('should find a course in the DB (filters - $like operator with a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
@@ -141,7 +133,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(2);
   });
-  // not find a course in the DB (filters - $like operator without a match)
   it('should not find a course in the DB (filters - $like operator without a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
@@ -159,7 +150,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // find a course in the DB (filters - array of items + $like operator with a match)
   it('should find a course in the DB (filters - array of items + $like operator with a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/3?` +
@@ -178,7 +168,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(3);
   });
-  // not find a course in the DB (filters - array of items + $like operator without a match)
   it('should not find a course in the DB (filters - array of items + $like operator without a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/3?` +
@@ -197,7 +186,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // find a course in the DB (included relations, ordered by a field of the included relation)
   it('should find a course in the DB (included relations, ordered by a field of the included relation)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/1?` +
@@ -221,7 +209,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
       expect(responseBody.result.lessons[i].id).toEqual(expectedLessonIds[i]);
     }
   });
-  // throw a forbidden relation error when trying to find a course in the DB (select on a relation field, include not added)
   it('should throw a forbidden relation error when trying to find a course in the DB (select on a relation field, include not added)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/1?` +
@@ -244,7 +231,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw a forbidden relation error when trying to find a course in the DB (ordered by a field of a relation, include not added)
   it('should throw a forbidden relation error when trying to find a course in the DB (ordered by a field of a relation, include not added)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/1?orderBy[lessons.id]=desc`,
@@ -266,7 +252,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // find a course in the DB (filters - top-level $and operator on the same field, with a match)
   it('should find a course in the DB (filters - top-level $and operator on the same field, with a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
@@ -284,7 +269,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(2);
   });
-  // not find a course in the DB (filters - top-level $and operator on the same field, without a match)
   it('should not find a course in the DB (filters - top-level $and operator on the same field, without a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/3?` +
@@ -302,7 +286,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // find a course in the DB (filters - top-level $and operator on different fields, with a match)
   it('should find a course in the DB (filters - top-level $and operator on different fields, with a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
@@ -321,7 +304,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(2);
   });
-  // not find a course in the DB (filters - top-level $and operator on different fields, without a match)
   it('should not find a course in the DB (filters - top-level $and operator on different fields, without a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/1?` +
@@ -340,7 +322,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // find a course in the DB (filters - top-level $or operator on the same field, with a match)
   it('should find a course in the DB (filters - top-level $or operator on the same field, with a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/3?` +
@@ -358,7 +339,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(3);
   });
-  // not find a course in the DB (filters - top-level $or operator on the same field, without a match)
   it('should not find a course in the DB (filters - top-level $or operator on the same field, without a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
@@ -376,7 +356,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // find a course in the DB (filters - top-level $or operator on different fields, with a match)
   it('should find a course in the DB (filters - top-level $or operator on different fields, with a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
@@ -395,7 +374,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(2);
   });
-  // not find a course in the DB (filters - top-level $or operator on different fields, without a match)
   it('should not find a course in the DB (filters - top-level $or operator on different fields, without a match)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/1?` +
@@ -414,7 +392,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // find a course in the DB (included relations)
   it('should find a course in the DB (included relations)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?include[]=lessons`,
@@ -435,7 +412,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.lessons[0].id).toEqual(5);
     expect(responseBody.result.lessons[1].id).toEqual(6);
   });
-  // find a course (included relations with filters on relations - shallow, include added also)
   it('should find a course (included relations with filters on relations - shallow, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?filters[lessons.id]=5&include[]=lessons`,
@@ -455,8 +431,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.lessons).toHaveLength(1);
     expect(responseBody.result.lessons[0].id).toEqual(5);
   });
-  // not find a course due to filters on inner join (included relations with filters on relations - ягьввду, include added also)
-  it('should not find a course due to filters on inner join (included relations with filters on relations - ягьввду, include added also)', async () => {
+  it('should not find a course due to filters on inner join (included relations with filters on relations - shallow, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
         `filters[lessons.name][$like]=${encodeURIComponent('%Boogie%')}&` +
@@ -474,7 +449,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // throw a forbidden relation error when trying to find a course in the DB (included relations with filters on relations - shallow, include not added)
   it('should throw a forbidden relation error when trying to find a course in the DB (included relations with filters on relations - shallow, include not added)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?filters[lessons.id]=5`,
@@ -496,7 +470,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // find a course (included relations with filters on relations - deep, include added also)
   it('should find a course (included relations with filters on relations - deep, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
@@ -520,7 +493,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.lessons[0]).toHaveProperty('lessonType');
     expect(responseBody.result.lessons[0].lessonType.id).toEqual(1);
   });
-  // not find a course due to filters on inner join (included relations with filters on relations - deep, include added also)
   it('should not find a course due to filters on inner join (included relations with filters on relations - deep, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?` +
@@ -539,7 +511,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // throw a forbidden relation error when trying to find a course in the DB (included relations with filters on relations - deep, include not added at lvl 1)
   it('should throw a forbidden relation error when trying to find a course in the DB (included relations with filters on relations - deep, include not added at lvl 1)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?filters[lessons.lessonType.id]=1`,
@@ -561,7 +532,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // throw a forbidden relation error when trying to find a course in the DB (included relations with filters on relations - deep, include not added at lvl 2)
   it('should throw a forbidden relation error when trying to find a course in the DB (included relations with filters on relations - deep, include not added at lvl 2)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?filters[lessons.lessonType.id]=1&include[]=lessons`,
@@ -583,7 +553,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // not find a course in the cache by id if it doesn't exist
   it("should not find a course in the cache by id if it doesn't exist", async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/100?dataServices[]=cache`,
@@ -601,7 +570,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result).toBeNull();
   });
-  // find a course in the cache by id (no filters)
   it('should find a course in the cache by id (no filters)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?dataServices[]=cache`,
@@ -619,7 +587,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.id).toEqual(2);
   });
   // TODO: not find a course in the cache by id if there is no match (simple filters)
-  // find a course in the cache by id (simple filters)
   it('should find a course in the cache by id (simple filters)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?dataServices[]=cache&` +
@@ -639,7 +606,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.courseTypeId).toEqual(1);
   });
   // TODO: not find a course in the cache by id if there is no match (array of filters)
-  // find a course in the cache by id (array of filters)
   it('should find a course in the cache by id (array of filters)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?dataServices[]=cache&` +

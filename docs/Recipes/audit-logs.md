@@ -24,10 +24,10 @@ export class DataAuditModule extends ClickHouseDBModule {
 }
 
 // src/data/audit/entities/userLoginLogs/userLoginLogs.entity.ts
-export const DataAuditUserLoginLogEntity: ClickHouseDBEntitySchema<DataAuditUserLoginLog> = {
+export const DataAuditUserLoginLogEntitySchema: ClickHouseDBEntitySchema<DataAuditUserLoginLog> = {
   options: {
     columns: {
-      datetime: { type: ClickHouseDBEntitySchemaColumnType.DateTime },
+      datetime: { isCreationDate: true, type: ClickHouseDBEntitySchemaColumnType.DateTime },
       userId: { type: ClickHouseDBEntitySchemaColumnType.BigInteger }
     },
     tableName: 'userLoginLogs',
@@ -45,16 +45,15 @@ Inject the data service wherever the event happens - here, after a successful lo
 ```typescript
 async complete(data: CompleteData, options: CompleteOptions): Promise<CompleteResult> {
   const result = await super.complete(data, options);
-  await this.userLoginLogsService.create({
-    datetime: new Date().toISOString().replace('T', ' ').replace(/\.\d+Z$/, ''),
-    userId: options.context.id
-  });
+  await this.userLoginLogsService.create({ userId: options.context.id });
   return result;
 }
 ```
 
+The ClickHouse repository sets the `datetime` to the current date, because the column has `isCreationDate: true`, and `create` returns the inserted row (see [Defining entities](../Data/entities.md#clickhouse)).
+
 > [!WARNING]
-> ClickHouse's `DateTime` doesn't accept ISO strings with a `T` and milliseconds - format the value as `YYYY-MM-DD hh:mm:ss`.
+> ClickHouse's `DateTime` doesn't accept ISO strings, which have a `T` and milliseconds. The repository formats the `Date` objects and the ISO strings of the `DateTime` columns as `YYYY-MM-DD hh:mm:ss` before it inserts them, so pass one of those or a value that already has that format.
 
 ## 4. Read the logs over HTTP
 

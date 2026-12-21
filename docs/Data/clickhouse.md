@@ -4,7 +4,9 @@
 
 ## Supported operations
 
-- `create`/`bulkCreate` (inserts through the client's `insert`), `find`, `findOne`, `count`
+- `create`/`bulkCreate` (inserts through the client's `insert`), `find`, `findOne`, `count`. `create` and `bulkCreate` return the inserted rows, because the insert itself returns only a query summary.
+- Before each insert, the repository formats the `Date` objects and the ISO strings of the `DateTime` columns as `YYYY-MM-DD hh:mm:ss`, which is the format that ClickHouse accepts. It also sets the current date on the `isCreationDate` columns that the data leaves out.
+- The repository also generates a random UUID for each `UUID` column with `generated: true` that the data leaves out, the same way that the Redis repository generates the `generated` primary keys. ClickHouse has no auto-increment, so `generated` works only on `UUID` columns.
 - Not implemented: `select`, `leftJoinAndSelect` (so no `include`), `update`, `delete`, `softDelete`. Calling them throws `Method ClickHouseSelectQueryBuilder.<name> not implemented.` (400 through the REST API).
 
 ## Queries

@@ -48,6 +48,8 @@ LoggerModule.register({
 - gives every request a UUID request id (`reqId` in the JSON lines)
 - logs requests and responses quietly (`quietReqLogger`, `quietResLogger`)
 
+`LoggerService.getRequestId()` returns the `reqId` of the current HTTP request, and `undefined` outside of a request. It reads the `reqId` from the bindings of the logger that the current logging context holds. pino-http puts that binding on the request's child logger only when `quietReqLogger` is set, as the default params do. Custom `pinoParams` therefore keep `quietReqLogger: true` and the default `reqId` attribute key, or the requests get no request id. The REST controllers don't need it, because they read the request id from `req.id` when they build the private options of their domain calls.
+
 ## What the framework logs
 
 | Source | Example |

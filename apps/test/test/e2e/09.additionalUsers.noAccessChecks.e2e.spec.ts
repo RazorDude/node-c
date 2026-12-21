@@ -22,7 +22,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - additional users - no access
   // ----
   // -- start of user 3 cases - no access to the module
   // ----
-  // throw a forbidden error when user 3 tries to find courses, since their only permission is for a different module
   it('should throw a forbidden error when user 3 tries to find courses, since their only permission is for a different module', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId]=1`,
@@ -47,7 +46,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - additional users - no access
   // ----
   // -- start of user 1 cases - missing user field data
   // ----
-  // throw a forbidden error when user 1 tries to find a non-free course, since they have no assigned courses
   it('should throw a forbidden error when user 1 tries to find a non-free course, since they have no assigned courses', async () => {
     // there's no courseTypeId filter, so the free courses permission doesn't apply, while the non-free courses
     // one has no assigned courses of user 1 to compare the course id against
@@ -65,7 +63,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - additional users - no access
     const responseBody = await response.json();
     expect(responseBody).not.toHaveProperty('result');
   });
-  // throw a forbidden error when user 1 tries to find one non-free course, since they have no assigned courses
   it('should throw a forbidden error when user 1 tries to find one non-free course, since they have no assigned courses', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/1`,
@@ -81,7 +78,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - additional users - no access
     const responseBody = await response.json();
     expect(responseBody).not.toHaveProperty('result');
   });
-  // throw a forbidden error when user 1 tries to find courses without filters, since they have no assigned courses
   it('should throw a forbidden error when user 1 tries to find courses without filters, since they have no assigned courses', async () => {
     // if the missing assigned courses were loaded as an empty array instead, the non-free courses permission would
     // set the id filter to [], which the query builder skips, so all of the courses would be returned with a 200
@@ -99,7 +95,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - additional users - no access
     const responseBody = await response.json();
     expect(responseBody).not.toHaveProperty('result');
   });
-  // find premium courses as user 1 with the forbidden included relations removed from the input data
   it('should find premium courses as user 1 with the forbidden included relations removed from the input data', async () => {
     // courseTypeId 3 fails the free courses permission and course 4 isn't assigned to user 1, so the non-free courses
     // one fails too - the premium courses permission applies, and since category matches its forbidden input data,

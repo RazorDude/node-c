@@ -22,7 +22,8 @@ flowchart LR
   core --> iam[domain-iam]
   iam --> okta[domain-iam-okta]
   iam --> http[api-http]
-  http --> rest[api-rest]
+  core --> common[api-common]
+  http & common --> rest[api-rest]
   typeorm & ch & redis & okta & rest --> app[apps/test]
 ```
 
@@ -53,6 +54,7 @@ After changing a package, rebuild it **and everything that depends on it** befor
 - ESM everywhere (`"type": "module"`); relative imports end in `.js`.
 - TypeScript 7. No `any`.
 - Types and interfaces go in a `<name>.definitions.ts` file next to the code that uses them.
+- Don't pre-process or post-process the data that the parts of the framework pass to each other. Don't copy, normalize or default the arguments of a call that the callee accepts as they are, and don't re-check, convert, remap or default a service result or the private options. Only the input from outside the app is validated (see [Layers and modules](./Overview/layers.md#the-data-that-the-framework-s-own-parts-pass-on)).
 - No barrel `index.ts` files. Folders that are imported as a whole (`import * as FolderData`) have a named index file (`db.entities.ts`, `coursePlatformDelegated.services.ts`) - see [loadDynamicModules](./Fundamentals/core-utilities.md).
 - oxlint is the linter and oxfmt is the formatter, both configured at the repo root (`.oxlintrc.json`, `.oxfmtrc.json`) - run `lint` before submitting.
 

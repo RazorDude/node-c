@@ -8,10 +8,14 @@ import * as dotenv from 'dotenv';
 import ld from 'lodash';
 
 import { Constants } from '../definitions/common.constants.js';
+import { GenericObject } from '../definitions/common.definitions.js';
 import { setNested } from '../utils/setNested/setNested.method.js';
 import {
   APP_CONFIG_FROM_ENV_KEYS as APP_CONFIG_FROM_ENV_KEYS_DEFAULT,
   APP_CONFIG_FROM_ENV_KEYS_PARENT_NAMES as APP_CONFIG_FROM_ENV_KEYS_PARENT_NAMES_DEFAULT,
+  typeORMTypesByRDBType
+} from './configProvider.constants.js';
+import {
   type AppConfigDataRDB,
   type AppConfig as AppConfigDefault,
   type AppConfigFromEnvKeys,
@@ -19,8 +23,7 @@ import {
   type GenerateOrmconfigOptions,
   type LoadConfigAppConfigs,
   type LoadConfigOptions,
-  RDBType,
-  typeORMTypesByRDBType
+  RDBType
 } from './configProvider.definitions.js';
 
 const regExps = {
@@ -35,6 +38,13 @@ const regExps = {
 export class ConfigProviderService<
   AppConfig extends AppConfigDefault = AppConfigDefault
 > {
+  static readonly typeORMDataModuleTypes: GenericObject<boolean | undefined> = {
+    [RDBType.Aurora]: true,
+    [RDBType.MySQL]: true,
+    [RDBType.PG]: true,
+    [RDBType.SQLite]: true
+  };
+
   constructor(
     @Inject(Constants.CONFIG)
     public config: AppConfig
@@ -118,7 +128,7 @@ export class ConfigProviderService<
           synchronize: moduleConfig.type === RDBType.Aurora,
           subscribers: [...subscribers],
           type: typeORMTypesByRDBType[moduleConfig.type] || moduleConfig.type,
-          ...(moduleConfig.typeormExtraOptions || {})
+          ...moduleConfig.typeormExtraOptions
         })
       )
     );

@@ -189,7 +189,7 @@ export interface DataDBTask extends DBEntity {
   title: string;
 }
 
-export const DataDBTaskEntity = new EntitySchema<DataDBTask>({
+export const DataDBTaskEntitySchema = new EntitySchema<DataDBTask>({
   columns: {
     ...DBEntitySchema.columns,
     done: { type: 'boolean', default: false },
@@ -204,21 +204,18 @@ export const DataDBTaskEntity = new EntitySchema<DataDBTask>({
 // src/data/db/entities/tasks/tasks.service.ts
 import { Inject, Injectable } from '@nestjs/common';
 
-import { ConfigProviderService, LoggerService } from '@node-c/core';
 import { Constants, SQLQueryBuilderService } from '@node-c/data-rdb';
 import { TypeORMDBEntityService, TypeORMDBRepository } from '@node-c/data-typeorm';
 
-import { DataDBTask, DataDBTaskEntity } from './tasks.entity.js';
+import { DataDBTask, DataDBTaskEntitySchema } from './tasks.entity.js';
 
 @Injectable()
 export class DataDBTasksService extends TypeORMDBEntityService<DataDBTask> {
   constructor(
-    configProvider: ConfigProviderService,
-    logger: LoggerService,
     qb: SQLQueryBuilderService,
     @Inject(Constants.RDB_ENTITY_REPOSITORY) repository: TypeORMDBRepository<DataDBTask>
   ) {
-    super(configProvider, logger, qb, repository, DataDBTaskEntity);
+    super(qb, repository, DataDBTaskEntitySchema);
   }
 }
 ```
@@ -231,14 +228,14 @@ import { TypeORMDBRepositoryModule } from '@node-c/data-typeorm';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
 
-import { DataDBTaskEntity } from './tasks.entity.js';
+import { DataDBTaskEntitySchema } from './tasks.entity.js';
 import { DataDBTasksService } from './tasks.service.js';
 
 @Module({
   imports: [
     TypeORMDBRepositoryModule.register({
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,
-      entityClass: DataDBTaskEntity,
+      entityClass: DataDBTaskEntitySchema,
       dataModuleName: Constants.DATA_DB_MODULE_NAME
     })
   ],
@@ -294,15 +291,15 @@ This is where your business logic goes. For now, we only need a basic domain lay
 // src/domain/tasks/services/tasks/tasks.service.ts
 import { Injectable } from '@nestjs/common';
 
-import { DomainEntityService, LoggerService } from '@node-c/core';
+import { DomainEntityService } from '@node-c/core';
 
 import { DataDBTask } from '../../../../data/db/entities/tasks/tasks.entity.js';
 import { DataDBTasksService } from '../../../../data/db/entities/tasks/tasks.service.js';
 
 @Injectable()
 export class DomainTasksService extends DomainEntityService<DataDBTask, DataDBTasksService> {
-  constructor(dataEntityService: DataDBTasksService, logger: LoggerService) {
-    super(dataEntityService, undefined, logger);
+  constructor(dataEntityService: DataDBTasksService) {
+    super(dataEntityService);
   }
 }
 ```
@@ -350,7 +347,6 @@ import { Controller, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
 import { RESTAPIEntityController } from '@node-c/api-rest';
-import { LoggerService } from '@node-c/core';
 
 import { DataDBTask } from '../../../../data/db/entities/tasks/tasks.entity.js';
 import { DomainTasksService } from '../../../../domain/tasks/services/tasks/tasks.service.js';
@@ -358,8 +354,8 @@ import { DomainTasksService } from '../../../../domain/tasks/services/tasks/task
 @Injectable()
 @Controller('tasks')
 export class APITasksEntityController extends RESTAPIEntityController<DataDBTask, DomainTasksService> {
-  constructor(domainEntityService: DomainTasksService, logger: LoggerService, reflector: Reflector) {
-    super(domainEntityService, RESTAPIEntityController.getDefaultDtos<DataDBTask>(), logger, reflector);
+  constructor(domainEntityService: DomainTasksService, reflector: Reflector) {
+    super(domainEntityService, RESTAPIEntityController.getDefaultDtos<DataDBTask>(), reflector);
   }
 }
 ```
@@ -436,26 +432,26 @@ This is your main file, which is used to bootstrap the app:
 // src/main.ts
 import process from 'node:process';
 
-import { DynamicModule } from '@nestjs/common';
-
 import { NodeCApp } from '@node-c/core';
 
 import { AppModule, AppModuleBase } from './app.module.js';
 import { Constants } from './common/definitions/common.constants.js';
 
-(async () => {
-  await NodeCApp.start([AppModule as unknown as DynamicModule], {
-    apiModulesOptions: [{ appModuleIndex: 0, apiModuleName: Constants.API_TASKS_MODULE_NAME }],
-    generateOrmConfig: true,
-    loadConfigOptions: AppModuleBase.configProviderModuleRegisterOptions
-  });
-})().then(
-  () => console.info('App started.'),
-  (err) => {
-    console.error(err);
+async function start(): Promise<void> {
+  try {
+    await NodeCApp.start([AppModule], {
+      apiModulesOptions: [{ appModuleIndex: 0, apiModuleName: Constants.API_TASKS_MODULE_NAME }],
+      generateOrmConfig: true,
+      loadConfigOptions: AppModuleBase.configProviderModuleRegisterOptions
+    });
+    console.info('App started.');
+  } catch (error) {
+    console.error(error);
     process.exit(1);
   }
-);
+}
+
+void start();
 ```
 
 

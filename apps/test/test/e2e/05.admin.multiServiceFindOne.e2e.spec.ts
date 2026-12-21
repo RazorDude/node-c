@@ -16,7 +16,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - multi-service findOn
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
   });
-  // find a course in the db that does not exist in the cache, by id - when the first service is the cache
   it('should find a course in the db that does not exist in the cache, by id - when the first service is the cache', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/11?dataServices[]=cache&dataServices[]=main`,
@@ -36,7 +35,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - multi-service findOn
     expect(responseBody.resultsByService).toHaveProperty('main');
     expect(responseBody.resultsByService.main.id).toEqual(11);
   });
-  // not find a course in the cache, look for it in the DB, find it and create it in the cache using the DB data
   it('should not find a course in the cache, look for it in the DB, find it and create it in the cache using the DB data', async () => {
     const dataPreCreateCache = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -81,13 +79,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - multi-service findOn
     expect(dataPostCreateCacheBody.result.items.length).toEqual(
       dataPreCreateCacheBody.result.items.length + 1
     );
-    expect(
-      (dataPostCreateCacheBody.result.items as { id: number }[]).find(
-        (item) => item.id === 11
-      )?.id
-    ).toEqual(11);
+    expect(dataPostCreateCacheBody.result.items).toContainEqual(
+      expect.objectContaining({ id: 11 })
+    );
   });
-  // find a course in the DB and retrieve its data from the cache
   it('should find a course in the DB and retrieve its data from the cache', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/11?dataServices[]=main&dataServices[]=cache&` +

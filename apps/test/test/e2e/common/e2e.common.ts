@@ -16,25 +16,28 @@ import { Cluster, Redis } from 'ioredis';
 import * as mysql from 'mysql2/promise';
 import { expect } from 'vitest';
 
+import { Constants } from '../../../src/common/definitions/common.constants.js';
+
 import {
   TestCourse,
   TestCourseListResponseBody,
   TestCoursePageResponseBody,
   TestEntityAuditLog,
   TestRedisModuleCase,
-  TestRedisStoreSummary,
   TestRedisTopology,
   TestStartupVariantResult,
+  TestStoredToken,
   TestTokenPayload,
-  TestUser,
-  TestUserLoginLog
+  TestTokenType,
+  TestUser
 } from './e2e.common.definitions.js';
 
+export const BASE_URL_AUTH_MOCK = 'http://localhost:2091';
 export const BASE_URL_COURSE_PLATFORM_DELEGATED = 'http://localhost:2071';
 export const BASE_URL_COURSE_PLATFORM_FEDERATED = 'http://localhost:2061';
 export const BASE_URL_COURSE_PLATFORM_STANDALONE = 'http://localhost:2051';
-export const BASE_URL_AUTH_MOCK = 'http://localhost:2091';
 export const BASE_URL_SSO = 'http://localhost:2081';
+export const COURSE_TTL_IN_SECONDS = 3600;
 export const REDIS_SENTINEL_MASTER_NAME = 'mymaster';
 const REDIS_TOPOLOGY_COURSE_COUNT = 12;
 // above the DB course ids, since the audit log entries of every data service are looked up by the course id alone
@@ -45,38 +48,36 @@ export const REDIS_TOPOLOGY_COURSE_IDS = Array.from(
 );
 export const REDIS_TOPOLOGY_MODULE_CASES: TestRedisModuleCase[] = [
   {
-    dataServiceName: 'cacheCluster',
+    dataServiceName: Constants.DATA_CACHE_CLUSTER_MODULE_NAME,
     expectedStoreSummary: { coursesExpire: true, nodesWithCourses: 3 },
-    storeKeyPrefix: 'store-cache-cluster',
+    storeKeyPrefix: Constants.DATA_CACHE_CLUSTER_STORE_KEY,
     topology: TestRedisTopology.Cluster,
     useHashmap: false
   },
   {
-    dataServiceName: 'cacheClusterHashmap',
+    dataServiceName: Constants.DATA_CACHE_CLUSTER_HASHMAP_MODULE_NAME,
     expectedStoreSummary: { coursesExpire: true, nodesWithCourses: 1 },
-    storeKeyPrefix: 'store-cache-cluster-hashmap',
+    storeKeyPrefix: Constants.DATA_CACHE_CLUSTER_HASHMAP_STORE_KEY,
     topology: TestRedisTopology.Cluster,
     useHashmap: true
   },
   {
-    dataServiceName: 'cacheSentinel',
+    dataServiceName: Constants.DATA_CACHE_SENTINEL_MODULE_NAME,
     expectedStoreSummary: { coursesExpire: true, nodesWithCourses: 1 },
-    storeKeyPrefix: 'store-cache-sentinel',
+    storeKeyPrefix: Constants.DATA_CACHE_SENTINEL_STORE_KEY,
     topology: TestRedisTopology.Sentinel,
     useHashmap: false
   },
   {
-    dataServiceName: 'cacheSentinelHashmap',
+    dataServiceName: Constants.DATA_CACHE_SENTINEL_HASHMAP_MODULE_NAME,
     expectedStoreSummary: { coursesExpire: true, nodesWithCourses: 1 },
-    storeKeyPrefix: 'store-cache-sentinel-hashmap',
+    storeKeyPrefix: Constants.DATA_CACHE_SENTINEL_HASHMAP_STORE_KEY,
     topology: TestRedisTopology.Sentinel,
     useHashmap: true
   }
 ];
-const COURSE_BOOKMARKS_HASH_NAME = 'store-cache-hashmap';
-const COURSE_TTL_IN_SECONDS = 3600;
-const MILLISECONDS_IN_A_SECOND = 1000;
 const REDIS_SCAN_COUNT = 100;
+const STORED_TOKEN_TTL_IN_SECONDS = 600;
 const TOTP_MIN_SECONDS_LEFT_IN_STEP = 5;
 const TOTP_PERIOD_IN_SECONDS = 30;
 
@@ -113,6 +114,15 @@ export function completeUserLocalLogin(
     body: JSON.stringify({ auth, filters: { email } }),
     headers: { 'content-type': 'application/json' },
     method: HttpMethod.PATCH.toUpperCase()
+  });
+}
+
+export async function connectToCacheAuth(): Promise<Redis> {
+  const envVars = await readEndToEndTestsEnv();
+  return new Redis({
+    host: envVars.DATA_CACHE_AUTH_HOST,
+    password: envVars.DATA_CACHE_AUTH_PASSWORD,
+    port: Number.parseInt(envVars.DATA_CACHE_AUTH_PORT, 10)
   });
 }
 
@@ -159,7 +169,19 @@ export async function countRedisKeysPerNode(
   let keyCount = 0;
   let nodesWithKeys = 0;
   for (const node of nodes) {
-    const nodeKeys = await scanRedisKeys(node, pattern);
+    const nodeKeys: string[] = [];
+    let cursor = '0';
+    do {
+      const [nextCursor, stepKeys] = await node.scan(
+        cursor,
+        'MATCH',
+        pattern,
+        'COUNT',
+        REDIS_SCAN_COUNT
+      );
+      cursor = nextCursor;
+      nodeKeys.push(...stepKeys);
+    } while (cursor !== '0');
     keyCount += nodeKeys.length;
     if (nodeKeys.length > 0) {
       nodesWithKeys++;
@@ -182,7 +204,7 @@ export async function deleteStoredCourseBookmarks(
   for (const userId of userIds) {
     fields.push(`courseLibraries-${userId}`);
   }
-  await client.hdel(COURSE_BOOKMARKS_HASH_NAME, ...fields);
+  await client.hdel(Constants.DATA_CACHE_HASHMAP_STORE_KEY, ...fields);
 }
 
 // registers an otpauth URI with the auth mock's authenticator app
@@ -205,25 +227,6 @@ export async function findAllCourseIds(
   );
   expect(status).toEqual(HttpStatus.OK);
   return getCourseIds(body.result.items, true);
-}
-
-// finds all login logs visible to the user of the access token, ordered by datetime
-export async function findAllUserLoginLogs(
-  accessToken: string
-): Promise<TestUserLoginLog[]> {
-  const response = await fetch(
-    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc`,
-    {
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        'content-type': 'application/json'
-      },
-      method: HttpMethod.GET
-    }
-  );
-  expect(response.status).toEqual(HttpStatus.OK);
-  const responseBody = await response.json();
-  return responseBody.result.items;
 }
 
 export async function findCourse(
@@ -327,7 +330,7 @@ export async function getCourseBookmarksTTL(
   userId: number
 ): Promise<number> {
   const [ttl] = await client.httl(
-    COURSE_BOOKMARKS_HASH_NAME,
+    Constants.DATA_CACHE_HASHMAP_STORE_KEY,
     'FIELDS',
     1,
     `courseLibraries-${userId}`
@@ -344,47 +347,6 @@ export function getCourseIds(
     ids.push(item.id);
   }
   return sortById ? ids.sort((a, b) => a - b) : ids;
-}
-
-export async function getRedisHashSummary(
-  client: Cluster | Redis,
-  hashName: string
-): Promise<TestRedisStoreSummary> {
-  const fields = await client.hkeys(hashName);
-  const courseFields: string[] = [];
-  for (const field of fields) {
-    if (field.startsWith('course-')) {
-      courseFields.push(field);
-    }
-  }
-  const { nodesWithKeys } = await countRedisKeysPerNode(client, hashName);
-  const [fieldTTL] =
-    courseFields.length > 0
-      ? await client.httl(hashName, 'FIELDS', 1, courseFields[0])
-      : [];
-  return {
-    courseCount: courseFields.length,
-    coursesExpire: typeof fieldTTL === 'number' && fieldTTL > 0,
-    nodesWithCourses: nodesWithKeys
-  };
-}
-
-export async function getRedisKeysSummary(
-  client: Cluster | Redis,
-  storeKeyPrefix: string
-): Promise<TestRedisStoreSummary> {
-  const { keyCount, nodesWithKeys } = await countRedisKeysPerNode(
-    client,
-    `${storeKeyPrefix}-course-*`
-  );
-  const ttl = await client.ttl(
-    `${storeKeyPrefix}-course-${REDIS_TOPOLOGY_COURSE_IDS[0]}`
-  );
-  return {
-    courseCount: keyCount,
-    coursesExpire: ttl > 0 && ttl <= COURSE_TTL_IN_SECONDS,
-    nodesWithCourses: nodesWithKeys
-  };
 }
 
 // the hosts and ports of the Redis/Valkey env variables are comma-separated lists
@@ -409,10 +371,19 @@ export async function getStoredCourseBookmarks(
   userId: number
 ): Promise<unknown> {
   const value = await client.hget(
-    COURSE_BOOKMARKS_HASH_NAME,
+    Constants.DATA_CACHE_HASHMAP_STORE_KEY,
     `courseLibraries-${userId}`
   );
   return value === null ? null : JSON.parse(value);
+}
+
+export async function getStoredTestTokens(
+  client: Redis,
+  userId: string,
+  type: TestTokenType
+): Promise<TestStoredToken[]> {
+  const value = await client.get(`store-cache-auth:token:${userId}:${type}`);
+  return value === null ? [] : JSON.parse(value);
 }
 
 // returns the code of an account enrolled in the auth mock's authenticator app
@@ -577,26 +548,6 @@ export function runStartupVariant(
   });
 }
 
-export async function scanRedisKeys(
-  client: Redis,
-  pattern: string
-): Promise<string[]> {
-  const keys: string[] = [];
-  let cursor = '0';
-  do {
-    const [nextCursor, stepKeys] = await client.scan(
-      cursor,
-      'MATCH',
-      pattern,
-      'COUNT',
-      REDIS_SCAN_COUNT
-    );
-    cursor = nextCursor;
-    keys.push(...stepKeys);
-  } while (cursor !== '0');
-  return keys;
-}
-
 // for malformed requests, which fetch can't send
 export function sendRawHttpRequest(
   port: number,
@@ -623,9 +574,13 @@ export async function setStoredCourseBookmarks(
   value: unknown
 ): Promise<void> {
   const field = `courseLibraries-${userId}`;
-  await client.hset(COURSE_BOOKMARKS_HASH_NAME, field, JSON.stringify(value));
+  await client.hset(
+    Constants.DATA_CACHE_HASHMAP_STORE_KEY,
+    field,
+    JSON.stringify(value)
+  );
   await client.hexpire(
-    COURSE_BOOKMARKS_HASH_NAME,
+    Constants.DATA_CACHE_HASHMAP_STORE_KEY,
     COURSE_TTL_IN_SECONDS,
     'FIELDS',
     1,
@@ -634,7 +589,17 @@ export async function setStoredCourseBookmarks(
 }
 
 // signs a token the same way the IAM module does (HS256), so that the tests can choose its expiry and content
-export function signTestToken(payload: GenericObject, secret: string): string {
+export async function signStoredTestToken(
+  payload: TestTokenPayload,
+  secret: string,
+  type: TestTokenType
+): Promise<string> {
+  const token = signTestToken(payload, secret);
+  await storeTestToken({ token, type, userId: String(payload.data.userId) });
+  return token;
+}
+
+export function signTestToken(payload: object, secret: string): string {
   const header = Buffer.from(
     JSON.stringify({ alg: 'HS256', typ: 'JWT' })
   ).toString('base64url');
@@ -644,6 +609,25 @@ export function signTestToken(payload: GenericObject, secret: string): string {
     .update(`${header}.${body}`)
     .digest('base64url');
   return `${header}.${body}.${signature}`;
+}
+
+// the token manager accepts only the tokens it finds in the token store, so a token that a test signs must be added there
+export async function storeTestToken(
+  storedToken: TestStoredToken
+): Promise<void> {
+  const { createdAt, token, type, userId } = storedToken;
+  const client = await connectToCacheAuth();
+  const storedTokens = await getStoredTestTokens(client, userId, type);
+  await client.set(
+    `store-cache-auth:token:${userId}:${type}`,
+    JSON.stringify([
+      ...storedTokens,
+      { createdAt: createdAt || new Date().toISOString(), token, type, userId }
+    ]),
+    'EX',
+    STORED_TOKEN_TTL_IN_SECONDS
+  );
+  await client.quit();
 }
 
 export function wait(milliseconds: number): Promise<void> {
@@ -656,11 +640,14 @@ export function wait(milliseconds: number): Promise<void> {
 // outdated when the app checks it - this waits for the next step if the current one ends soon
 export async function waitForFreshTOTPStep(): Promise<void> {
   const secondsIntoStep =
-    (Date.now() / MILLISECONDS_IN_A_SECOND) % TOTP_PERIOD_IN_SECONDS;
+    (Date.now() / Constants.MILLISECONDS_IN_A_SECOND) % TOTP_PERIOD_IN_SECONDS;
   const secondsLeftInStep = TOTP_PERIOD_IN_SECONDS - secondsIntoStep;
   if (secondsLeftInStep < TOTP_MIN_SECONDS_LEFT_IN_STEP) {
     await new Promise((resolve) => {
-      setTimeout(resolve, (secondsLeftInStep + 1) * MILLISECONDS_IN_A_SECOND);
+      setTimeout(
+        resolve,
+        (secondsLeftInStep + 1) * Constants.MILLISECONDS_IN_A_SECOND
+      );
     });
   }
 }

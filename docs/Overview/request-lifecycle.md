@@ -12,15 +12,16 @@ sequenceDiagram
   participant D as Domain service
   participant DS as Data service(s)
   C->>MW: request
-  MW->>MW: anonymous route? API key? bearer token → req.locals.user
+  MW->>MW: anonymous route? API key → req.locals.isApiKeyRoute? bearer token → req.locals.user and req.locals.userId
   MW-->>C: 401 (empty body) if invalid
   MW->>AC: next()
   AC->>AC: checkAccess, mutate the input
   AC-->>C: 403 if denied
   AC->>EI: next.handle()
-  EI->>H: call the handler
+  EI->>H: call the handler with (body or query, req)
   H->>H: route enabled? DTO validation
-  H->>D: find / create / ...
+  H->>H: getPrivateOptions(req) → { requestId, source, userId }
+  H->>D: create(data, options, privateOptions), find(options, privateOptions), ...
   D->>DS: first service, then additional ones
   DS-->>D: results
   D-->>H: { result, resultsByService }
@@ -33,7 +34,7 @@ sequenceDiagram
 1. **Authorization middleware** (`HTTPAuthorizationMiddleware`) - lets requests on routes that don't require auth through (anonymous routes), checks API keys, or verifies the bearer token (or the `sid` cookie), renews it if needed and sets `req.locals.user`. A failure ends the request with an empty 401. See [Authentication](../Security/authentication.md).
 2. **Access control interceptor (inbound)** (`HTTPAccessControlInterceptor`) - checks the user's permissions for the module, controller and handler, mutates the request input if a permission says so, and throws a 403 if access is denied. Skipped for anonymous and API-key routes. See [Access Control](../Security/access-control.md).
 3. **Error interceptor** (`HTTPErrorInterceptor`) - wraps the handler and turns any error it throws into a `{ error, statusCode }` response.
-4. **Controller handler** - checks that the route is enabled, validates the body or query string against the route's DTO, and calls the domain service.
+4. **Controller handler** - checks that the route is enabled, validates the body or query string against the route's DTO, builds the private options from the request with `getPrivateOptions(req)`, and calls the domain service with the options and the private options (see [Controllers](./controllers.md#routes)).
 5. **Domain service** - runs the method on its first data service and, if requested, on additional ones (see [Multiple data services](../Fundamentals/multiple-data-services.md)).
 6. **Data service(s)** - turn the options into queries and mutations for their corresponding storage (see [Query filters](../Data/query-filters.md)).
 7. **Access control interceptor (outbound)**, the access control interceptor applies the output rules of the permission that granted access - e.g. removing fields the user may not see.

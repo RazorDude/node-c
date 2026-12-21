@@ -11,21 +11,22 @@ import {
   TestCourse,
   TestCourseBookmark,
   TestCourseWithLessons,
+  TestRedisStoreSummary,
   TestRedisTopology
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
+  COURSE_TTL_IN_SECONDS,
   REDIS_TOPOLOGY_COURSE_IDS,
   REDIS_TOPOLOGY_MODULE_CASES,
   connectToCacheHashmap,
   connectToRedisCluster,
   connectToRedisSentinel,
+  countRedisKeysPerNode,
   deleteStoredCourseBookmarks,
   findAllCourseIds,
   findCourseAuditLogs,
   getCourseIds,
-  getRedisHashSummary,
-  getRedisKeysSummary,
   getStoredCourseBookmarks,
   loginUser,
   requestCourseBookmarks,
@@ -50,7 +51,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
     clusterClient.disconnect();
     sentinelClient.disconnect();
   });
-  // bulk create courses in the DB
   it('should bulk create courses in the DB', async () => {
     const dataPreBulkCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -145,7 +145,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
     const courseLessonIds: Record<string, number[]> = {};
     for (const createdCourse of createdCourses) {
       const lessonIds: number[] = [];
-      for (const lesson of createdCourse.lessons) {
+      const lessons = createdCourse.lessons;
+      for (const lesson of lessons) {
         lessonIds.push(lesson.id);
       }
       courseLessonIds[createdCourse.name] = lessonIds.sort((a, b) => a - b);
@@ -185,7 +186,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
       expect(auditLogs[0].dataAfter.name).toEqual(createdCourse.name);
     }
   });
-  // throw an error for a duplicate in one of the items - no items should be created
   it('should throw an error for a duplicate in one of the items - no items should be created', async () => {
     const dataPreBulkCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -243,7 +243,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
       dataPreBulkCreateBody.result.items.length
     );
   });
-  // throw an error for a missing field in one of the items - no items should be created
   it('should throw an error for a missing field in one of the items - no items should be created', async () => {
     const dataPreBulkCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -300,7 +299,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
       dataPreBulkCreateBody.result.items.length
     );
   });
-  // bulk create courses in the cache
   it('should bulk create courses in the cache', async () => {
     const dataPreBulkCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
@@ -407,7 +405,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
     );
   });
   // TODO: bulk create courses in the DB, then the cache using the input data - when the relevant functionality is implemented in the DomainEntityService
-  // bulk create courses in the DB and NOT in the cache due to runOnNoFirstServiceResultOnly not being provided (it's true by default)
   it("should bulk create courses in the DB and NOT in the cache due to runOnNoFirstServiceResultOnly not being provided (it's true by default)", async () => {
     const dataPreBulkCreateDB = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -495,7 +492,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
       dataPreBulkCreateCacheBody.result.items.length
     );
   });
-  // bulk create courses in the DB and NOT in the cache due to runOnNoFirstServiceResultOnly being provided as true
   it('should bulk create courses in the DB and NOT in the cache due to runOnNoFirstServiceResultOnly being provided as true', async () => {
     const dataPreBulkCreateDB = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -585,7 +581,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
       dataPreBulkCreateCacheBody.result.items.length
     );
   });
-  // bulk create courses in the DB and the cache using the first service (DB) data due to runOnNoFirstServiceResultOnly being set to false
   it('should bulk create courses in the DB and the cache using the first service (DB) data due to runOnNoFirstServiceResultOnly being set to false', async () => {
     const dataPreBulkCreateDB = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc`,
@@ -771,9 +766,42 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
       } = moduleCase;
       const rawClient =
         topology === TestRedisTopology.Cluster ? clusterClient : sentinelClient;
-      const storeSummary = useHashmap
-        ? await getRedisHashSummary(rawClient, storeKeyPrefix)
-        : await getRedisKeysSummary(rawClient, storeKeyPrefix);
+      let storeSummary: TestRedisStoreSummary;
+      if (useHashmap) {
+        const fields = await rawClient.hkeys(storeKeyPrefix);
+        const courseFields: string[] = [];
+        for (const field of fields) {
+          if (field.startsWith('course-')) {
+            courseFields.push(field);
+          }
+        }
+        const { nodesWithKeys } = await countRedisKeysPerNode(
+          rawClient,
+          storeKeyPrefix
+        );
+        const [fieldTTL] =
+          courseFields.length > 0
+            ? await rawClient.httl(storeKeyPrefix, 'FIELDS', 1, courseFields[0])
+            : [];
+        storeSummary = {
+          courseCount: courseFields.length,
+          coursesExpire: typeof fieldTTL === 'number' && fieldTTL > 0,
+          nodesWithCourses: nodesWithKeys
+        };
+      } else {
+        const { keyCount, nodesWithKeys } = await countRedisKeysPerNode(
+          rawClient,
+          `${storeKeyPrefix}-course-*`
+        );
+        const ttl = await rawClient.ttl(
+          `${storeKeyPrefix}-course-${REDIS_TOPOLOGY_COURSE_IDS[0]}`
+        );
+        storeSummary = {
+          courseCount: keyCount,
+          coursesExpire: ttl > 0 && ttl <= COURSE_TTL_IN_SECONDS,
+          nodesWithCourses: nodesWithKeys
+        };
+      }
       const courseIds = await findAllCourseIds(
         adminAccessToken,
         dataServiceName

@@ -117,7 +117,7 @@ export class TypeORMDBModule {
               synchronize: false,
               type: typeORMTypesByRDBType[type] || type,
               username: user,
-              ...(typeormExtraOptions || {})
+              ...typeormExtraOptions
             } as TypeOrmModuleOptions;
           },
           inject: [ConfigProviderService, LoggerService]

@@ -1,6 +1,8 @@
 /* oxlint-disable eslint/require-await -- Abstract methods and false positives. */
 import crypto from 'node:crypto';
 
+import { Inject } from '@nestjs/common';
+
 import {
   ApplicationError,
   GenericObject,
@@ -28,13 +30,13 @@ export class IAMAuthorizationService<
   TokenManager extends IAMTokenManagerService<object> =
     IAMTokenManagerService<object>
 > {
-  constructor(
-    protected logger: LoggerService,
-    protected tokenManager?: TokenManager
-  ) {}
+  @Inject(LoggerService)
+  protected logger: LoggerService;
+
+  constructor(protected tokenManager?: TokenManager) {}
 
   protected static applyAllowedData(
-    data: GenericObject,
+    data: object,
     allowedData?: GenericObject
   ): GenericObject {
     const dataToBeMutated: GenericObject = {};
@@ -52,7 +54,7 @@ export class IAMAuthorizationService<
   }
 
   protected static applyForbiddenData(
-    data: GenericObject,
+    data: object,
     forbiddenData?: GenericObject
   ): GenericObject {
     const dataToBeMutated: GenericObject = {};
@@ -143,7 +145,6 @@ export class IAMAuthorizationService<
         deleteFromStoreIfExpired: true,
         identifierDataField,
         persistNewToken: true,
-        purgeStoreOnRenew: true,
         refreshToken
       });
       tokenContent =
@@ -173,9 +174,7 @@ export class IAMAuthorizationService<
   static checkAccess<InputData = GenericObject>(
     inputData: InputData,
     user: IAMAuthorizationUser<unknown>,
-    options: IAMAuthorizationStaticCheckAccessOptions & {
-      logger?: LoggerService;
-    }
+    options: IAMAuthorizationStaticCheckAccessOptions
   ): IAMAuthorizationStaticCheckAccessResult {
     const { moduleName, resourceContext, resource } = options;
     if (resource && !resourceContext) {
@@ -198,24 +197,10 @@ export class IAMAuthorizationService<
       const apData = currentPermissions[apId];
       permissionsCount++;
       // RBAC - check whether the user has general access to the module.
-      // options.logger?.info({
-      //   apDataModuleName: apData.moduleName,
-      //   moduleName,
-      //   isEqual: apData.moduleName === moduleName
-      // });
       if (moduleName !== apData.moduleName) {
         permissionsForDifferentModules++;
         continue;
       }
-      // options.logger?.info({
-      //   hasResource,
-      //   apDataResourceContext: apData.resourceContext,
-      //   resourceContext,
-      //   rcIsEqual: apData.resourceContext === resourceContext,
-      //   apDataResources: apData.resources,
-      //   resource,
-      //   resourceIsIncluded: apData.resources?.includes(resource!)
-      // });
       // RBAC - check whether the user has general access to the resource.
       if (
         hasResource &&
@@ -326,6 +311,29 @@ export class IAMAuthorizationService<
     return { hasAccess: true, inputDataToBeMutated: innerInputDataToBeMutated };
   }
 
+  static filterOutputData(
+    permissions: GenericObject<IAMPermission<unknown>> | undefined,
+    data: unknown
+  ): unknown {
+    if (
+      !permissions ||
+      typeof data !== 'object' ||
+      data === null ||
+      data instanceof Date
+    ) {
+      return data;
+    }
+    const filteredData = ld.cloneDeep(data);
+    const { outputDataToBeMutated } = IAMAuthorizationService.processOutputData(
+      permissions,
+      filteredData
+    );
+    for (const key in outputDataToBeMutated) {
+      setNested(filteredData, key, outputDataToBeMutated[key]);
+    }
+    return filteredData;
+  }
+
   protected static getCheckAccessErrorCode(data: {
     permissionsCount: number;
     permissionsForDifferentContexts: number;
@@ -383,10 +391,7 @@ export class IAMAuthorizationService<
     return true;
   }
 
-  static matchInputValues(
-    input: GenericObject,
-    values: GenericObject
-  ): GenericObject {
+  static matchInputValues(input: object, values: GenericObject): GenericObject {
     const matchedValues: GenericObject = {};
     for (const fieldName in values) {
       const { paths: valuePaths, values: foundValues } = getNested(
@@ -505,7 +510,7 @@ export class IAMAuthorizationService<
 
   static processOutputData(
     permissions: { [id: number]: IAMPermission<unknown> },
-    outputData: GenericObject
+    outputData: object
   ): {
     outputDataToBeMutated: GenericObject;
   } {

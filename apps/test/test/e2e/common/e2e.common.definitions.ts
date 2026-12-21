@@ -91,17 +91,24 @@ export interface TestStartupVariantResult {
 }
 
 export interface TestStoredToken {
+  createdAt?: string;
   token: string;
-  type: string;
+  type: TestTokenType;
   userId: string;
 }
 
 // the decoded payload of a token issued by the IAM module
 export interface TestTokenPayload {
-  data: { userId: number | string };
+  data: GenericObject & { userId: number | string };
   exp: number;
   iat: number;
   iss: string;
+}
+
+export enum TestTokenType {
+  Access = 'access',
+  Id = 'id',
+  Refresh = 'refresh'
 }
 
 export interface TestUser {

@@ -6,8 +6,8 @@ Controllers are the entry point of your apllication: they turn HTTP requests int
 @Injectable()
 @Controller('tasks')
 export class APITasksEntityController extends RESTAPIEntityController<DataDBTask, DomainTasksService> {
-  constructor(domainEntityService: DomainTasksService, logger: LoggerService, reflector: Reflector) {
-    super(domainEntityService, RESTAPIEntityController.getDefaultDtos<DataDBTask>(), logger, reflector);
+  constructor(domainEntityService: DomainTasksService, reflector: Reflector) {
+    super(domainEntityService, RESTAPIEntityController.getDefaultDtos<DataDBTask>(), reflector);
   }
 }
 ```
@@ -52,6 +52,8 @@ By default, a controller class that inherits NodeC's `RESTAPIEntityController` h
 - A disabled route returns `404 { error: 'Not found', statusCode: 404 }`.
 - The class function name (a.k.a. route handler) is also the access control **resource** name (see [Access Control](../Security/access-control.md)), so a permission for `find` doesn't cover `findOne`.
 
+Each route takes the body or the query, and then the request object (`@Req() req`). It passes the client's input to the domain service as the options, and builds the private options with the protected `getPrivateOptions(req)` method of `RESTAPIEntityControllerWithoutDto`. These private options hold the `requestId` that pino-http gives the request, the `userId` that the authorization middleware stores in `req.locals.userId`, and the `source`. The source is `system` for the requests that authorize with an API key, because other systems send them, and `user` for every other request, including the anonymous ones. A domain service reads them from its private options, for example to record who made a change. A subclass that overrides a route keeps this argument order and passes `req` on to `super` (see [Layers and modules](./layers.md#the-arguments-of-the-entity-methods)).
+
 ## Request format
 
 | Route | Where | Fields |
@@ -78,7 +80,7 @@ See [Query filters](../Data/query-filters.md) for the filter syntax.
 
 ## Custom DTOs
 
-Extend the `@node-c/api-rest` DTOs (`BaseFindDto`, `FindDto`, `UpdateDto`, ...) and pass them in the controller's `dto` object. Helpers:
+Extend the DTOs of `@node-c/api-common` (`BaseFindDto`, `FindDto`, `UpdateDto`, ...) and pass them in the controller's `dto` object. The same package exports these helpers:
 - `dtoTransformBoolean` / `dtoTransformNumber` - use with `@Transform(...)` so that `'true'` or `'10'` from a query string become real values.
 - `dtoTransformRecordToMap` - turns a record into a `Map`.
 - `@RewriteValidationOptions({ whitelist: false, ... })` on a DTO class - changes the validation options for that class only. The controller validates with an `UpdatableValidationPipe` that reads it.
@@ -91,14 +93,19 @@ Adding a method is simple - just use the usual NestJS decorators on a function i
 
 ```typescript
 @Post('publish/:id')
-async publish(@Param('id') id: string, @Body() body: PublishCourseDto): Promise<DomainUpdateResult<DataDBCourse>> {
-  return await this.domainEntityService.publish(id, body);
+async publish(
+  @Param('id') id: string,
+  @Body() body: PublishCourseDto,
+  @Req() req: RequestWithLocals<unknown>
+): Promise<DomainUpdateResult<DataDBCourse>> {
+  return await this.domainEntityService.publish(id, body, this.getPrivateOptions(req));
 }
 ```
 
 - It goes through the same middlewares and interceptors as the default routes. Its access control resource is the method name (`publish`), unless you set `@AccessControlResource('...')`.
-- Type `@Body()`/`@Query()` with DTO classes - the global `ValidationPipe({ whitelist: true })` validates them and strips unknown properties. Parameters typed with an interface or not typed at all aren't validated.
+- Type `@Body()`/`@Query()` with DTO classes - the controller's `UpdatableValidationPipe`, which `RESTAPIEntityController` applies with `@UsePipes`, validates them and strips unknown properties. Parameters typed with an interface or not typed at all aren't validated.
 - A route that must work without a login goes in the module config's `anonymousAccessRoutes`.
+- Pass `this.getPrivateOptions(req)` to the domain service as the private options, so that its writes carry the user, the source and the request id.
 - Keep the logic in a domain service method (see [Domain services](../Overview/domain-services.md)) - the handler should only map the request to it.
 
 ## Responses and errors

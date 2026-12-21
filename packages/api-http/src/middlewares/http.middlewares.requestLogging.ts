@@ -9,11 +9,10 @@ import { RequestWithLocals } from '../common/definitions/common.definitions.js';
 
 @Injectable()
 export class HTTPRequestLoggingMiddleware implements NestMiddleware {
-  constructor(
-    protected logger: LoggerService,
-    @Inject(Constants.API_MODULE_NAME)
-    protected moduleName: string
-  ) {}
+  @Inject(LoggerService)
+  protected logger: LoggerService;
+  @Inject(Constants.API_MODULE_NAME)
+  protected moduleName: string;
 
   use(
     req: RequestWithLocals<unknown>,

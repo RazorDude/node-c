@@ -30,7 +30,7 @@ flowchart LR
 1. Stops any app/SSO servers still running from a previous run (by port).
 2. Drops and recreates the main and configs MySQL databases, regenerates the datasource files (`DATASOURCE_ENV=endToEndTests`) and runs the migrations - **seeds run together with the migrations**, ordered by timestamp.
 3. Deletes the auth mock's SQLite database (`apps/test/auth-mock.sqlite`), regenerates its datasource file and runs its migrations and seeds.
-4. Drops and recreates the ClickHouse audit database and its `userLoginLogs` table.
+4. Drops and recreates the ClickHouse audit database and its tables: `userLoginLogs`, `entityAuditLogs`, and `dataModuleVariantLoginLogs`, which only the `clickHouseDatetimes` startup variant writes to, so that its rows don't show up in the login logs of the running apps.
 5. Flushes both Valkey instances, every master of the Valkey cluster and the Sentinel primary.
 6. Deletes the old log file and starts the apps (`npm run start:apps-test:direct`) with `NODE_V8_COVERAGE=coverage/results-data`.
 
@@ -57,16 +57,20 @@ apps/test/test/e2e/
   common/
     e2e.common.ts              - BASE_URL_COURSE_PLATFORM_DELEGATED, BASE_URL_COURSE_PLATFORM_FEDERATED,
                                  BASE_URL_COURSE_PLATFORM_STANDALONE, BASE_URL_AUTH_MOCK, BASE_URL_SSO, loginUser,
-                                 findUserByEmail, findAllUserLoginLogs, findCourseAuditLogs, requestCourses,
+                                 findUserByEmail, findCourseAuditLogs, requestCourses, requestCoursesWithBody,
                                  decodeTokenPayload, authorizeWithAuthMock, readEndToEndTestsEnv, signTestToken,
+                                 signStoredTestToken, storeTestToken,
                                  runStartupVariant, sendRawHttpRequest, enrollWithAuthMock, getTOTPCode,
                                  initiateTOTPLogin, completeUserLocalLogin, waitForFreshTOTPStep
     e2e.common.definitions.ts  - TestCourse, TestTokenPayload, TestUser, TestUserLoginLog, TestRequest, ...
+  scripts/                     - the startup variant scripts (startWithAppVariant, startWithDataModuleVariant,
+                                 startWithRedisSchemaVariant, startWithRedisStoreVariant, ...)
 ```
 
 - Only files matching `[0-9][0-9].*.e2e.spec.ts` are included.
 - Files run **sequentially in alphabetical order** (`fileParallelism: false` plus an alphabetical sequencer), and they share one database. Later files see the data created, updated and (soft-)deleted by earlier ones - e.g. course 1 is soft-deleted in `07`, so `08` can't rely on it.
 - New files get the next number. A file that needs fresh data should create it itself, or the data should be added as a seed.
+- `13.delegated.totpLogin` turns on MFA for user 0 and user 1, so they can't log in with only a password in later files.
 
 ## Seeded users and roles
 
@@ -90,13 +94,15 @@ The permissions are in the seeds in `apps/test/src/data/db/seeds/common` - see [
 - When a test depends on data changed by earlier files, compare against the admin's result for the same query instead of hardcoding the expected values.
 - Don't put `expect` inside conditionals - check the individual properties of the affected items.
 - Put shared types in `common/e2e.common.definitions.ts`.
+- Give each spec file exactly one `describe` block, and never put a `describe` inside another one. When several cases share state, declare the variables at the top of the block, with names that tell the cases apart.
+- Don't define functions inside other functions. Put a spec's own helpers at the top level of the spec file, and the shared ones in `common/e2e.common.ts`.
 
 > [!TIP]
 > The suite is a good map of what the framework does: filters, relations, multi-service reads, permissions, local logins, Okta logins and token renewal all have tests in the numbered spec files.
 
-The Okta logins use the `authMock` API of the reference app (`apps/test/src/api/authMock`, port 2091) instead of Okta. It has no login page - the user is picked by the `login_hint` query param, and its tokens are signed with the client secret. Its users are in its own SQLite database: `admin@node-c.com` and `user0@node-c.com` are seeded by `apps/test/src/data/authMock/seeds/common/1795510000001-initialData.ts`, and the users that exist only in Okta by the seeds after it. The token responses of some of those users are changed by `DomainAuthMockOAuth2Service.tokenResponseOverrides` (no access, refresh or id token, another audience, a 2-second lifetime). Its token settings are in `config.domain.authMock`.
+The Okta logins use the `authMock` API of the reference app (`apps/test/src/api/authMock`, port 2091) instead of Okta. It has no login page - the user is picked by the `login_hint` query param, and its tokens are signed with the client secret. Its users are in its own SQLite database: `admin@node-c.com` and `user0@node-c.com` are seeded by `apps/test/src/data/authMock/seeds/common/1795510000001-initialData.ts`, and the users that exist only in Okta by the seeds after it. The token responses of some of those users are changed by `DomainAuthMockOAuth2Service.tokenResponseOverrides` (no access, refresh or id token, another audience, a 2-second lifetime). Its token settings are in `config.domain.authMock`. It stores the authorization codes that it issues in Valkey, through the `cacheAuthMock` data module, with a 10-minute TTL. The token endpoint deletes a code when it reads it, so a code works only once. The `cacheAuthMock` module needs the `DATA_CACHE_AUTH_MOCK_*` environment variables.
 
-The TOTP logins use the same `authMock` API as the user's authenticator app (`DomainAuthMockTOTPService`). `POST /totp/enrollments` takes the otpauth URI that the SSO app returns when a TOTP enrollment starts, and `POST /totp/codes` returns the current code of an enrolled account. The codes endpoint also takes `offsetSteps` (codes of earlier or later time steps) and `timeInSeconds` (the codes at a fixed time). The enrollments are kept in memory, so they're gone after a restart. The mock generates the codes with `IAMMFATOTPService.generateCode`, the same method the IAM domain checks them with. The first test of `13.delegated.totpLogin` checks that method against the test vectors of RFC 6238, so the two sides can't share a bug unnoticed.
+The TOTP logins use the same `authMock` API as the user's authenticator app (`DomainAuthMockTOTPService`). `POST /totp/enrollments` takes the otpauth URI that the SSO app returns when a TOTP enrollment starts, and `POST /totp/codes` returns the current code of an enrolled account. The codes endpoint also takes `offsetSteps` (codes of earlier or later time steps) and `timeInSeconds` (the codes at a fixed time). The enrollments are stored in Valkey by the `cacheAuthMock` data module, with the account name as the key, so the mock keeps no state in memory. The mock generates the codes with `IAMMFATOTPService.generateCode`, the same method the IAM domain checks them with. The first test of `13.delegated.totpLogin` checks that method against the test vectors of RFC 6238, so the two sides can't share a bug unnoticed.
 
 A code is only valid during its 30-second time step (and one step before and after), so call `waitForFreshTOTPStep()` before a test that depends on the exact step of a code. A code is also only accepted if it's newer than the last accepted one, so a second successful code login in the same time step needs the code of the next step (`offsetSteps: 1`). `waitForFreshTOTPStep()` waits for up to 6 seconds, so the tests that call it need a longer timeout than vitest's default 5 seconds. Every TOTP completion step uses up the cache entry of its initiation step, so each completion attempt needs a new `initiateTOTPLogin` call. Until the enrollment is confirmed, every initiation step also generates a new secret, so its otpauth URI has to be registered with the auth mock again.
 
@@ -106,7 +112,7 @@ A code is only valid during its 30-second time step (and one step before and aft
 
 ### Startup variants
 
-`runStartupVariant(scriptName, env, timeout)` runs one of the scripts in `apps/test/test/e2e/scripts` (built to `apps/test/dist/e2eScripts` by `tsconfig.scripts.json`) as a separate process and returns its exit code and output. The scripts start the framework with configs that the running apps can't have: data modules and Redis stores without a server, unsupported database types, apps without an API config or listener, and API modules with incomplete authorization services. The cases are in `00.general.e2e.spec.ts`.
+`runStartupVariant(scriptName, env, timeout)` runs one of the scripts in `apps/test/test/e2e/scripts` (built to `apps/test/dist/e2eScripts` by `tsconfig.scripts.json`) as a separate process and returns its exit code and output. The scripts start the framework with configs that the running apps can't have: data modules and Redis stores without a server, unsupported database types, apps without an API config or listener, and API modules with incomplete authorization services. Some variants also test framework behavior that no API of the running apps reaches. For example, `typeORMDeprecatedEntityName` loads an entity schema whose export name has the deprecated `Entity` ending, and `clickHouseDatetimes` writes and reads ClickHouse `DateTime` values that a client can't send, because the API can't let users write their own login logs. The cases are in `00.general.e2e.spec.ts`.
 
 - The process gets `NODE_V8_COVERAGE` from `runStartupVariant`, so its coverage is part of the report. V8 writes the coverage only when the process exits on its own - a script that has to be killed (for example one that keeps reconnecting) writes none.
 - Each script picks its variant from an env var (`APP_VARIANT`, `DATA_MODULE_VARIANT`, `REDIS_STORE_VARIANT`) and throws for an unknown one.

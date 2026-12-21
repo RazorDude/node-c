@@ -5,6 +5,7 @@ export interface RequestWithLocals<User> extends Request {
     isAnonymous?: boolean;
     isApiKeyRoute?: boolean;
     user?: User;
+    userId?: number | string;
     [fieldName: string]: unknown;
   };
   rawBody?: string;

@@ -19,6 +19,7 @@ Authentication lives in `@node-c/domain-iam` (logging in, issuing and verifying 
 | `IAMTokenManagerService` | domain-iam | Signs, stores, verifies and renews the JWTs |
 | `IAMUsersService` | domain-iam | Abstract users domain entity service. Subclasses implement its `getUserWithPermissionsData` method. |
 | `IAMAuthorizationService` | domain-iam | Performs token verification (`authorizeBearer`, `authorizeApiKey`) and static input & output data checking (via the static `checkAccess` method). |
+| `APIAuthorizationService` | api-common | Checks the bearer tokens with `IAMAuthorizationService.authorizeBearer`, loads the user with the module's `IAMAuthenticationManagerService.getAuthorizedUser`, and returns the user, the renewed tokens and the type of any error. The HTTP authorization middleware uses it, and the HTTP API module provides it. |
 | `HTTPAuthorizationMiddleware` | api-http | Wrapper for the authorization service in the HTTP API. Used on every request. |
 
 ## Logging in
@@ -219,7 +220,14 @@ The otpauth URI follows the Key URI Format that authenticator apps read, which t
 
 ## Where tokens are stored
 
-`IAMTokenManagerService` stores every issued token through a tokens domain service - in the reference app, a Redis entity in `cacheAuth` (`apps/test/src/data/cacheAuth/entities/tokens`) with the primary keys `userId` + `type` and `isArray: true`. This means that every user has a separate list of stored tokens for each token type. Issuing a new token of a type replaces the user's previously stored ones (`purgeOldFromData`). This doesn't end older sessions, though: `checkAccessTokenExistenceLocally` only checks that the user has *a* stored access token, not that it's the one in the request, so an older token stays valid until it expires. The store entry's TTL is derived from the token expiry and `accessTokenExpiryStorageTTLMultiplier` / `refreshTokenExpiryStorageTTLMultiplier`.
+`IAMTokenManagerService` stores every issued token through a tokens domain service - in the reference app, a Redis entity in `cacheAuth` (`apps/test/src/data/cacheAuth/entities/tokens`) with the primary keys `userId` + `type` and `isArray: true`. This means that every user has a separate list of stored tokens for each token type. The tokens domain service must enable the `create`, `delete`, `find` and `findOne` methods.
+
+- By default, a login or a renewal replaces all of the user's stored tokens of each type that it issues. This ends the user's other sessions, so a user can have only one session at a time. The IAM module's `purgeOldFromData` option controls this, and it is `true` when it isn't set.
+- With `purgeOldFromData: false`, a login adds the new tokens to the user's lists, so a user can be logged in on several devices at once. A renewal deletes only the access token, the refresh token and the id token that it replaces.
+- A new id token still replaces the user's stored id tokens when its content differs from the user's newest stored id token, for example because the user's data or permissions changed. The `accessToken` field isn't part of the comparison, because it changes on every login and renewal. The user's data is read from the newest stored id token.
+- `IAMTokenManagerService` finds the newest id token by its `createdAt` field, which the data module sets when it stores the token. So the token entity needs a creation date column named `createdAt`. The token entities of the reference app get it from `getDefaultEntitySchema`, which marks it with `isCreationDate: true`, so the Redis repository sets it.
+
+With `checkAccessTokenExistenceLocally`, the access token of a request must be one of the user's stored access tokens, and the refresh token of a renewal must be one of the user's stored refresh tokens. So a logout that deletes the stored tokens ends them at once, and a refresh token works for one renewal only. The store entry's TTL is derived from the token expiry and `accessTokenExpiryStorageTTLMultiplier` / `refreshTokenExpiryStorageTTLMultiplier`.
 
 ## Authenticating requests
 
@@ -244,9 +252,9 @@ flowchart TD
 1. **Anonymous routes** - if the path and method match the module config's `anonymousAccessRoutes`, sets `req.locals.isAnonymous` and continues. Access control is skipped for these.
 2. **API keys** - `Authorization: ApiKey <key> [<signature>]`. The key must equal the module's `apiKey`. If `apiSecret` and `apiSecretAlgorithm` are set, the signature must be the HMAC of the query string (GET), the JSON body or the path. The route must also be in `allowedApiKeyRoutes`, if any are configured. Sets `req.locals.isApiKeyRoute`, and access control is skipped.
 3. **Bearer tokens** - `Authorization: Bearer <accessToken> [<refreshToken>]`, or the `sid` cookie.
-   - The access token is verified. If `checkAccessTokenExistenceLocally` is set, it must also exist in the token store.
+   - The access token is verified. If `checkAccessTokenExistenceLocally` is set, the same token must also be stored for the user in the token store.
    - The user's stored **id token** is looked up by `userId` and merged into the token content - this is where `req.locals.user` comes from.
-   - If the access token has expired and a matching refresh token was sent, new access, refresh and id tokens are issued and returned in the response's `Authorization: Bearer <access> <refresh>` header (and in the `sid` cookie, if a cookie was used).
+   - If the access token has expired and a matching refresh token was sent, new access, refresh and id tokens are issued. With `checkAccessTokenExistenceLocally`, the refresh token must also be stored for the user. The new tokens are returned in the response's `Authorization: Bearer <access> <refresh>` header (and in the `sid` cookie, if a cookie was used).
    - If the token content has no user and `localSearchForUsersEnabledOnAuthorization` is set, the user is loaded with `getUserWithPermissionsData` on every request instead.
 
 Failures end the request with 401 (403 for API keys) and an **empty body**. This includes requests to routes that don't exist, since the middleware runs before routing.
@@ -274,8 +282,9 @@ Failures end the request with 401 (403 for API keys) and an **empty body**. This
 | `jwtAccessSecret` | The secret that access tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_ACCESS_SECRET`. |
 | `jwtIdSecret` | The secret that id tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_ID_SECRET`. |
 | `jwtRefreshSecret` | The secret that refresh tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_REFRESH_SECRET`. |
-| `checkAccessTokenExistenceLocally` | Also require the user to have an access token in the token store. See [Where tokens are stored](#where-tokens-are-stored). |
+| `checkAccessTokenExistenceLocally` | Also require the access token of a request, and the refresh token of a renewal, to be stored for the user in the token store. See [Where tokens are stored](#where-tokens-are-stored). |
 | `defaultUserIdentifierField` | The user field that identifies users, usually `'id'`. Its value is saved in the tokens and used to find the user. |
+| `purgeOldFromData` | Delete all of the user's stored tokens of each issued type on a login or a renewal, so that a user can have only one session at a time. It is `true` when it isn't set. Set it to `false` to let a user be logged in on several devices at once. See [Where tokens are stored](#where-tokens-are-stored). |
 | `authServiceSettings.<authType>.oauth2` | The OAuth2 settings - see [OAuth2 and Okta](#oauth2-and-okta). |
 | `authServiceSettings.<authType>.nodeC` | The federated login settings - see [Federated login](#federated-login-consumer-and-provider). |
 | `authServiceSettings.userLocal.secretKey.secretKeyHMACAlgorithm` | The HMAC algorithm for passwords, e.g. `'sha256'`. Passwords are stored as the HMAC of the plain password. |

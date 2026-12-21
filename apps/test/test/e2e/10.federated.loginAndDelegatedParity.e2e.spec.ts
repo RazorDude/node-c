@@ -37,7 +37,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
     user0AccessToken = await loginUser('user0@node-c.com', 'User0Password');
   });
-  // log the admin user in through the federated API
   it('should log the admin user in through the federated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/userLocal`,
@@ -57,7 +56,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(responseBody).toHaveProperty('refreshToken');
     adminFederatedAccessToken = responseBody.accessToken;
   });
-  // log user 0 in through the federated API
   it('should log user 0 in through the federated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/userLocal`,
@@ -77,7 +75,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(responseBody).toHaveProperty('refreshToken');
     user0FederatedAccessToken = responseBody.accessToken;
   });
-  // throw a bad request error when logging in through the federated API without the auth field (invalid body vs dto)
   it('should throw a bad request error when logging in through the federated API without the auth field (invalid body vs dto)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/userLocal`,
@@ -97,7 +94,7 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     );
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to log in through the federated API with a wrong password - the SSO app rejects it
+  // the SSO app rejects the credentials
   it('should fail to log in through the federated API with a wrong password', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/userLocal`,
@@ -116,7 +113,7 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // fail to log in through the federated API with an email that doesn't exist - the SSO app rejects it
+  // the SSO app rejects the credentials
   it("should fail to log in through the federated API with an email that doesn't exist", async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/userLocal`,
@@ -295,7 +292,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(responseBody).toHaveProperty('error');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  // return an empty 401 when calling a non-anonymous route of the federated API without an access token
   it('should return an error with status 401 when calling the federated API without an access token', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/courses`
@@ -330,7 +326,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
-  // find all courses as the admin user - the same as in the delegated API
   it('should find all courses as the admin user, the same as the delegated API', async () => {
     const query = '?findAll=true&orderBy[id]=asc';
     const federatedResponse = await requestCourses(
@@ -349,7 +344,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
       delegatedResponse.body.result
     );
   });
-  // find one course as the admin user - the same as in the delegated API
   it('should find one course as the admin user, the same as the delegated API', async () => {
     // course 2 isn't deleted by the earlier files
     const federatedResponse = await requestCourses(
@@ -368,7 +362,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
       delegatedResponse.body.result
     );
   });
-  // find courses as user 0 - only the assigned ones, the same as in the delegated API
   it('should find only the assigned courses as user 0, the same as the delegated API', async () => {
     const federatedResponse = await requestCourses(
       BASE_URL_COURSE_PLATFORM_FEDERATED,
@@ -386,7 +379,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
       delegatedResponse.body.result
     );
   });
-  // throw a forbidden error when user 0 tries to find a non-free course that isn't assigned to them, the same as in the delegated API
   it("should throw a forbidden error when user 0 tries to find a course that isn't assigned to them, the same as the delegated API", async () => {
     // course 3 isn't free and isn't assigned to user 0
     const federatedResponse = await requestCourses(
@@ -403,7 +395,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(federatedResponse.body).not.toHaveProperty('result');
     expect(delegatedResponse.status).toEqual(HttpStatus.FORBIDDEN);
   });
-  // create a course through the federated API - it's visible in the delegated API
   it('should create a course through the federated API, visible in the delegated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/courses`,
@@ -434,7 +425,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(delegatedResponse.body.result.courseTypeId).toEqual(1);
     expect(delegatedResponse.body.result.name).toEqual('Test federated course');
   });
-  // update the created course through the federated API - the change is visible in the delegated API
   it('should update a course through the federated API, visible in the delegated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/courses`,
@@ -466,7 +456,6 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
       'Test federated course updated'
     );
   });
-  // delete the created course through the federated API - it's no longer visible in the delegated API
   it('should delete a course through the federated API, no longer visible in the delegated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/courses`,

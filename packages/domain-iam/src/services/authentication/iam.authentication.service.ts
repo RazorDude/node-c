@@ -1,8 +1,11 @@
 /* oxlint-disable eslint/require-await -- Abstract methods. */
+import { Inject } from '@nestjs/common';
+
 import {
   AppConfigDomainIAM,
   ApplicationError,
   ConfigProviderService,
+  Constants as CoreConstants,
   LoggerService
 } from '@node-c/core';
 
@@ -33,14 +36,15 @@ export abstract class IAMAuthenticationService<
   CompleteContext extends object,
   InitiateContext extends object
 > {
+  @Inject(ConfigProviderService)
+  protected configProvider: ConfigProviderService;
   protected isLocal: boolean;
+  @Inject(LoggerService)
+  protected logger: LoggerService;
+  @Inject(CoreConstants.DOMAIN_MODULE_NAME)
+  protected moduleName: string;
 
-  constructor(
-    protected configProvider: ConfigProviderService,
-    protected logger: LoggerService,
-    protected moduleName: string,
-    protected serviceName: string
-  ) {}
+  constructor(protected serviceName: string) {}
 
   /**
    * Step 2 of the authentication process. Mandatory.

@@ -92,13 +92,15 @@ await NodeCApp.start([AppModule], {
 });
 ```
 
-`NodeCApp.start` (`packages/core/src/app.ts`):
+`NodeCApp.start` (`packages/core/src/app.ts`) takes the app modules as module classes or as dynamic modules, so an app module class needs no cast. It then does these steps:
 1. Loads the config. With `generateOrmConfig`, it also writes the TypeORM datasource files for the RDB data modules (see [Defining entities](../Data/entities.md#datasource-files-and-migrations)).
 2. Creates a NestJS application for each app module:
    - with an API module name whose config has `hostname` and `port` → an HTTP server listening there
    - with an API module name but no listener config → an app without a listener
    - without an API module name → an application context (no HTTP), e.g. for workers
 3. For HTTP apps, enables the extended query parser and makes `req.query` writable (access control mutates it), and answers malformed requests with a JSON 400 (or 431 for headers that are too large) instead of an empty response.
+
+When any step of the startup fails, for example because a port is taken or a module throws in a lifecycle hook, `NodeCApp.start` closes every app that it has already created, including the one that failed to listen, and then throws the error. It logs the error of each close that fails, and it still throws the original error. Nest runs the lifecycle hooks of an app before it listens, so the failed app has already opened its connections, such as those of its data modules. Closing the apps runs their shutdown hooks, which close these connections, so that the process can exit.
 
 Each app module is a NestJS module importing:
 - `ConfigProviderModule.register(options)` and `LoggerModule.register(...)` - both global

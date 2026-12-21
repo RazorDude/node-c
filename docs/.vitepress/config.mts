@@ -51,6 +51,7 @@ export default withMermaid(
             { text: 'Logging', link: '/Fundamentals/logging' },
             { text: 'Multiple data services', link: '/Fundamentals/multiple-data-services' },
             { text: 'HTTP API module', link: '/Fundamentals/http-module' },
+            { text: 'API common', link: '/Fundamentals/api-common' },
             { text: 'Core utilities', link: '/Fundamentals/core-utilities' }
           ]
         },

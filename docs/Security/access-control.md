@@ -45,8 +45,8 @@ Any field referenced by a permission's `userFieldName` (e.g. `assignedCourses.id
 
 The `HTTPAccessControlInterceptor` (from `@node-c/api-http`) runs before every route handler of a controller that uses it (`RESTAPIEntityController` does) and calls `IAMAuthorizationService.checkAccess` with:
 - `moduleName` - the value provided for `NodeCDomainIAMConstants.ACCESS_CONTROL_MODULE_NAME` in the API module (or the API module name)
-- `resourceContext` - the string passed to `@AccessControlContext('...')` on the controller class (or its `context` field, if an object is passed), falling back to the class name
-- `resource` - the value of `@AccessControlResource('...')` on the handler, or the `resourceMap` entry of the context object, falling back to the **handler method name** (e.g. `find`, `findOne`, `delete`)
+- `resourceContext` - the string passed to `@AccessControlContext('...')` (from `@node-c/api-common`) on the controller class (or its `context` field, if an object is passed), falling back to the class name
+- `resource` - the value of `@AccessControlResource('...')` (from `@node-c/api-common`) on the handler, or the `resourceMap` entry of the context object, falling back to the **handler method name** (e.g. `find`, `findOne`, `delete`)
 - the input data - `{ body, headers, params, query }` of the request (**not** the whole `req` object - so input paths always start with `body.`, `headers.`, `params.` or `query.`)
 - the user - `req.locals.user`
 
@@ -56,6 +56,8 @@ Other cases:
 - `req.locals` not set (the authorization middleware didn't run) → 403.
 - Anonymous routes and API key routes (`locals.isAnonymous` / `locals.isApiKeyRoute`) skip access control entirely.
 - No module name configured (neither `ACCESS_CONTROL_MODULE_NAME` nor `API_MODULE_NAME`) → 500, with `No moduleName configured for <Class>.<handler>.` in the logs.
+
+The interceptor extends `APIAccessControlBase` from `@node-c/api-common`. This base class reads the module name and the resource context and resource of a handler without depending on the transport, so an interceptor of another transport can extend it too and apply the same permissions.
 
 ## Direct usage
 

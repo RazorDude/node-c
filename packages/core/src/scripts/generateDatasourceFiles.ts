@@ -5,15 +5,14 @@ import process, { cwd, env } from 'node:process';
 import {
   type AppConfigDataRDB,
   type AppEnvironment,
-  type ConfigProviderModuleOptions,
-  RDBType
+  type ConfigProviderModuleOptions
 } from '../common/configProvider/configProvider.definitions.js';
 import { ConfigProviderService } from '../common/configProvider/configProvider.service.js';
 
+const logPrefix = '[Node-C][generateDatasourceFiles]';
 const processEnv: NodeJS.ProcessEnv = env;
 
-(async (): Promise<void> => {
-  const logPrefix = '[Node-C][generateDatasourceFiles]';
+try {
   console.info(`${logPrefix}: Loading configurations...`);
   const appModule = await import(path.resolve(cwd(), './dist/app.module.js'));
   const {
@@ -49,10 +48,7 @@ const processEnv: NodeJS.ProcessEnv = env;
       continue;
     }
     const { type: moduleType } = moduleConfig;
-    if (
-      moduleType === RDBType.ClickHouse ||
-      !Object.values(RDBType).includes(moduleType as RDBType)
-    ) {
+    if (!ConfigProviderService.typeORMDataModuleTypes[moduleType]) {
       console.info(
         `${innerLogPrefix}: Module type ${moduleType} is not eligible for file generation.`
       );
@@ -68,10 +64,8 @@ const processEnv: NodeJS.ProcessEnv = env;
     console.info(`${innerLogPrefix}: Module files generated successfully.`);
   }
   console.info(`${logPrefix}: Files generated successfully.`);
-})().then(
-  () => process.exit(0),
-  (err) => {
-    console.error(err);
-    process.exit(1);
-  }
-);
+  process.exit(0);
+} catch (error) {
+  console.error(error);
+  process.exit(1);
+}

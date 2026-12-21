@@ -83,14 +83,14 @@ export const httpRequest = async <ResponseData = unknown>(
 ): Promise<HTTPRequestResponseData<ResponseData>> => {
   const { apiKey, apiSecret, apiSecretHashingAlgorithm, body, query } = data;
   const headers: GenericObject<unknown> = {
-    ...(data.headers || {}),
+    ...data.headers,
     ...getContentTypeHeader(data)
   };
   const method = data.method || HttpMethod.GET;
   const requestConfig = {
     // return the error responses instead of throwing, so that they're handled by hasError and throwOnError
     validateStatus: (): boolean => true,
-    ...(data.axiosConfig || {}),
+    ...data.axiosConfig,
     method,
     url
   };

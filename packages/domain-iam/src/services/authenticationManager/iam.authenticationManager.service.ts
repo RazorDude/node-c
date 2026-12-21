@@ -1,3 +1,5 @@
+import { Inject } from '@nestjs/common';
+
 import {
   AppConfigCommonDomainIAMAuthServiceConfigCompleteSettings,
   AppConfigCommonDomainIAMAuthServiceConfigInitiateSettings,
@@ -5,6 +7,7 @@ import {
   AppConfigDomainIAMAuthenticationStep,
   ApplicationError,
   ConfigProviderService,
+  Constants as CoreConstants,
   DataDefaultData,
   DataEntityService,
   DataSaveOnConflict,
@@ -29,7 +32,10 @@ import { IAMAuthenticationOAuth2CompleteResult } from '../authenticationOAuth2/i
 import { IAMAuthenticationOAuth2Service } from '../authenticationOAuth2/iam.authenticationOAuth2.service.js';
 import { IAMAuthenticationUserLocalCompleteResult } from '../authenticationUserLocal/iam.authenticationUserLocal.definitions.js';
 import { IAMAuthenticationUserLocalService } from '../authenticationUserLocal/iam.authenticationUserLocal.service.js';
-import { TokenType } from '../tokenManager/iam.tokenManager.definitions.js';
+import {
+  DecodedTokenContent,
+  TokenType
+} from '../tokenManager/iam.tokenManager.definitions.js';
 import { IAMTokenManagerService } from '../tokenManager/iam.tokenManager.service.js';
 import { IAMUserWithPermissionsData } from '../users/iam.users.definitions.js';
 import { IAMUsersService } from '../users/iam.users.service.js';
@@ -40,6 +46,9 @@ import {
   IAMAuthenticationManagerExecuteStepData,
   IAMAuthenticationManagerExecuteStepOptions,
   IAMAuthenticationManagerExecuteStepResult,
+  IAMAuthenticationManagerGetAuthorizedUserErrorCode,
+  IAMAuthenticationManagerGetAuthorizedUserOptions,
+  IAMAuthenticationManagerGetAuthorizedUserResult,
   IAMAuthenticationManagerStepUserData,
   IAMAuthenticationManagerUserTokenEnityFields,
   IAMAuthenticationManagerUserTokenUserIdentifier
@@ -64,7 +73,13 @@ export class IAMAuthenticationManagerService<
   DataEntityServiceData extends DataDefaultData<Partial<User>> =
     DataDefaultData<Partial<User>>
 > {
-  // oxlint-disable-next-line eslint/max-params -- DI in constructor.
+  @Inject(ConfigProviderService)
+  protected configProvider: ConfigProviderService;
+  @Inject(LoggerService)
+  protected logger: LoggerService;
+  @Inject(CoreConstants.DOMAIN_MODULE_NAME)
+  protected moduleName: string;
+
   constructor(
     protected authServices: {
       [IAMAuthenticationType.OAuth2]?: IAMAuthenticationOAuth2Service<
@@ -80,9 +95,6 @@ export class IAMAuthenticationManagerService<
         | IAMAuthenticationService<object, object>
         | undefined;
     },
-    protected configProvider: ConfigProviderService,
-    protected logger: LoggerService,
-    protected moduleName: string,
     protected dataUsersAuthCacheService?: DataEntityService<GenericObject>,
     public domainUsersEntityService?: IAMUsersService<
       User,
@@ -114,14 +126,10 @@ export class IAMAuthenticationManagerService<
     }
   }
 
-  // TODO: make the issuing of local tokens work with purgeOldFromStore = false
   async authenticate<AuthData = unknown>(
     options: IAMAuthenticationManagerAuthenticateOptions<AuthData>
   ): Promise<IAMAuthenticationManagerAuthenticateReturnData<User>> {
-    const { configProvider, logger, moduleName } = this;
-    const moduleConfig = configProvider.config.domain[
-      moduleName
-    ] as AppConfigDomainIAM;
+    const { logger, moduleName } = this;
     const {
       auth: { type: authType },
       rememberUser
@@ -129,14 +137,6 @@ export class IAMAuthenticationManagerService<
     logger.info(
       `[Domain.${moduleName}.AuthenticationManager][${authType}]: Login attempt started${options.step ? ` for step ${options.step}` : ''}.`
     );
-    // 1. Make sure the authentication service actually exists - local, oauth2, etc.
-    const authService = this.authServices[authType];
-    if (!authService) {
-      logger.info(
-        `[Domain.${moduleName}.AuthenticationManager][${authType}]: No authService ${authType} found.`
-      );
-      throw new ApplicationError('Authentication failed.');
-    }
     const {
       issueTokens,
       step,
@@ -145,7 +145,7 @@ export class IAMAuthenticationManagerService<
       user,
       userFilterField,
       userFilterValue
-    } = await this.runAuthenticationSteps(authService, options);
+    } = await this.runAuthenticationSteps(options);
     // 5. Process the external access, refresh and, optionally, id tokens that are returned by the step execution.
     const actualStepResult = stepResult as AuthenticationStepResult;
     const { externalAccessToken, externalRefreshToken } =
@@ -162,7 +162,6 @@ export class IAMAuthenticationManagerService<
         authType,
         externalAccessToken,
         externalRefreshToken,
-        moduleConfig,
         rememberUser,
         step,
         stepConfig,
@@ -179,19 +178,16 @@ export class IAMAuthenticationManagerService<
   }
 
   protected buildStepInputOptions(data: {
-    defaultUserIdentifierField: string;
-    initiateStepResult?: IAMAuthenticationManagerExecuteStepOptions<User>['initiateStepResult'];
+    initiateStepResult?: IAMAuthenticationManagerExecuteStepOptions['initiateStepResult'];
     mainFilterField: string;
     user: IAMUserWithPermissionsData<User, unknown> | null;
     userFilters?: GenericObject;
   }): GenericObject | undefined {
-    const {
-      defaultUserIdentifierField,
-      initiateStepResult,
-      mainFilterField,
-      user,
-      userFilters
-    } = data;
+    const { configProvider, moduleName } = this;
+    const { defaultUserIdentifierField } = configProvider.config.domain[
+      moduleName
+    ] as AppConfigDomainIAM;
+    const { initiateStepResult, mainFilterField, user, userFilters } = data;
     let stepInputOptions: GenericObject | undefined;
     if (user) {
       stepInputOptions = {
@@ -208,17 +204,17 @@ export class IAMAuthenticationManagerService<
       return stepInputOptions;
     }
     return {
-      ...(stepInputOptions || {}),
+      ...stepInputOptions,
       initiateStepResult
     };
   }
 
   protected async decodeStepResultTokens(data: {
-    authService: IAMAuthenticationManagerExecuteStepOptions<User>['authService'];
+    authType: string;
     stepConfig: AuthenticationStepSettings;
     stepResult: IAMAuthenticationManagerExecuteStepResult<User>['stepResult'];
   }): Promise<IAMAuthenticationManagerExecuteStepResult<User>['stepResult']> {
-    const { authService, stepConfig, stepResult } = data;
+    const { authType, stepConfig, stepResult } = data;
     if (
       !('decodeReturnedTokens' in stepConfig) ||
       !stepConfig.decodeReturnedTokens
@@ -237,29 +233,23 @@ export class IAMAuthenticationManagerService<
       tokensForDecoding[tokenKey] = resultForKey;
     });
     const externalTokenPayloads =
-      await authService.getPayloadsFromExternalTokens(tokensForDecoding);
+      await this.getAuthService(authType).getPayloadsFromExternalTokens(
+        tokensForDecoding
+      );
     return { ...stepResult, ...externalTokenPayloads };
   }
 
   private async executeStep<AuthData>(
     data: IAMAuthenticationManagerExecuteStepData<AuthData>,
-    options: IAMAuthenticationManagerExecuteStepOptions<User>
+    options: IAMAuthenticationManagerExecuteStepOptions
   ): Promise<IAMAuthenticationManagerExecuteStepResult<User>> {
-    const { configProvider, logger, moduleName } = this;
-    const { defaultUserIdentifierField } = configProvider.config.domain[
-      moduleName
-    ] as AppConfigDomainIAM;
+    const { logger, moduleName } = this;
     const {
       auth: { type: authType, ...authData },
       filters: userFilters,
       mainFilterField
     } = data;
-    const {
-      authService,
-      initiateStepResult,
-      stepConfig,
-      name: stepName
-    } = options;
+    const { initiateStepResult, stepConfig, name: stepName } = options;
     const { cache: cacheSettings, validWithoutUser } = stepConfig;
     const hasFilters = Boolean(
       userFilters && Object.keys(userFilters).length > 0
@@ -276,7 +266,6 @@ export class IAMAuthenticationManagerService<
     const stepInputData: { data: unknown; options?: unknown } = {
       data: ld.cloneDeep(authData),
       options: this.buildStepInputOptions({
-        defaultUserIdentifierField,
         initiateStepResult,
         mainFilterField,
         user: userDataBeforeAuth.user,
@@ -296,7 +285,7 @@ export class IAMAuthenticationManagerService<
         : ld.merge(value, stepInputData[inputName]);
     }
     // 3. Run the step method itself.
-    const rawStepResult = await authService[
+    const rawStepResult = await this.getAuthService(authType)[
       stepName as 'complete' | 'initiate'
     ](
       stepInputData.data as IAMAuthenticationCompleteData,
@@ -306,7 +295,7 @@ export class IAMAuthenticationManagerService<
     this.assertValidStepResult(rawStepResult, logPrefix);
     // 5. If the step returns tokens and decoding is enabled, decode the reutrned tokens for payloads.
     const stepResult = await this.decodeStepResultTokens({
-      authService,
+      authType,
       stepConfig,
       stepResult: rawStepResult
     });
@@ -326,7 +315,7 @@ export class IAMAuthenticationManagerService<
     });
     // 7. Create a user using the data from the tokens returned by the step execution, if enabled and there is no user found.
     let user = await this.resolveUserFromExternalTokens({
-      authService,
+      authType,
       logPrefix,
       runFindUserInExternalTokenPayloads,
       stepConfig,
@@ -334,8 +323,14 @@ export class IAMAuthenticationManagerService<
       user: foundUser
     });
     if (validWithoutUser !== true && !user) {
+      const userFilterLogText =
+        userFilterField &&
+        (typeof userFilterValue === 'string' ||
+          typeof userFilterValue === 'number')
+          ? `for ${userFilterField} ${userFilterValue} `
+          : '';
       logger.info(
-        `${logPrefix}[Part 7]: Login attempt failed ${this.getUserFilterLogSuffix(userFilterField, userFilterValue)}- user not found.`
+        `${logPrefix}[Part 7]: Login attempt failed ${userFilterLogText}- user not found.`
       );
       throw new ApplicationError('Authentication failed.');
     }
@@ -472,30 +467,29 @@ export class IAMAuthenticationManagerService<
 
   protected getAccessTokenExpiry(data: {
     externalAccessToken?: string;
-    moduleConfig: AppConfigDomainIAM;
     refreshTokenExpiresIn?: number;
     stepResult: AuthenticationStepResult;
   }): { accessTokenExpiresIn: number; accessTokenTTL: number } {
+    const { configProvider, moduleName } = this;
     const {
-      externalAccessToken,
-      moduleConfig,
-      refreshTokenExpiresIn,
-      stepResult
-    } = data;
+      accessTokenExpiryStorageTTLMultiplier,
+      accessTokenExpiryTimeInMinutes
+    } = configProvider.config.domain[moduleName] as AppConfigDomainIAM;
+    const { externalAccessToken, refreshTokenExpiresIn, stepResult } = data;
     // the step results have the expiry in seconds
     const accessTokenExpiresIn =
       (externalAccessToken &&
         'accessTokenExpiresIn' in stepResult &&
         stepResult.accessTokenExpiresIn &&
         stepResult.accessTokenExpiresIn / Constants.SECONDS_IN_A_MINUTE) ||
-      moduleConfig.accessTokenExpiryTimeInMinutes ||
+      accessTokenExpiryTimeInMinutes ||
       Constants.DEFAULT_ACCESS_TOKEN_EXPIRY_TIME_IN_HOURS *
         Constants.MINUTES_IN_AN_HOUR;
     // the store's TTL is in seconds
     const accessTokenTTL =
       (refreshTokenExpiresIn ||
         accessTokenExpiresIn *
-          (moduleConfig.accessTokenExpiryStorageTTLMultiplier ||
+          (accessTokenExpiryStorageTTLMultiplier ||
             Constants.DEFAULT_ACCESS_TOKEN_STORAGE_TTL_MULTIPLIER)) *
       Constants.SECONDS_IN_A_MINUTE;
     return { accessTokenExpiresIn, accessTokenTTL };
@@ -510,6 +504,55 @@ export class IAMAuthenticationManagerService<
       throw new ApplicationError('Authentication failed.');
     }
     return dataUsersAuthCacheService;
+  }
+
+  async getAuthorizedUser(
+    tokenContent:
+      | DecodedTokenContent<IAMAuthenticationManagerUserTokenEnityFields>
+      | undefined,
+    options?: IAMAuthenticationManagerGetAuthorizedUserOptions
+  ): Promise<IAMAuthenticationManagerGetAuthorizedUserResult> {
+    const { domainUsersEntityService, logger } = this;
+    const userId = tokenContent?.data?.userId;
+    if (!userId) {
+      logger.error('Missing userId in the tokenContent data.');
+      return {
+        errorCode:
+          IAMAuthenticationManagerGetAuthorizedUserErrorCode.MissingUserId
+      };
+    }
+    // use the bearer access/id token decoded payload for the user data, if configured this way
+    const userFromToken = tokenContent.data?.user;
+    if (userFromToken) {
+      return { user: userFromToken };
+    }
+    if (!options?.localSearchEnabled) {
+      return {};
+    }
+    const user = await domainUsersEntityService?.getUserWithPermissionsData({
+      filters: { id: userId }
+    });
+    if (!user) {
+      logger.error('Missing user data in the session.');
+      return {
+        errorCode:
+          IAMAuthenticationManagerGetAuthorizedUserErrorCode.UserNotFound
+      };
+    }
+    return { user };
+  }
+
+  protected getAuthService(
+    authType: string
+  ): IAMAuthenticationService<User, User> {
+    const authService = this.authServices[authType];
+    if (!authService) {
+      this.logger.info(
+        `[Domain.${this.moduleName}.AuthenticationManager][${authType}]: No authService ${authType} found.`
+      );
+      throw new ApplicationError('Authentication failed.');
+    }
+    return authService;
   }
 
   protected async getCacheValuesToRestore(data: {
@@ -646,16 +689,15 @@ export class IAMAuthenticationManagerService<
 
   protected getRefreshTokenExpiry(data: {
     externalRefreshToken?: string;
-    moduleConfig: AppConfigDomainIAM;
     rememberUser?: boolean;
     stepResult: AuthenticationStepResult;
   }): { refreshTokenExpiresIn?: number; refreshTokenTTL?: number } {
-    const { externalRefreshToken, moduleConfig, rememberUser, stepResult } =
-      data;
+    const { configProvider, moduleName } = this;
     const {
       refreshTokenExpiryStorageTTLMultiplier,
       refreshTokenExpiryTimeInHours
-    } = moduleConfig;
+    } = configProvider.config.domain[moduleName] as AppConfigDomainIAM;
+    const { externalRefreshToken, rememberUser, stepResult } = data;
     let refreshTokenExpiresIn: number | undefined;
     if (
       externalRefreshToken &&
@@ -684,17 +726,6 @@ export class IAMAuthenticationManagerService<
         (refreshTokenExpiryStorageTTLMultiplier ||
           Constants.DEFAULT_REFRESH_TOKEN_STORAGE_TTL_MULTIPLIER)
     };
-  }
-
-  protected getUserFilterLogSuffix(
-    userFilterField: string | undefined,
-    userFilterValue: unknown
-  ): string {
-    return userFilterField &&
-      (typeof userFilterValue === 'string' ||
-        typeof userFilterValue === 'number')
-      ? `for ${userFilterField} ${userFilterValue} `
-      : '';
   }
 
   protected async getUserForStepExecution(options: {
@@ -739,26 +770,10 @@ export class IAMAuthenticationManagerService<
     return user;
   }
 
-  protected getUserSecretFields(): string[] {
-    const userSecretFields: Record<string, boolean> = {};
-    const authServiceList = Object.values(this.authServices);
-    for (const authService of authServiceList) {
-      if (!authService) {
-        continue;
-      }
-      const fieldNames = authService.getUserSecretFields();
-      for (const fieldName of fieldNames) {
-        userSecretFields[fieldName] = true;
-      }
-    }
-    return Object.keys(userSecretFields);
-  }
-
   protected async issueLocalTokens(data: {
     authType: string;
     externalAccessToken?: string;
     externalRefreshToken?: string;
-    moduleConfig: AppConfigDomainIAM;
     rememberUser?: boolean;
     step: AppConfigDomainIAMAuthenticationStep;
     stepConfig: AuthenticationStepSettings;
@@ -767,12 +782,14 @@ export class IAMAuthenticationManagerService<
     userFilterField?: string;
     userFilterValue?: unknown;
   }): Promise<IAMAuthenticationManagerAuthenticateReturnData<User>> {
-    const { logger, moduleName, tokenManager } = this;
+    const { configProvider, logger, moduleName, tokenManager } = this;
+    const { defaultUserIdentifierField } = configProvider.config.domain[
+      moduleName
+    ] as AppConfigDomainIAM;
     const {
       authType,
       externalAccessToken,
       externalRefreshToken,
-      moduleConfig,
       rememberUser,
       step,
       stepConfig,
@@ -795,15 +812,13 @@ export class IAMAuthenticationManagerService<
     const useExternalTokenAsLocal =
       'useReturnedTokensAsLocal' in stepConfig &&
       stepConfig.useReturnedTokensAsLocal;
-    const userIdentifierValue =
-      user[moduleConfig.defaultUserIdentifierField as keyof User];
+    const userIdentifierValue = user[defaultUserIdentifierField as keyof User];
     let refreshToken: string | undefined;
     let refreshTokenExpiresIn: number | undefined;
     // 6.1. Create a local refresh token and save it. The payload contains the external refresh token, if it exists.
     if (externalRefreshToken || !externalAccessToken) {
       const refreshTokenExpiry = this.getRefreshTokenExpiry({
         externalRefreshToken,
-        moduleConfig,
         rememberUser,
         stepResult
       });
@@ -822,7 +837,6 @@ export class IAMAuthenticationManagerService<
           identifierDataField:
             IAMAuthenticationManagerUserTokenUserIdentifier.FieldName,
           persist: true,
-          purgeOldFromData: true,
           tokenContentOnlyFields: ['externalToken'],
           ttl: refreshTokenExpiry.refreshTokenTTL,
           useExternalTokenAsLocal
@@ -833,7 +847,6 @@ export class IAMAuthenticationManagerService<
     // 6.2. Create a local access token and save it. The payload contains the external access token, if it exists.
     const { accessTokenExpiresIn, accessTokenTTL } = this.getAccessTokenExpiry({
       externalAccessToken,
-      moduleConfig,
       refreshTokenExpiresIn,
       stepResult
     });
@@ -852,7 +865,6 @@ export class IAMAuthenticationManagerService<
         identifierDataField:
           IAMAuthenticationManagerUserTokenUserIdentifier.FieldName,
         persist: true,
-        purgeOldFromData: true,
         tokenContentOnlyFields: ['externalToken', 'refreshToken'],
         ttl: accessTokenTTL,
         useExternalTokenAsLocal
@@ -860,9 +872,15 @@ export class IAMAuthenticationManagerService<
     );
     // 6.3. Create an idToken. The payload contains the user with permissions data
     const publicUser = { ...user };
-    const userSecretFields = this.getUserSecretFields();
-    for (const fieldName of userSecretFields) {
-      Reflect.deleteProperty(publicUser, fieldName);
+    const authServiceList = Object.values(this.authServices);
+    for (const authService of authServiceList) {
+      if (!authService) {
+        continue;
+      }
+      const fieldNames = authService.getUserSecretFields();
+      for (const fieldName of fieldNames) {
+        Reflect.deleteProperty(publicUser, fieldName);
+      }
     }
     const {
       result: { token: idToken }
@@ -879,7 +897,6 @@ export class IAMAuthenticationManagerService<
         identifierDataField:
           IAMAuthenticationManagerUserTokenUserIdentifier.FieldName,
         persist: true,
-        purgeOldFromData: true,
         tokenContentOnlyFields: ['accessToken', 'user'],
         ttl: accessTokenTTL
       }
@@ -950,7 +967,7 @@ export class IAMAuthenticationManagerService<
   }
 
   protected async resolveUserFromExternalTokens(data: {
-    authService: IAMAuthenticationManagerExecuteStepOptions<User>['authService'];
+    authType: string;
     logPrefix: string;
     runFindUserInExternalTokenPayloads: boolean;
     stepConfig: AuthenticationStepSettings;
@@ -960,7 +977,7 @@ export class IAMAuthenticationManagerService<
     const { configProvider, domainUsersEntityService, logger, moduleName } =
       this;
     const {
-      authService,
+      authType,
       logPrefix,
       runFindUserInExternalTokenPayloads,
       stepConfig,
@@ -971,7 +988,9 @@ export class IAMAuthenticationManagerService<
     if (user || (!createUser && !runFindUserInExternalTokenPayloads)) {
       return user;
     }
-    const userData = await authService.getUserDataFromExternalTokenPayloads(
+    const userData = await this.getAuthService(
+      authType
+    ).getUserDataFromExternalTokenPayloads(
       stepResult as IAMAuthenticationGetUserDataFromExternalTokenPayloadsData
     );
     if (createUser && userData) {
@@ -1006,7 +1025,6 @@ export class IAMAuthenticationManagerService<
   }
 
   protected async runAuthenticationSteps<AuthData>(
-    authService: IAMAuthenticationManagerExecuteStepOptions<User>['authService'],
     options: IAMAuthenticationManagerAuthenticateOptions<AuthData>
   ): Promise<
     IAMAuthenticationManagerExecuteStepResult<User> & {
@@ -1016,7 +1034,9 @@ export class IAMAuthenticationManagerService<
     }
   > {
     // 2. Get the user-specific configuration from the authService.
-    const authServiceBehaviorConfig = authService.getUserAuthenticationConfig();
+    const authServiceBehaviorConfig = this.getAuthService(
+      options.auth.type
+    ).getUserAuthenticationConfig();
     // 3. Prepare the step behavior based on the configuration - the initiate step is assumed implicitly.
     const isCompleteStep =
       options.step === AppConfigDomainIAMAuthenticationStep.Complete;
@@ -1032,7 +1052,6 @@ export class IAMAuthenticationManagerService<
     let { stepResult, user, ...otherStepData } = await this.executeStep(
       options,
       {
-        authService,
         name: step,
         stepConfig
       }
@@ -1058,7 +1077,6 @@ export class IAMAuthenticationManagerService<
         step = AppConfigDomainIAMAuthenticationStep.Complete;
         stepConfig = authServiceBehaviorConfig[step];
         const finalStepData = await this.executeStep(options, {
-          authService,
           initiateStepResult: stepResult,
           name: step,
           stepConfig: ld.omit(stepConfig, 'cache')

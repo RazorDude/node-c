@@ -10,7 +10,6 @@ import {
   IAMAuthenticationInitiateResult,
   IAMAuthenticationType
 } from '../authentication/iam.authentication.definitions.js';
-import { IAMAuthenticationService } from '../authentication/iam.authentication.service.js';
 import { IAMMFAType } from '../mfa/iam.mfa.definitions.js';
 import { IAMUserWithPermissionsData } from '../users/iam.users.definitions.js';
 
@@ -41,10 +40,7 @@ export type IAMAuthenticationManagerExecuteStepData<AuthData = unknown> = Omit<
   'rememberUser' | 'step'
 >;
 
-export interface IAMAuthenticationManagerExecuteStepOptions<
-  User extends object
-> {
-  authService: IAMAuthenticationService<User, User>;
+export interface IAMAuthenticationManagerExecuteStepOptions {
   initiateStepResult?:
     | IAMAuthenticationCompleteResult
     | IAMAuthenticationInitiateResult;
@@ -61,6 +57,20 @@ export interface IAMAuthenticationManagerExecuteStepResult<
   user: IAMUserWithPermissionsData<User, unknown> | null;
   userFilterField?: string | undefined;
   userFilterValue?: unknown;
+}
+
+export enum IAMAuthenticationManagerGetAuthorizedUserErrorCode {
+  MissingUserId = 'MISSING_USER_ID',
+  UserNotFound = 'USER_NOT_FOUND'
+}
+
+export interface IAMAuthenticationManagerGetAuthorizedUserOptions {
+  localSearchEnabled?: boolean;
+}
+
+export interface IAMAuthenticationManagerGetAuthorizedUserResult {
+  errorCode?: IAMAuthenticationManagerGetAuthorizedUserErrorCode;
+  user?: IAMUserWithPermissionsData<object, unknown>;
 }
 
 export interface IAMAuthenticationManagerStepUserData<User extends object> {

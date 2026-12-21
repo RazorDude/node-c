@@ -1,3 +1,5 @@
+import { Inject } from '@nestjs/common';
+
 import ld from 'lodash';
 
 import { GenericObject } from '../../common/definitions/common.definitions.js';
@@ -11,8 +13,8 @@ import {
 } from '../../data/entityService/data.entity.service.definitions.js';
 import { DataEntityService } from '../../data/entityService/data.entity.service.js';
 
+import { DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS } from './domain.entity.service.constants.js';
 import {
-  DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS,
   DomainBaseAdditionalServiceOptionsOverrides,
   DomainBulkCreateOptions,
   DomainBulkCreatePrivateOptions,
@@ -53,12 +55,12 @@ export class DomainEntityService<
   DataEntityServiceData extends DataDefaultData<Entity> =
     DataDefaultData<Entity>
 > {
-  // oxlint-disable-next-line eslint/max-params -- DI in constructor
+  @Inject(LoggerService)
+  protected logger: LoggerService;
+
   constructor(
     protected dataEntityService: EntityService,
-    // oxlint-disable-next-line eslint/default-param-last -- Rule doesn't apply here.
     protected defaultMethods: string[] = DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS,
-    protected logger: LoggerService,
     protected additionalDataEntityServices?: AdditionalEntityServices,
     protected defaultAdditionalDataEntityServicesOptions?: {
       [methodName: string]: {
@@ -96,8 +98,6 @@ export class DomainEntityService<
       otherOptions,
       privateOptions
     );
-    let actualOptionsOverridesByService: typeof optionsOverridesByService = {};
-    actualOptionsOverridesByService = optionsOverridesByService;
     return {
       result,
       resultsByService: await this.runMethodInAdditionalServices(
@@ -108,15 +108,15 @@ export class DomainEntityService<
           methodArgs: [result, otherOptions, privateOptions],
           methodName: 'bulkCreate',
           optionsArgIndex: 1,
-          optionsOverridesByService: actualOptionsOverridesByService
+          optionsOverridesByService
         }
       )
     };
   }
 
-  public create(
+  public create<Options extends object | undefined = undefined>(
     data: Data['Create'],
-    options?: DomainCreateOptions,
+    options?: DomainCreateOptions<Options>,
     privateOptions?: DomainCreatePrivateOptions
   ): Promise<DomainCreateResult<Entity>>;
   async create<Options extends object | undefined = undefined>(
@@ -430,7 +430,7 @@ export class DomainEntityService<
     const {
       firstServiceResult,
       hasFirstServiceResult,
-      methodArgs = [],
+      methodArgs,
       methodName,
       optionsArgIndex,
       optionsOverridesByService = {}
@@ -442,11 +442,14 @@ export class DomainEntityService<
         `No additional DataEntityServices exist for DomainEntityService ${this.dataEntityService.getEntityName()}.`
       );
     }
-    this.validateOptionsArgIndex(
-      methodArgs,
-      optionsArgIndex,
-      optionsOverridesByService
-    );
+    if (
+      Object.keys(optionsOverridesByService).length > 0 &&
+      (optionsArgIndex < 0 || optionsArgIndex > methodArgs.length - 1)
+    ) {
+      throw new ApplicationError(
+        `Invalid optionsArgIndex value ${optionsArgIndex} provided for DomainEntityService ${this.dataEntityService.getEntityName()}.`
+      );
+    }
     for (const i in serviceNames) {
       const serviceName = serviceNames[i];
       // getDataService throws if the service doesn't exist
@@ -455,17 +458,17 @@ export class DomainEntityService<
         optionsOverridesByService[serviceName] || {};
       const {
         filterByFirstServiceResultFields,
-        runOnNoFirstServiceResultOnly = true,
+        runOnNoFirstServiceResultOnly,
         ...actualMethodOptionsOverrides
       } = serviceMethodOptionsOverrides;
       // be extra careful when working with data that has TTL as the main service,
       // since there is no way to check for limited results here.
-      if (runOnNoFirstServiceResultOnly === true && hasFirstServiceResult) {
+      if (runOnNoFirstServiceResultOnly !== false && hasFirstServiceResult) {
         continue;
       }
       const serviceMethodArgs = this.getServiceMethodArgs(
         methodArgs,
-        optionsArgIndex!,
+        optionsArgIndex,
         actualMethodOptionsOverrides
       );
       if (
@@ -481,19 +484,13 @@ export class DomainEntityService<
         );
         if (Object.keys(filters).length > 0) {
           const serviceMethodOptions = serviceMethodArgs[
-            optionsArgIndex!
+            optionsArgIndex
           ] as GenericObject & {
             filters?: GenericObject;
           };
-          serviceMethodArgs[optionsArgIndex!] = {
+          serviceMethodArgs[optionsArgIndex] = {
             ...serviceMethodOptions,
-            filters: {
-              ...ld.omit(serviceMethodOptions.filters || {}, [
-                'page',
-                'perPage'
-              ]),
-              ...filters
-            },
+            filters: { ...serviceMethodOptions.filters, ...filters },
             findAll: true
           };
         }
@@ -547,22 +544,5 @@ export class DomainEntityService<
         }
       )
     };
-  }
-
-  protected validateOptionsArgIndex(
-    methodArgs: unknown[],
-    optionsArgIndex: number | undefined,
-    optionsOverridesByService: GenericObject
-  ): void {
-    if (
-      Object.keys(optionsOverridesByService).length > 0 &&
-      (typeof optionsArgIndex === 'undefined' ||
-        optionsArgIndex < 0 ||
-        optionsArgIndex > methodArgs.length - 1)
-    ) {
-      throw new ApplicationError(
-        `Invalid optionsArgIndex value ${optionsArgIndex} provided for DomainEntityService ${this.dataEntityService.getEntityName()}.`
-      );
-    }
   }
 }
