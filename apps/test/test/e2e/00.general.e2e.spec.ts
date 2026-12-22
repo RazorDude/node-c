@@ -19,16 +19,8 @@ import { RedisSchemaVariant } from './scripts/startWithRedisSchemaVariant.defini
 
 const SSO_PORT = 2081;
 
-// Course Platform (Delegated) only;
-// TODO: allowed relations fields parsing
-// TODO: redis - array-based and object-based storage with interal primary keys, hashmap methods
-// TODO: refresh token flow
-// TODO: oauth2 auth, okta auth
-// TODO: sentinel and cluster suites
-// TODO: valkey - full suites (same as redis)
-// TODO: other apps' suites
 describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
-  // TODO: make this error 404 in the future
+  // the authorization runs before the routing, so that anonymous callers can't find out which routes exist
   it('should return an error with status 401 when calling non-existent routes', async () => {
     const response = await fetch(BASE_URL_SSO);
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
@@ -37,7 +29,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     const response = await fetch(`${BASE_URL_SSO}/tokens`);
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
-  // TODO: make sure query params are ignored in the originalUrl
   it('should throw a bad request error when trying to issue an access token without the auth field (invalid body vs dto)', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({

@@ -24,9 +24,6 @@ import { DomainIAMUsersService } from '../../../../domain/iam/services/users/use
 import { SSOUsersAuthenticateDto } from './dto/authenticate.dto.js';
 import { SSOUsersAuthenticateOAuth2CallbackDto } from './dto/authenticateOAuth2Callback.dto.js';
 
-// TODO: create user (signup)
-// TODO: logout
-// TODO: separate endpoints for delegated and federated authentication
 /**
  * This controller is part of the authentication setup as a provider. Its authentication endpoints are used either
  * in standalone mode or as the provider endpoints for other node-c apps' authentication (consumers).

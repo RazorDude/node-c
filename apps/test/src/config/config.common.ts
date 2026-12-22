@@ -85,8 +85,7 @@ export const appConfigCommon: AppConfigCommon = {
   domain: {
     authMock: {
       accessTokenExpiresInSeconds: 3600,
-      authorizationCodeLengthInBytes: 16,
-      refreshTokenLengthInBytes: 32
+      authorizationCodeLengthInBytes: 16
     },
     coursePlatformFederated: {
       authServiceSettings: {

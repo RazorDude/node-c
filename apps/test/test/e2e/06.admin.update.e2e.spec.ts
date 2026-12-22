@@ -18,8 +18,8 @@ import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   REDIS_TOPOLOGY_MODULE_CASES,
   connectToCacheHashmap,
-  findCourseAuditLogs,
   findCourse,
+  findCourseAuditLogs,
   findUserByEmail,
   getStoredCourseBookmarks,
   loginUser,
@@ -1544,7 +1544,62 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       dataPreUpdateBody.result.items
     );
   });
-  // TODO: update courses in the cache - filter by id + other fields (all filtering options from find that are relevant to the cache)
+  it('should update courses in the cache - filter by id and a non-primary key field - only when both match', async () => {
+    const dataPreUpdate = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    const dataPreUpdateBody = await dataPreUpdate.json();
+    const preItems: TestCourse[] = dataPreUpdateBody.result.items;
+    expect(preItems.length).toBeGreaterThan(0);
+    const courseToUpdate = preItems[0];
+    const newName = 'Test update course in the cache by id and type';
+    const responseWithOtherType = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        body: JSON.stringify({
+          data: { name: newName },
+          dataServices: ['cache'],
+          filters: {
+            courseTypeId: courseToUpdate.courseTypeId + 1000,
+            id: courseToUpdate.id
+          }
+        }),
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(responseWithOtherType.status).toEqual(HttpStatus.OK);
+    const responseWithOtherTypeBody = await responseWithOtherType.json();
+    expect(responseWithOtherTypeBody.result.count).toEqual(0);
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        body: JSON.stringify({
+          data: { name: newName },
+          dataServices: ['cache'],
+          filters: {
+            courseTypeId: courseToUpdate.courseTypeId,
+            id: courseToUpdate.id
+          },
+          returnData: true
+        }),
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.items[0].id).toEqual(courseToUpdate.id);
+    expect(responseBody.result.items[0].name).toEqual(newName);
+  });
   it('should not update any courses in the cache if no items are found - and return empty data and original data if specified', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,

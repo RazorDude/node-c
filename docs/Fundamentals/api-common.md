@@ -6,7 +6,7 @@
 
 | Export | What it is |
 |---|---|
-| `APIEntityBase` | The abstract base class of `RESTAPIEntityControllerWithoutDto`. It decides which methods are enabled and validates nested options. |
+| `APIEntityBase` | The abstract base class of `RESTAPIEntityController`. It decides which methods are enabled and validates nested options. |
 | `APIAccessControlBase` | The abstract base class of `HTTPAccessControlInterceptor`. It finds the access control module name, resource context and resource of a handler. |
 | `@AccessControlContext` and `@AccessControlResource` | The decorators that set the resource context of a controller class, and the resource of a handler. The `AccessControlContextValue` type describes the value of `@AccessControlContext`. |
 | `APIAuthorizationService` | The service that checks the bearer tokens of a request and finds the user that they belong to. The HTTP API module provides it, and the authorization middleware uses it. |

@@ -38,7 +38,6 @@ export class DomainCoursePlatformStandaloneUsersService extends DomainEntityServ
     });
   }
 
-  // TODO: caching by email
   async getUserWithPermissionsData(
     options: DomainCoursePlatformStandaloneUsersGetUserWithPermissionsDataOptions,
     privateOptions?: DomainCoursePlatformStandaloneUsersGetUserWithPermissionsDataPrivateOptions

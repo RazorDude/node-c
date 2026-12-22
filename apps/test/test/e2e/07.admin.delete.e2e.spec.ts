@@ -765,7 +765,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       expect(expectedDeletedItems.has(postItems[i].id)).toEqual(false);
     }
   });
-  // TODO: delete courses in the cache - filter by id + other fields (all filtering options from find that are relevant to the cache)
   it('should not delete any courses in the DB if no items are found - and return empty original data if specified', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,

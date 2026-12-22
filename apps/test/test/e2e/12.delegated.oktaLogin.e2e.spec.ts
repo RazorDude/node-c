@@ -341,14 +341,15 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
       { headers: { authorization: `Bearer ${validAccessToken}` } }
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
-    const accessTokenWithoutExternalToken = signTestToken(
+    const accessTokenWithoutExternalToken = await signStoredTestToken(
       {
         data: { userId: accessTokenPayload.data.userId },
         exp: now + 60,
         iat: now,
         iss: accessTokenPayload.iss
       },
-      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET,
+      TestTokenType.Access
     );
     const responseWithoutExternalToken = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
@@ -361,6 +362,46 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(responseWithoutExternalToken.status).toEqual(
       HttpStatus.UNAUTHORIZED
     );
+  }, 15000);
+  it("should renew Okta's expired access token with Okta's refresh token, and return the renewed tokens in the Authorization header", async () => {
+    const shortLivedCallbackUrl = await authorizeWithAuthMock(
+      'oktashortlived@node-c.com'
+    );
+    const loginResponse = await fetch(shortLivedCallbackUrl);
+    expect(loginResponse.status).toEqual(HttpStatus.OK);
+    const { accessToken, refreshToken } = await loginResponse.json();
+    const accessTokenPayload = decodeTokenPayload(accessToken);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 3000);
+    });
+    const envVars = await readEndToEndTestsEnv();
+    const now = Math.floor(Date.now() / 1000);
+    const validAccessToken = signTestToken(
+      { ...accessTokenPayload, exp: now + 60, iat: now },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: { authorization: `Bearer ${validAccessToken} ${refreshToken}` }
+      }
+    );
+    expect(response.status).not.toEqual(HttpStatus.UNAUTHORIZED);
+    const authorizationHeaderParts = (
+      response.headers.get('authorization') || ''
+    ).split(' ');
+    expect(authorizationHeaderParts.length).toEqual(3);
+    const renewedAccessTokenPayload = decodeTokenPayload(
+      authorizationHeaderParts[1]
+    );
+    expect(renewedAccessTokenPayload.data.userId).toEqual(
+      accessTokenPayload.data.userId
+    );
+    expect(renewedAccessTokenPayload.data.externalToken).toBeTruthy();
+    expect(renewedAccessTokenPayload.data.externalToken).not.toEqual(
+      accessTokenPayload.data.externalToken
+    );
+    expect(authorizationHeaderParts[2]).not.toEqual(refreshToken);
   }, 15000);
   it("should accept Okta's access token in an access token with its expiry in milliseconds, and reject it when it has another issuer", async () => {
     const envVars = await readEndToEndTestsEnv();

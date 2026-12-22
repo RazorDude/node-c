@@ -17,7 +17,6 @@ import { AppConfigTestApp } from '../../../../common/definitions/common.definiti
 import { DataDBUserWithPlainTextPassword } from './users.definitions.js';
 import { DataDBUser, DataDBUserEntitySchema } from './users.entity.js';
 
-// TODO: move the password properties logic away and into the domain
 @Injectable()
 export class DataDBUserSubscriber implements EntitySubscriberInterface<DataDBUser> {
   constructor(
@@ -34,15 +33,6 @@ export class DataDBUserSubscriber implements EntitySubscriberInterface<DataDBUse
 
   beforeUpdate(event: UpdateEvent<DataDBUserWithPlainTextPassword>): void {
     this.setPasswordFromPlainTextPassword(event.entity);
-  }
-
-  hashPassword(plainTextPassword: string): string {
-    const { algorithm, secret } =
-      this.configProvider.config.data.db.passwordHashing;
-    return crypto
-      .createHmac(algorithm, secret)
-      .update(plainTextPassword)
-      .digest('hex');
   }
 
   listenTo(): string {
@@ -65,7 +55,12 @@ export class DataDBUserSubscriber implements EntitySubscriberInterface<DataDBUse
         'The password must contain at least 8 characters, 1 uppercase letter, 1 lowercase letter and 1 number.'
       );
     }
-    entity.password = this.hashPassword(plainTextPassword);
+    const { algorithm, secret } =
+      this.configProvider.config.data.db.passwordHashing;
+    entity.password = crypto
+      .createHmac(algorithm, secret)
+      .update(plainTextPassword)
+      .digest('hex');
     delete entity.plainTextPassword;
   }
 }

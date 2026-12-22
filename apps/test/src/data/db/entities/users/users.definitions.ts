@@ -32,12 +32,6 @@ export type DataDBUsersFindOnePrivateOptions =
 export type DataDBUsersFindPrivateOptions =
   DataDBUsersBaseSerachPrivateOptions & DataFindOnePrivateOptions;
 
-export interface DataDBUsersUpdatePasswordData {
-  currentPassword: string;
-  newPassword: string;
-  userId: number;
-}
-
 export interface DataDBUsersUpdateUserData {
   assignedRoles?: DataRelationItem<{ id: number }>[];
   firstName?: string;

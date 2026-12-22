@@ -25,4 +25,8 @@ export class APIAuthMockOAuth2TokenDto {
   @IsOptional()
   @IsString()
   redirect_uri?: string;
+
+  @IsOptional()
+  @IsString()
+  refresh_token?: string;
 }

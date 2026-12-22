@@ -6,7 +6,6 @@ export interface RedisEntity<Id> {
   updatedAt: Date;
 }
 
-// TODO: validate this somehow; class-validator?
 export const getDefaultEntitySchema = (
   idColumn: EntitySchemaColumnType,
   name: string,

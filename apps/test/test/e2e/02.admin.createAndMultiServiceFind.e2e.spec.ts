@@ -629,7 +629,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       dataPreCreateBody.result.items.length
     );
   });
-  // TODO: tests for redis validations
   it('should create a course in the cache directly if all data has been provided correctly', async () => {
     const dataPreCreate = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,

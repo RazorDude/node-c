@@ -39,7 +39,6 @@ export class DomainIAMUsersService extends IAMUsersService<
     });
   }
 
-  // TODO: caching by email
   async getUserWithPermissionsData(
     options: DomainIAMUsersGetUserWithPermissionsDataOptions,
     privateOptions?: DomainIAMUsersGetUserWithPermissionsDataPrivateOptions

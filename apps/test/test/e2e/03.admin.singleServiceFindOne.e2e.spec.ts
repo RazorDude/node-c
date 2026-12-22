@@ -586,7 +586,16 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.id).toEqual(2);
   });
-  // TODO: not find a course in the cache by id if there is no match (simple filters)
+  it('should not find a course in the cache by id if there is no match (simple filters)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?dataServices[]=cache&filters[courseTypeId]=3`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody).toHaveProperty('result');
+    expect(responseBody.result).toBeNull();
+  });
   it('should find a course in the cache by id (simple filters)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?dataServices[]=cache&` +
@@ -605,7 +614,17 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.id).toEqual(2);
     expect(responseBody.result.courseTypeId).toEqual(1);
   });
-  // TODO: not find a course in the cache by id if there is no match (array of filters)
+  it('should not find a course in the cache by id if there is no match (array of filters)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?dataServices[]=cache&` +
+        'filters[courseTypeId][]=2&filters[courseTypeId][]=3',
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody).toHaveProperty('result');
+    expect(responseBody.result).toBeNull();
+  });
   it('should find a course in the cache by id (array of filters)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/2?dataServices[]=cache&` +
@@ -624,7 +643,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     expect(responseBody.result.id).toEqual(2);
     expect(responseBody.result.courseTypeId).toEqual(1);
   });
-  // TODO: complex filters, such as $and, $or, $like when support for this is added for the cache
   it('should find one audit log entry by id', async () => {
     const coursesResponse = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[name]=${encodeURIComponent('Test create course')}`,

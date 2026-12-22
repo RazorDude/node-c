@@ -11,7 +11,6 @@ export type AppConfigDataDB = AppConfigDataRDB & {
 export interface AppConfigDomainAuthMock {
   accessTokenExpiresInSeconds: number;
   authorizationCodeLengthInBytes: number;
-  refreshTokenLengthInBytes: number;
 }
 
 export type AppConfigTestApp = AppConfig & {

@@ -26,7 +26,6 @@ import { DomainCoursePlatformStandaloneTokenManagerService } from '../tokenManag
 import { DomainCoursePlatformStandaloneUsersServiceData } from '../users/users.definitions.js';
 import { DomainCoursePlatformStandaloneUsersService } from '../users/users.service.js';
 
-// TODO: inject passthrough consumer after the standalone authentication finishes
 @Injectable()
 export class DomainCoursePlatformStandaloneAuthenticationManagerService extends IAMAuthenticationManagerService<
   DataDBUser,

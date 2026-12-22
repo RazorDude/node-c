@@ -20,7 +20,8 @@ export enum DomainAuthMockOAuth2Error {
 }
 
 export enum DomainAuthMockOAuth2GrantType {
-  AuthorizationCode = 'authorization_code'
+  AuthorizationCode = 'authorization_code',
+  RefreshToken = 'refresh_token'
 }
 
 export enum DomainAuthMockOAuth2HashAlgorithm {
@@ -29,6 +30,10 @@ export enum DomainAuthMockOAuth2HashAlgorithm {
 
 export enum DomainAuthMockOAuth2JWTType {
   JWT = 'JWT'
+}
+
+export interface DomainAuthMockOAuth2RefreshTokenPayload extends DomainAuthMockOAuth2TokenSubject {
+  tokenName?: string;
 }
 
 export enum DomainAuthMockOAuth2ResponseType {
@@ -42,6 +47,7 @@ export interface DomainAuthMockOAuth2TokenData {
   codeVerifier?: string;
   grantType?: string;
   redirectUri?: string;
+  refreshToken?: string;
 }
 
 export enum DomainAuthMockOAuth2TokenName {
@@ -68,6 +74,13 @@ export interface DomainAuthMockOAuth2TokenResult {
 
 export enum DomainAuthMockOAuth2TokenSigningAlgorithm {
   HS256 = 'HS256'
+}
+
+export interface DomainAuthMockOAuth2TokenSubject {
+  email: string;
+  name: string;
+  nonce?: string;
+  scope: string;
 }
 
 export enum DomainAuthMockOAuth2TokenType {

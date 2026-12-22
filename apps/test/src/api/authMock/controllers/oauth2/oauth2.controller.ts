@@ -52,16 +52,17 @@ export class APIAuthMockOAuth2Controller {
 
   @HttpCode(HttpStatus.OK)
   @Post('token')
-  exchangeAuthorizationCode(
+  exchangeToken(
     @Body() body: APIAuthMockOAuth2TokenDto
   ): Promise<DomainAuthMockOAuth2TokenResult> {
-    return this.domainOAuth2Service.exchangeAuthorizationCode({
+    return this.domainOAuth2Service.exchangeToken({
       clientId: body.client_id,
       clientSecret: body.client_secret,
       code: body.code,
       codeVerifier: body.code_verifier,
       grantType: body.grant_type,
-      redirectUri: body.redirect_uri
+      redirectUri: body.redirect_uri,
+      refreshToken: body.refresh_token
     });
   }
 }

@@ -27,6 +27,7 @@ import {
   getStoredTestTokens,
   loginUser,
   readEndToEndTestsEnv,
+  signStoredTestToken,
   signTestToken,
   storeTestToken,
   wait
@@ -340,16 +341,25 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       },
       'oktaSecret'
     );
-    // the Okta service doesn't implement the renewal of external tokens, so the renewal fails
+    // the auth mock rejects an external refresh token that it didn't sign, so the renewal fails
     const refreshToken = signTestToken(
       {
-        data: { externalToken: 'externalRefreshToken', userId: 999908 },
+        data: {
+          externalToken: 'externalRefreshToken',
+          externalTokenAuthService: 'okta',
+          userId: 999908
+        },
         exp: now + 3600,
         iat: now,
         iss
       },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
     );
+    await storeTestToken({
+      token: refreshToken,
+      type: TestTokenType.Refresh,
+      userId: '999908'
+    });
     const accessToken = signTestToken(
       {
         data: {
@@ -369,6 +379,76 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    const cacheAuthClient = await connectToCacheAuth();
+    const storedRefreshTokens = await getStoredTestTokens(
+      cacheAuthClient,
+      '999908',
+      TestTokenType.Refresh
+    );
+    await cacheAuthClient.quit();
+    expect(storedRefreshTokens).toEqual([]);
+  });
+  it("should return an error with status 401 when the access token's external token has expired and the refresh token doesn't name the auth service of its external token", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const externalToken = signTestToken(
+      {
+        aud: BASE_URL_AUTH_MOCK,
+        exp: now - 60,
+        iat: now - 120,
+        iss: BASE_URL_AUTH_MOCK
+      },
+      'oktaSecret'
+    );
+    const refreshToken = await signStoredTestToken(
+      {
+        data: { externalToken: 'externalRefreshToken', userId: 999910 },
+        exp: now + 3600,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET,
+      TestTokenType.Refresh
+    );
+    const accessToken = signTestToken(
+      {
+        data: {
+          externalToken,
+          externalTokenAuthService: 'okta',
+          refreshToken,
+          userId: 999910
+        },
+        exp: now + 60,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return an error with status 401 when an expired access token has no user id and no refresh token', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = signTestToken(
+      {
+        data: { email: 'admin@node-c.com' },
+        exp: now - 60,
+        iat: now - 120,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
   it("should return an error with status 401 when the access token's external token has expired and the refresh token has no external refresh token", async () => {
     const envVars = await readEndToEndTestsEnv();
@@ -383,9 +463,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       },
       'oktaSecret'
     );
-    const refreshToken = signTestToken(
+    const refreshToken = await signStoredTestToken(
       { data: { userId: 999909 }, exp: now + 3600, iat: now, iss },
-      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET,
+      TestTokenType.Refresh
     );
     const accessToken = signTestToken(
       {
@@ -1932,7 +2013,88 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       );
     }
   });
-  // TODO: find with filter on aliased field - shallow, include added
+  it('should find courses in the DB with a filter on an aliased field of an included relation (shallow)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseType.name]=Free&include[]=courseType`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.totalCount).toEqual(2);
+    for (let i = 1; i <= 2; i++) {
+      const item = responseBody.result.items[i - 1];
+      expect(item.id).toEqual(i);
+      expect(item.courseType.name).toEqual('Free');
+    }
+  });
+  it('should not find courses in the DB with a filter on an aliased field of an included relation that has no match (shallow)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseType.name]=NotACourseType&include[]=courseType`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.totalCount).toEqual(0);
+    expect(responseBody.result.items).toEqual([]);
+  });
+  it('should throw a forbidden relation error on an attempt to find courses in the DB with a filter on an aliased field of a relation that is not included (shallow)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseType.name]=Free`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      '[SQLQueryBuilder][course]: Forbidden include item course.courseType (course__courseType).'
+    );
+  });
+  it('should find courses in the DB with a filter on an aliased field of an included relation (deep)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.courses.categoryId]=1&` +
+        'include[]=lessons&include[]=lessons.courses',
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.totalCount).toEqual(1);
+    expect(responseBody.result.items[0].id).toEqual(4);
+    expect(
+      responseBody.result.items[0].lessons[0].courses[0].categoryId
+    ).toEqual(1);
+  });
+  it('should not find courses in the DB with a filter on an aliased field of an included relation that has no match (deep)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.courses.categoryId]=999&` +
+        'include[]=lessons&include[]=lessons.courses',
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.totalCount).toEqual(0);
+    expect(responseBody.result.items).toEqual([]);
+  });
+  it('should throw a forbidden relation error on an attempt to find courses in the DB with a filter on an aliased field of a relation that is not included at level 1 (deep)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.courses.categoryId]=1&include[]=courseType`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      '[SQLQueryBuilder][course]: Forbidden include item course.lessons (course__lessons).'
+    );
+  });
+  it('should throw a forbidden relation error on an attempt to find courses in the DB with a filter on an aliased field of a relation that is not included at level 2 (deep)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.courses.categoryId]=1&include[]=lessons`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      '[SQLQueryBuilder][course]: Forbidden include item course__lessons.courses (course__lessons__courses).'
+    );
+  });
   it('should not find courses due to inner join filters in the DB (included relations with filters on relations - shallow, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseType.id]=175&` +
@@ -1956,7 +2118,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items.length).toEqual(0);
   });
-  // TODO: not find with filter on aliased field - shallow, include added
   it('should throw a forbidden relation error on an attempt to find courses in the DB (included relations with filters on relations - shallow, include not added)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseType.id]=1&include[]=lessons.lessonType`,
@@ -1993,7 +2154,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(response.status).toEqual(HttpStatus.INTERNAL_SERVER_ERROR);
     expect(responseBody).toHaveProperty('error');
   });
-  // TODO: throw error with filter on aliased field - shallow, include not added
   it('should find courses in the DB (included relations with filters on relations - deep, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.lessonType.id]=1&` +
@@ -2032,7 +2192,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       );
     }
   });
-  // TODO: find with filter on aliased field - deep, include added
   it('should not find courses in the DB due to inner join filters (included relations with filters on relations - deep, include added also)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.lessonType.id]=1758&` +
@@ -2056,7 +2215,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items.length).toEqual(0);
   });
-  // TODO: not find with filter on aliased field - deep, include added
   it('should throw a forbidden relation error on an attempt to find courses in the DB (included relations with filters on relations - deep, include not added at lvl 1)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.lessonType.id]=1&` +
@@ -2079,7 +2237,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // TODO: throw error with filter on aliased field - deep, include not added at lvl 1
   it('should throw a forbidden relation error on an attempt to find courses in the DB (included relations with filters on relations - deep, include not added at lvl 2)', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[lessons.lessonType.id]=1&` +
@@ -2102,7 +2259,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
-  // TODO: throw error with filter on aliased field - deep, include not added at lvl 2
   it('should find courses in the DB - select specific fields only, including aliased fields', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?` +
@@ -2452,7 +2608,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.items[0].id).toEqual(1);
   });
-  // TODO: all of the above tests except relations, but with the cache
   // the login logs cases need at least 2 login logs with different datetimes
   it('should log the admin user in successfully again', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {

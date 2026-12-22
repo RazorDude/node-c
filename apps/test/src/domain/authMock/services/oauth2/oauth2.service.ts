@@ -22,12 +22,14 @@ import {
   DomainAuthMockOAuth2GrantType,
   DomainAuthMockOAuth2HashAlgorithm,
   DomainAuthMockOAuth2JWTType,
+  DomainAuthMockOAuth2RefreshTokenPayload,
   DomainAuthMockOAuth2ResponseType,
   DomainAuthMockOAuth2TokenData,
   DomainAuthMockOAuth2TokenName,
   DomainAuthMockOAuth2TokenResponseOverrides,
   DomainAuthMockOAuth2TokenResult,
   DomainAuthMockOAuth2TokenSigningAlgorithm,
+  DomainAuthMockOAuth2TokenSubject,
   DomainAuthMockOAuth2TokenType
 } from './oauth2.definitions.js';
 
@@ -152,22 +154,62 @@ export class DomainAuthMockOAuth2Service {
     return codeData;
   }
 
-  async exchangeAuthorizationCode(
+  // the refresh token is signed, so that the mock can read its subject without storing it
+  protected consumeRefreshToken(
+    data: DomainAuthMockOAuth2TokenData
+  ): DomainAuthMockOAuth2TokenSubject | null {
+    const { clientId, clientSecret, refreshToken } = data;
+    const oktaSettings =
+      this.configProvider.config.domain.iam.authServiceSettings!.okta.oauth2!;
+    const [header, body, signature] = refreshToken
+      ? refreshToken.split('.')
+      : [];
+    if (
+      !signature ||
+      clientId !== oktaSettings.clientId ||
+      clientSecret !== oktaSettings.clientSecret ||
+      this.createSignature(`${header}.${body}`) !== signature
+    ) {
+      return null;
+    }
+    const payload: DomainAuthMockOAuth2RefreshTokenPayload = JSON.parse(
+      Buffer.from(body, 'base64url').toString()
+    );
+    if (payload.tokenName !== DomainAuthMockOAuth2TokenName.RefreshToken) {
+      return null;
+    }
+    const { email, name, scope } = payload;
+    return { email, name, scope };
+  }
+
+  protected createSignature(content: string): string {
+    const { clientSecret } =
+      this.configProvider.config.domain.iam.authServiceSettings!.okta.oauth2!;
+    return crypto
+      .createHmac(DomainAuthMockOAuth2HashAlgorithm.SHA256, clientSecret)
+      .update(content)
+      .digest('base64url');
+  }
+
+  async exchangeToken(
     data: DomainAuthMockOAuth2TokenData
   ): Promise<DomainAuthMockOAuth2TokenResult> {
     const { domain } = this.configProvider.config;
-    const { accessTokenExpiresInSeconds, refreshTokenLengthInBytes } =
-      domain.authMock;
+    const { accessTokenExpiresInSeconds } = domain.authMock;
     const { accessTokenAudiences, clientId, issuerUri } =
       domain.iam.authServiceSettings!.okta.oauth2!;
-    const codeData = await this.consumeAuthorizationCode(data);
-    if (!codeData) {
+    const isRefreshGrant =
+      data.grantType === DomainAuthMockOAuth2GrantType.RefreshToken;
+    const subject = isRefreshGrant
+      ? this.consumeRefreshToken(data)
+      : await this.consumeAuthorizationCode(data);
+    if (!subject) {
       throw new ApplicationError(
-        'invalid_grant: The authorization code is invalid or has expired.',
+        `invalid_grant: The ${isRefreshGrant ? 'refresh token' : 'authorization code'} is invalid or has expired.`,
         { errorCode: HttpStatus.BAD_REQUEST }
       );
     }
-    const { email, name, nonce, scope } = codeData;
+    const { email, name, nonce, scope } = subject;
     const {
       accessTokenAudience,
       expiresInSeconds,
@@ -211,16 +253,18 @@ export class DomainAuthMockOAuth2Service {
       });
     }
     if (!omittedTokens[DomainAuthMockOAuth2TokenName.RefreshToken]) {
-      result.refresh_token = crypto
-        .randomBytes(refreshTokenLengthInBytes)
-        .toString('hex');
+      result.refresh_token = this.signToken({
+        email,
+        iat: issuedAt,
+        name,
+        scope,
+        tokenName: DomainAuthMockOAuth2TokenName.RefreshToken
+      });
     }
     return result;
   }
 
   protected signToken(payload: GenericObject): string {
-    const { clientSecret } =
-      this.configProvider.config.domain.iam.authServiceSettings!.okta.oauth2!;
     const header = base64UrlEncode(
       JSON.stringify({
         alg: DomainAuthMockOAuth2TokenSigningAlgorithm.HS256,
@@ -228,10 +272,6 @@ export class DomainAuthMockOAuth2Service {
       })
     );
     const body = base64UrlEncode(JSON.stringify(payload));
-    const signature = crypto
-      .createHmac(DomainAuthMockOAuth2HashAlgorithm.SHA256, clientSecret)
-      .update(`${header}.${body}`)
-      .digest('base64url');
-    return `${header}.${body}.${signature}`;
+    return `${header}.${body}.${this.createSignature(`${header}.${body}`)}`;
   }
 }
