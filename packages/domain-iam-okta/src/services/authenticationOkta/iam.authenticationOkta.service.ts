@@ -2,8 +2,7 @@
 
 import {
   AppConfigDomainIAM,
-  AppConfigDomainIAMAuthenticationStep,
-  ApplicationError
+  AppConfigDomainIAMAuthenticationStep
 } from '@node-c/core';
 import { IAMAuthenticationOAuth2Service } from '@node-c/domain-iam';
 
@@ -18,9 +17,7 @@ import {
   IAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsResult,
   IAMAuthenticationOktaInitiateData,
   IAMAuthenticationOktaInitiateOptions,
-  IAMAuthenticationOktaInitiateResult,
-  IAMAuthenticationOktaRefreshExternalAccessTokenData,
-  IAMAuthenticationOktaRefreshExternalAccessTokenResult
+  IAMAuthenticationOktaInitiateResult
 } from './iam.authenticationOkta.definitions.js';
 
 /**
@@ -122,14 +119,5 @@ export class IAMAuthenticationOktaService<
       generateNonce: true,
       withPCKE: true
     }) as Promise<IAMAuthenticationOktaInitiateResult>;
-  }
-
-  // TODO: this
-  async refreshExternalAccessToken(
-    _data: IAMAuthenticationOktaRefreshExternalAccessTokenData
-  ): Promise<IAMAuthenticationOktaRefreshExternalAccessTokenResult> {
-    throw new ApplicationError(
-      `[${this.moduleName}][${this.serviceName}}]: Method "refreshExternalAccessToken" not implemented.`
-    );
   }
 }

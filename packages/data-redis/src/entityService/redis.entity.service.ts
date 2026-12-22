@@ -34,7 +34,6 @@ import {
   UpdatePrivateOptions
 } from './redis.entity.service.definitions.js';
 
-// TODO: support "pseudo-relations"
 export class RedisEntityService<
   Entity extends object
 > extends DataEntityService<Entity> {
@@ -184,7 +183,7 @@ export class RedisEntityService<
       orderBy,
       page: optPage,
       perPage: optPerPage,
-      findAll: optFindAll
+      findAll
     } = options;
     const {
       getTotalCount = true,
@@ -199,7 +198,6 @@ export class RedisEntityService<
     const perPage = optPerPage
       ? Number.parseInt(optPerPage as unknown as string, 10)
       : Constants.DEFAULT_PER_PAGE;
-    const findAll = optFindAll === true || (optFindAll as unknown) === 'true';
     const findResults: DataFindResults<Entity> = {
       page: 1,
       perPage: 0,
@@ -351,8 +349,6 @@ export class RedisEntityService<
     return await this.repository.transaction(run);
   }
 
-  // TODO: reduce to need to double 2 finds (one here and one in the repository's save method)
-  // by refactoring both methods
   async update(
     data: Entity,
     options: UpdateOptions,

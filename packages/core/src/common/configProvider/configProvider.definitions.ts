@@ -423,7 +423,6 @@ export interface ConfigProviderModuleOptions extends LoadConfigOptions {
   appConfigs: LoadConfigAppConfigs;
 }
 
-// TODO: figure out how to move this to the Domain-IAM package
 export enum EndpointSecurityMode {
   Lax = 'lax',
   Strict = 'strict'
@@ -437,13 +436,11 @@ export interface GenerateOrmconfigOptions {
   seedsPathInModule?: string;
 }
 
-// TODO: figure out how to move this to the Redis package
 export enum NoSQLType {
   Redis = 'redis',
   Valkey = 'valkey'
 }
 
-// TODO: figure out how to move this to the RDB package
 export enum RDBType {
   Aurora = 'aurora',
   ClickHouse = 'clickhouse',

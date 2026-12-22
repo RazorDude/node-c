@@ -8,6 +8,7 @@ import {
 } from '@node-c/data-rdb';
 
 import { Constants } from '../common/definitions/common.constants.js';
+import { ClickHouseConnectionService } from '../connectionModule/clickhouse.connection.service.js';
 import { ClickHouseEntityManager } from '../entityManager/clickhouse.entity.manager.js';
 
 import { ClickHouseDBRepositoryModuleOptions } from './clickhouse.repository.definitions.js';
@@ -43,16 +44,22 @@ export class ClickHouseDBRepositoryModule {
           provide: RDBConstants.RDB_REPOSITORY_ENTITY_CLASS,
           useValue: entitySchema
         },
+        ClickHouseConnectionService,
         ClickHouseEntityManager,
         ClickHouseDBRepository<Entity>,
         {
           provide: RDBConstants.RDB_ENTITY_REPOSITORY,
           useExisting: ClickHouseDBRepository<Entity>
+        },
+        {
+          provide: RDBConstants.RDB_ENTITY_MANAGER,
+          useExisting: ClickHouseEntityManager
         }
       ],
       exports: [
         CoreConstants.DATA_MODULE_NAME,
         SQLQueryBuilderService,
+        RDBConstants.RDB_ENTITY_MANAGER,
         RDBConstants.RDB_ENTITY_REPOSITORY,
         Constants.CLICKHOUSE_CLIENT
       ]

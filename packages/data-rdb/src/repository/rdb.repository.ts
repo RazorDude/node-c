@@ -23,7 +23,6 @@ export type RDBEntityTarget<Entity> =
   | GenericObjectType<Entity>;
 
 export abstract class RDBRepository<Entity extends GenericObject<unknown>> {
-  manager: RDBEntityManager;
   metadata: {
     columns?: { databaseName: string; propertyName: string }[];
     deleteDateColumn?: { databaseName: string; propertyName: string };

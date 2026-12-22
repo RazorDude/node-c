@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto';
 
-import { Inject, Injectable, forwardRef } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import { GenericObject } from '@node-c/core';
 import {
@@ -8,7 +8,7 @@ import {
   type RDBRepository
 } from '@node-c/data-rdb';
 
-import { ClickHouseEntityManager } from '../entityManager/clickhouse.entity.manager.js';
+import { ClickHouseConnectionService } from '../connectionModule/clickhouse.connection.service.js';
 import { ClickHouseSelectQueryBuilder } from '../ormQueryBuilder/clickhouse.selectQueryBuilder.js';
 
 import * as ClickhouseRepositoryDefinitions from './clickhouse.repository.definitions.js';
@@ -38,8 +38,8 @@ export class ClickHouseDBRepository<
   constructor(
     @Inject(RDBConstants.RDB_REPOSITORY_ENTITY_CLASS)
     protected entitySchema: ClickhouseRepositoryDefinitions.ClickHouseDBEntitySchema<Entity>,
-    @Inject(forwardRef(() => ClickHouseEntityManager))
-    public readonly manager: ClickHouseEntityManager
+    @Inject(ClickHouseConnectionService)
+    protected connection: ClickHouseConnectionService
   ) {
     const {
       options: { columns, name, tableName }
@@ -58,10 +58,9 @@ export class ClickHouseDBRepository<
     _entityName: string,
     _queryRunner?: unknown
   ): ClickHouseSelectQueryBuilder<Entity> {
-    return new ClickHouseSelectQueryBuilder(this.manager, this.entitySchema);
+    return new ClickHouseSelectQueryBuilder(this.connection, this.entitySchema);
   }
 
-  // TODO: update
   async save(
     data: Partial<Entity> | Partial<Entity[]>,
     _options?: unknown
@@ -109,7 +108,7 @@ export class ClickHouseDBRepository<
       }
       itemsToInsert.push(itemToInsert);
     }
-    await this.manager.insert(itemsToInsert);
+    await this.connection.insert(this.metadata.tableName, itemsToInsert);
     // the insert returns only a query summary, so the saved data is returned, like the save of TypeORM does
     return Array.isArray(data) ? itemsToInsert : itemsToInsert[0];
   }

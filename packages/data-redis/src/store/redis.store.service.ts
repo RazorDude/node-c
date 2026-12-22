@@ -40,7 +40,6 @@ const DEFAULT_SENTINEL_ROLE = 'master';
 const RETRY_INTERVAL_TIMER_MS = 500;
 const RETRY_INTERVAL_MS = 60_000;
 
-// TODO: support sets
 @Injectable()
 export class RedisStoreService {
   @Inject(ConfigProviderService)

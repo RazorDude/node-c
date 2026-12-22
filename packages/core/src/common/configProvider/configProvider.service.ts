@@ -50,7 +50,6 @@ export class ConfigProviderService<
     public config: AppConfig
   ) {}
 
-  // TODO: consider moving this into the data-rdb package
   static async generateOrmconfig<
     AppConfigForOrmConfig extends AppConfigDefault = AppConfigDefault
   >(
@@ -211,7 +210,6 @@ export class ConfigProviderService<
     return moduleNamesByCategoryAndType;
   }
 
-  // TODO: logging about invalid config values
   static async loadConfig<
     AppConfigToLoad extends AppConfigDefault = AppConfigDefault
   >(

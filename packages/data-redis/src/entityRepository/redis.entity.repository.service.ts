@@ -45,9 +45,6 @@ import {
 
 const DEFAULT_PER_PAGE_COUNT = 100;
 
-// TODO: support "paranoid" mode
-// TODO: support complex filtering, not just equality
-// TODO: support indexing
 @Injectable()
 export class RedisEntityRepositoryService<Entity> {
   protected _columnNames: string[];
@@ -279,7 +276,6 @@ export class RedisEntityRepositoryService<Entity> {
         }
         continue;
       }
-      // TODO: filter operators
       if (`${String(filterValue)}` !== `${String(itemValue)}`) {
         filterResult = false;
         break;
@@ -345,7 +341,6 @@ export class RedisEntityRepositoryService<Entity> {
             finalValues.push(valueItem);
           });
           if (finalValues.length > 0) {
-            // TODO: this will only work if the previous keys haven't been arrays
             if (individualSearchEnabled) {
               if (storeEntityKeys.length <= 1) {
                 const baseStoreEntityKey = storeEntityKeys[0] || '';
@@ -490,7 +485,6 @@ export class RedisEntityRepositoryService<Entity> {
     } = context;
     const { page, perPage } = pagination;
     // for non-individual search, we'll only have the first key anyway
-    // TODO: check whether the above is true nad apply it to findAll if it isn't
     const [storeEntityKey] = storeEntityKeys;
     const count: number = perPage || DEFAULT_PER_PAGE_COUNT;
     const offset = (page ? page - 1 : 0) * count;
@@ -645,8 +639,6 @@ export class RedisEntityRepositoryService<Entity> {
     );
   }
 
-  // TODO: reduce the large numbers of whole-array iterations by combinging the array methods used
-  // here into a big for-loop
   protected getValuesFromResults<ResultItem>(
     inputData: ResultItem[],
     options?: GetValuesFromResultsOptions

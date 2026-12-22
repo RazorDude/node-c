@@ -9,12 +9,11 @@ import {
   OrmUpdateQueryBuilder
 } from '@node-c/data-rdb';
 
-import { ClickHouseEntityManager } from '../entityManager/clickhouse.entity.manager.js';
+import { ClickHouseConnectionService } from '../connectionModule/clickhouse.connection.service.js';
 import { ClickHouseDBEntitySchema } from '../repository/clickhouse.repository.definitions.js';
 
 const paramNameRegex = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-// TODO: field selection, join, update, delete
 export class ClickHouseSelectQueryBuilder<
   Entity extends GenericObject<unknown>
 > implements OrmSelectQueryBuilder<Entity> {
@@ -29,7 +28,7 @@ export class ClickHouseSelectQueryBuilder<
   protected withDeletedEnabled = false;
 
   constructor(
-    protected manager: ClickHouseEntityManager,
+    protected connection: ClickHouseConnectionService,
     protected schema: ClickHouseDBEntitySchema<Entity>
   ) {
     const {
@@ -84,7 +83,9 @@ export class ClickHouseSelectQueryBuilder<
         options: { name, tableName }
       }
     } = this;
-    const result = await this.manager.query<{ data: { 'count()': string }[] }>(
+    const result = await this.connection.query<{
+      data: { 'count()': string }[];
+    }>(
       `select count() from \`${tableName}\` as \`${name}\` ` +
         `${this.addDeletedToWhereClause()} ${orderByClause} ${limitClause} ${offsetClause}`,
       this.queryParams
@@ -101,7 +102,7 @@ export class ClickHouseSelectQueryBuilder<
         options: { name, tableName }
       }
     } = this;
-    const result = await this.manager.query<{ data: Entity[] }>(
+    const result = await this.connection.query<{ data: Entity[] }>(
       `select * from \`${tableName}\` as \`${name}\` ` +
         `${this.addDeletedToWhereClause()} ${orderByClause} ${limitClause} ${offsetClause}`,
       this.queryParams
@@ -116,7 +117,7 @@ export class ClickHouseSelectQueryBuilder<
         options: { name, tableName }
       }
     } = this;
-    const result = await this.manager.query<{ data: Entity[] }>(
+    const result = await this.connection.query<{ data: Entity[] }>(
       `select * from \`${tableName}\` as \`${name}\` ${this.addDeletedToWhereClause()} ${orderByClause} limit 1`,
       this.queryParams
     );
@@ -192,7 +193,6 @@ export class ClickHouseSelectQueryBuilder<
             `Method ClickHouseSelectQueryBuilder.where received an invalid parameter name: ${paramName}.`
           );
         }
-        // TODO: arrays and stringifyable objects
         let paramType: string;
         if (typeof value === 'string') {
           paramType = 'String';

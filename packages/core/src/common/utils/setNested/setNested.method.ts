@@ -4,7 +4,6 @@ import {
 } from '../nestedFieldPath/nestedFieldPath.method.js';
 import { SetNestedOptions } from './setNested.definitions.js';
 
-// TODO: implement setNestedArraysPerIndex
 /**
  * Sets a value in a deeply nested object, for example foo.bar.0.baz in {foo: {bar: [{baz: 'test'}]}}.
  * @param parent (required) - The object to set the value in.
@@ -30,7 +29,6 @@ export function setNested(
     if (currentParent === null) {
       return false;
     }
-    // TODO: setNested for specific indexes
     // if the current parent is an array and the next field path item is not an index - set the value in all of the array's sub-items
     if (
       Array.isArray(currentParent) &&

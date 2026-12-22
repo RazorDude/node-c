@@ -8,6 +8,8 @@ import {
   IAMAuthenticationInitiateData,
   IAMAuthenticationInitiateOptions,
   IAMAuthenticationInitiateResult,
+  IAMAuthenticationRefreshExternalAccessTokenData,
+  IAMAuthenticationRefreshExternalAccessTokenResult,
   IAMAuthenticationVerifyExternalAccessTokenData,
   IAMAuthenticationVerifyExternalAccessTokenResult
 } from '../authentication/iam.authentication.definitions.js';
@@ -45,6 +47,11 @@ export type IAMAuthenticationOAuth2GetPayloadsFromExternalTokensResult =
 export type IAMAuthenticationOAuth2GetUserAuthenticationConfigResult =
   IAMAuthenticationGetUserAuthenticationConfigResult;
 
+export enum IAMAuthenticationOAuth2GrantType {
+  AuthorizationCode = 'authorization_code',
+  RefreshToken = 'refresh_token'
+}
+
 export interface IAMAuthenticationOAuth2InitiateData extends IAMAuthenticationInitiateData {
   redirectUri?: string;
   scope?: string;
@@ -65,6 +72,12 @@ export interface IAMAuthenticationOAuth2InitiateResult extends IAMAuthentication
   state: string;
   redirectUri: string;
 }
+
+export type IAMAuthenticationOAuth2RefreshExternalAccessTokenData =
+  IAMAuthenticationRefreshExternalAccessTokenData;
+
+export type IAMAuthenticationOAuth2RefreshExternalAccessTokenResult =
+  IAMAuthenticationRefreshExternalAccessTokenResult;
 
 export type IAMAuthenticationOAuth2VerifyExternalAccessTokenData = Pick<
   IAMAuthenticationVerifyExternalAccessTokenData,

@@ -84,7 +84,6 @@ export abstract class DataEntityService<
 
   public abstract getPrimaryKeys(): string[];
 
-  // TODO: handle relations' fields
   protected processObjectAllowedFields<DataObject = Partial<Entity>>(
     data: DataObject[],
     options: ProcessObjectAllowedFieldsOptions

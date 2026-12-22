@@ -4,7 +4,7 @@ import { TypeOrmModule, getDataSourceToken } from '@nestjs/typeorm';
 import { Constants as CoreConstants } from '@node-c/core';
 import { Constants, SQLQueryBuilderService } from '@node-c/data-rdb';
 
-import { DataSource, ObjectLiteral } from 'typeorm';
+import { DataSource, EntityManager, ObjectLiteral } from 'typeorm';
 
 import { TypeORMDBRepositoryModuleOptions } from './typeorm.repository.definitions.js';
 import { TypeORMDBRepository } from './typeorm.repository.js';
@@ -46,12 +46,20 @@ export class TypeORMDBRepositoryModule {
         {
           provide: Constants.RDB_ENTITY_REPOSITORY,
           useExisting: TypeORMDBRepository<Entity>
+        },
+        {
+          provide: Constants.RDB_ENTITY_MANAGER,
+          useFactory: (
+            repository: TypeORMDBRepository<Entity>
+          ): EntityManager => repository.manager,
+          inject: [TypeORMDBRepository<Entity>]
         }
       ],
       exports: [
         CoreConstants.DATA_MODULE_NAME,
         TypeOrmModule,
         SQLQueryBuilderService,
+        Constants.RDB_ENTITY_MANAGER,
         Constants.RDB_ENTITY_REPOSITORY,
         Constants.RDB_REPOSITORY_DATASOURCE
       ]

@@ -16,6 +16,8 @@ import * as mysql from 'mysql2';
 
 process.env.NODE_ENV = 'endToEndTests';
 
+const SERVER_PORTS = [2071, 2061, 2051, 2081];
+
 function getRedisNodeList(
   hosts: string | undefined,
   ports: string | undefined
@@ -37,139 +39,64 @@ function getRedisNodeList(
   return nodeList;
 }
 
+// one process may listen on several ports, and a second SIGINT stops it before V8 writes its coverage data
 export async function teardown(): Promise<void> {
-  let coursePlatformDelegatedMatches: RegExpMatchArray | null = null;
-  try {
-    const commandData = await new Promise<string>((resolve, reject) => {
-      exec('netstat -tulpn | grep 2071', (err, data, stderr) => {
-        let error: ExecException | string | null = err;
-        if (
-          !err &&
-          stderr &&
-          !stderr.includes('Not all processes could be identified')
-        ) {
-          error = stderr;
-        }
-        if (error) {
-          console.error('[TestLog]: Teardown error at netstat:', error);
-          reject();
-          return;
-        }
-        resolve(data || '');
+  const killedProcessIds: Record<string, boolean> = {};
+  for (const port of SERVER_PORTS) {
+    let processId: string | undefined;
+    try {
+      const commandData = await new Promise<string>((resolve, reject) => {
+        exec(`netstat -tulpn | grep ${port}`, (err, data, stderr) => {
+          // grep exits with 1 when the port is already closed
+          if (err?.code === 1) {
+            resolve('');
+            return;
+          }
+          let error: ExecException | string | null = err;
+          if (
+            !err &&
+            stderr &&
+            !stderr.includes('Not all processes could be identified')
+          ) {
+            error = stderr;
+          }
+          if (error) {
+            reject(error);
+            return;
+          }
+          resolve(data || '');
+        });
       });
-    });
-    coursePlatformDelegatedMatches = commandData.match(
-      /:2071.+\s(\d+)\/_?node/
-    );
-  } catch (e) {
-    console.info(e);
-  }
-  if (coursePlatformDelegatedMatches) {
-    console.info('[TestLog]: Killing the server process at port 2071...');
-    await new Promise<void>((resolve, reject) => {
-      exec(
-        `kill -INT ${coursePlatformDelegatedMatches[1]}`,
-        (err, _data, stderr) => {
+      processId = commandData.match(
+        new RegExp(`:${port}.+\\s(\\d+)/_?node`)
+      )?.[1];
+    } catch (e) {
+      console.error('[TestLog]: Teardown error at netstat:', e);
+    }
+    if (!processId || killedProcessIds[processId]) {
+      continue;
+    }
+    killedProcessIds[processId] = true;
+    console.info(`[TestLog]: Killing the server process ${processId}...`);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        exec(`kill -INT ${processId}`, (err, _data, stderr) => {
           const error = err || stderr;
           if (error) {
-            console.error('[TestLog]: Teardown error at kill:', error);
-            reject();
+            reject(error);
             return;
           }
           resolve();
-        }
+        });
+      });
+      console.info(
+        `[TestLog]: Server process ${processId} killed successfully.`
       );
-    });
-    console.info('[TestLog]: Server process at port 2071 killed successfully.');
-  }
-  // oxlint-disable-next-line no-use-before-define
-  await teardownProcess(2061);
-  // oxlint-disable-next-line no-use-before-define
-  await teardownProcess(2051);
-  let ssoServerMatches: RegExpMatchArray | null = null;
-  try {
-    const commandData = await new Promise<string>((resolve, reject) => {
-      exec('netstat -tulpn | grep 2081', (err, data, stderr) => {
-        let error: ExecException | string | null = err;
-        if (
-          !err &&
-          stderr &&
-          !stderr.includes('Not all processes could be identified')
-        ) {
-          error = stderr;
-        }
-        if (error) {
-          console.error('[TestLog]: Teardown error at netstat:', error);
-          reject();
-          return;
-        }
-        resolve(data || '');
-      });
-    });
-    ssoServerMatches = commandData.match(/:2081.+\s(\d+)\/_?node/);
-  } catch (e) {
-    console.info(e);
-  }
-  if (ssoServerMatches) {
-    console.info('[TestLog]: Killing the server process at port 2081...');
-    await new Promise<void>((resolve, reject) => {
-      exec(`kill -INT ${ssoServerMatches[1]}`, (err, _data, stderr) => {
-        const error = err || stderr;
-        if (error) {
-          console.error('[TestLog]: Teardown error at kill:', error);
-          reject();
-          return;
-        }
-        resolve();
-      });
-    });
-    console.info('[TestLog]: Server process at port 2081 killed successfully.');
+    } catch (e) {
+      console.error('[TestLog]: Teardown error at kill:', e);
+    }
   }
   console.info('[TestLog]: Teardown completed.');
-}
-
-async function teardownProcess(port: number): Promise<void> {
-  let serverProcessMatches: RegExpMatchArray | null = null;
-  try {
-    const commandData = await new Promise<string>((resolve, reject) => {
-      exec(`netstat -tulpn | grep ${port}`, (err, data, stderr) => {
-        let error: ExecException | string | null = err;
-        if (
-          !err &&
-          stderr &&
-          !stderr.includes('Not all processes could be identified')
-        ) {
-          error = stderr;
-        }
-        if (error) {
-          console.error('[TestLog]: Teardown error at netstat:', error);
-          reject();
-          return;
-        }
-        resolve(data || '');
-      });
-    });
-    serverProcessMatches = commandData.match(
-      new RegExp(`/:${port}.+s(d+)/_?node/`)
-    );
-  } catch (e) {
-    console.info(e);
-  }
-  if (serverProcessMatches) {
-    console.info(`[TestLog]: Killing the server process at port ${port}...`);
-    await new Promise<void>((resolve, reject) => {
-      exec(`kill -INT ${serverProcessMatches[1]}`, (err, _data, stderr) => {
-        const error = err || stderr;
-        if (error) {
-          console.error('[TestLog]: Teardown error at kill:', error);
-          reject();
-          return;
-        }
-        resolve();
-      });
-    });
-    console.info('[TestLog]: Server process at port 2071 killed successfully.');
-  }
 }
 
 export async function setup(): Promise<void> {
@@ -184,7 +111,6 @@ export async function setup(): Promise<void> {
       'utf8'
     )
   );
-  // TODO: generate ormconfig and datasource files
   // set up the main DB, empty it and seed the test data
   console.info('[TestLogs]: Setting up the main DB...');
   let connection = mysql.createConnection({

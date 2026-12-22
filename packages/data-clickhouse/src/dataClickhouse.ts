@@ -1,6 +1,7 @@
 export * from './common/definitions/common.constants.js';
 export * from './connectionModule/clickhouse.connection.module.definitions.js';
 export * from './connectionModule/clickhouse.connection.module.js';
+export * from './connectionModule/clickhouse.connection.service.js';
 export * from './entityManager/clickhouse.entity.manager.js';
 export * from './entityService/clickhouse.entity.service.js';
 export * from './module/clickhouse.module.definitions.js';

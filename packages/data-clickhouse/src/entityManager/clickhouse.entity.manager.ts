@@ -1,4 +1,3 @@
-import { ClickHouseClient } from '@clickhouse/client';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { GenericObject } from '@node-c/core';
@@ -8,13 +7,13 @@ import {
   type RDBRepository
 } from '@node-c/data-rdb';
 
-import { Constants } from '../common/definitions/common.constants.js';
+import { ClickHouseConnectionService } from '../connectionModule/clickhouse.connection.service.js';
 
 @Injectable()
 export class ClickHouseEntityManager implements RDBEntityManager {
   constructor(
-    @Inject(Constants.CLICKHOUSE_CLIENT)
-    protected client: ClickHouseClient,
+    @Inject(ClickHouseConnectionService)
+    protected connection: ClickHouseConnectionService,
     @Inject(RDBConstants.RDB_ENTITY_REPOSITORY)
     protected repository: RDBRepository<GenericObject<unknown>>
   ) {}
@@ -25,36 +24,13 @@ export class ClickHouseEntityManager implements RDBEntityManager {
     return this.repository as RDBRepository<Entity>;
   }
 
-  // TODO: column aliases
-  insert(data: Record<string, unknown>[]): Promise<unknown> {
-    return this.client.insert({
-      format: 'JSONEachRow',
-      table: this.repository.metadata.tableName,
-      values: data
-    });
-  }
-
-  async query<ReturnData = unknown>(
+  query<ReturnData = unknown>(
     query: string,
     params?: { field: string; value: unknown }[]
   ): Promise<ReturnData> {
-    let queryParams: Record<string, unknown> | undefined;
-    if (params?.length) {
-      queryParams = {};
-      params.forEach((item) => {
-        queryParams![item.field] = item.value;
-      });
-    }
-    const results = await this.client.query({
-      format: 'JSON',
-      query,
-      query_params: queryParams
-    });
-    const jsonData = await results.json();
-    return jsonData as ReturnData;
+    return this.connection.query<ReturnData>(query, params);
   }
 
-  // TODO: figure out how to de-circularize this
   save<Entity extends GenericObject<unknown> = GenericObject<unknown>>(
     _target: unknown,
     data: Partial<Entity> | Partial<Entity[]>,
@@ -63,7 +39,7 @@ export class ClickHouseEntityManager implements RDBEntityManager {
     return this.repository.save(data, options);
   }
 
-  // TODO: actual transactions
+  // ClickHouse has no transactions, so the callback runs with the manager itself
   transaction<Result>(
     callback: (_em: ClickHouseEntityManager) => Promise<Result>
   ): Promise<Result> {

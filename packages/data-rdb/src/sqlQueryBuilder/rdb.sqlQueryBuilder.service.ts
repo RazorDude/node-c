@@ -173,8 +173,6 @@ export class SQLQueryBuilderService {
     }
   }
 
-  // TODO: relation crawling functionality for deletedAt
-  // TODO: relation crawling functionality for primary & join keys for related data
   buildQuery<Entity>(
     ormQueryBuilder:
       | OrmBaseQueryBuilder<Entity>
@@ -235,7 +233,6 @@ export class SQLQueryBuilderService {
   }): ParsedFilter {
     const { dbType } = this;
     const { entityName, fieldString, isNot, paramName, value } = options;
-    // TODO: fix JSON_CONTAINS here for ClickHouse
     if (
       dbType === RDBType.Aurora ||
       dbType === RDBType.ClickHouse ||
@@ -630,7 +627,6 @@ export class SQLQueryBuilderService {
     };
   }
 
-  // TODO: fieldAliases for relations' fields
   /**
    * This method is a tid bit complex, so it requires a proper explanation.
    *

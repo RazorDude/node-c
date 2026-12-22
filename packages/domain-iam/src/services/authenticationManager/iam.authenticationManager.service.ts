@@ -62,10 +62,6 @@ type AuthenticationStepSettings =
   | AppConfigCommonDomainIAMAuthServiceConfigCompleteSettings
   | AppConfigCommonDomainIAMAuthServiceConfigInitiateSettings;
 
-// TODO: create user (signup); this should include password hashing
-// TODO: update password (incl. hashing)
-// TODO: reset password
-// TODO: periodic checking of external access tokens and their revoking
 export class IAMAuthenticationManagerService<
   User extends object = object,
   Data extends DomainEntityServiceDefaultData<Partial<User>> =

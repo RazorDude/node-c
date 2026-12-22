@@ -14,4 +14,9 @@ export class ClickHouseDBEntityService<
   ) {
     super(repository, schema);
   }
+
+  // the errors of the ClickHouse client don't have codes that map onto client errors
+  protected processDBError(e: unknown): unknown {
+    return e;
+  }
 }

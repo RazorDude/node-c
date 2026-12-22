@@ -22,17 +22,16 @@ import {
   IAMAuthenticationOAuth2GetPayloadsFromExternalTokensData,
   IAMAuthenticationOAuth2GetPayloadsFromExternalTokensResult,
   IAMAuthenticationOAuth2GetUserAuthenticationConfigResult,
+  IAMAuthenticationOAuth2GrantType,
   IAMAuthenticationOAuth2InitiateData,
   IAMAuthenticationOAuth2InitiateOptions,
   IAMAuthenticationOAuth2InitiateResult,
+  IAMAuthenticationOAuth2RefreshExternalAccessTokenData,
+  IAMAuthenticationOAuth2RefreshExternalAccessTokenResult,
   IAMAuthenticationOAuth2VerifyExternalAccessTokenData,
   IAMAuthenticationOAuth2VerifyExternalAccessTokenResult
 } from './iam.authenticationOAuth2.definitions.js';
 
-// TODO: provider param name mapping, in case a specific provider has custom parameter names
-// TODO: validate access_token flow - endpont
-// TODO: refresh access_token flow - local (JWT), endpont
-// TODO: move the verifyToken method to the base authentication service.
 /**
  * This service is meant to support the OAuth2.0 flow w/ a PKCE challenge. The default, non-PKCE flow is intentionally not supported, in preparation for the upcoming OAuth2.0 spec.
  *
@@ -65,7 +64,6 @@ export class IAMAuthenticationOAuth2Service<
     this.isLocal = false;
   }
 
-  // TODO: the custom param mapping will potentially be needed here.
   /**
    * 6. IAMAuthenticationOAuth2Service.complete:
    *
@@ -129,7 +127,7 @@ export class IAMAuthenticationOAuth2Service<
             client_secret: clientSecret,
             code,
             code_verifier: codeVerifier,
-            grant_type: 'authorization_code',
+            grant_type: IAMAuthenticationOAuth2GrantType.AuthorizationCode,
             redirect_uri: redirectUri
           },
           isFormData: true,
@@ -170,7 +168,6 @@ export class IAMAuthenticationOAuth2Service<
     return base64UrlEncode(octets.buffer).slice(0, length);
   }
 
-  // TODO: introspect endpoint for non-JWTs
   async getPayloadsFromExternalTokens(
     data: IAMAuthenticationOAuth2GetPayloadsFromExternalTokensData
   ): Promise<IAMAuthenticationOAuth2GetPayloadsFromExternalTokensResult> {
@@ -258,7 +255,6 @@ export class IAMAuthenticationOAuth2Service<
     return ld.merge(defaultConfig, steps);
   }
 
-  // TODO: the custom param mapping will potentially be needed here.
   /**
    * OAuth2.0 flow w/ a PKCE challenge:
    * 1. IAMAuthenticationOAuth2Service.initiate
@@ -362,7 +358,47 @@ export class IAMAuthenticationOAuth2Service<
     };
   }
 
-  // TODO: verification endpoint for non-JWTs
+  async refreshExternalAccessToken(
+    data: IAMAuthenticationOAuth2RefreshExternalAccessTokenData
+  ): Promise<IAMAuthenticationOAuth2RefreshExternalAccessTokenResult> {
+    const { configProvider, logger, moduleName, serviceName } = this;
+    const moduleConfig = configProvider.config.domain[
+      moduleName
+    ] as AppConfigDomainIAM;
+    const { accessTokenGrantUrl, clientId, clientSecret } =
+      moduleConfig.authServiceSettings![serviceName].oauth2!;
+    const logsPrefix = `[${moduleName}][${serviceName}][refreshExternalAccessToken]`;
+    if (!accessTokenGrantUrl) {
+      logger.error(`${logsPrefix}: Access token grant URL not configured.`);
+      return { error: 'Access token grant URL not configured.' };
+    }
+    const { data: providerResponseData, hasError } =
+      await httpRequest<IAMAuthenticationOAuth2AccessTokenProviderResponseData>(
+        accessTokenGrantUrl,
+        {
+          body: {
+            client_id: clientId,
+            client_secret: clientSecret,
+            grant_type: IAMAuthenticationOAuth2GrantType.RefreshToken,
+            refresh_token: data.refreshToken
+          },
+          isFormData: true,
+          method: HttpMethod.POST
+        }
+      );
+    if (hasError || !providerResponseData) {
+      logger.error(
+        `${logsPrefix}: Refresh token grant attempt failed.`,
+        providerResponseData
+      );
+      return { error: 'Refresh token grant failed.' };
+    }
+    return {
+      newAccessToken: providerResponseData.access_token,
+      newRefreshToken: providerResponseData.refresh_token
+    };
+  }
+
   async verifyExternalAccessToken(
     data: IAMAuthenticationOAuth2VerifyExternalAccessTokenData
   ): Promise<IAMAuthenticationOAuth2VerifyExternalAccessTokenResult> {

@@ -65,6 +65,12 @@
   - The data module startup script registers only the modules of the variant that it runs, and picks the variant from the new `DataModuleVariant` enum. Added its `typeORMDeprecatedEntityName` variant, which connects to the test MySQL database with an entity schema whose export name ends with the deprecated `Entity`, and its `clickHouseDatetimes` variant, which writes login logs to its own `dataModuleVariantLoginLogs` table of the test ClickHouse database, which the global setup creates, with an ISO string that has a time zone offset and with a value in the ClickHouse format, and reads them back. Added e2e cases for both in the `00.general` spec.
   - The e2e tests define no functions inside other functions. Their helpers are top-level functions of the specs, or shared helpers in `e2e.common.ts`, such as the new `signStoredTestToken`, which signs a token and adds it to the token store.
   - The e2e tests and the global setup parse the env file with `parseEnv` of `node:util` instead of `dotenv`. The global setup throws an error when the env file has no Redis hosts or ports.
+  - Fixed the teardown of the e2e tests, which never stopped the apps on ports 2061 and 2051 because of a broken regular expression. The teardown now sends SIGINT once to each process, even when the process listens on several ports, because a second signal stopped it before V8 wrote its coverage data.
+  - The token endpoint of the auth mock accepts the `refresh_token` grant. Its refresh tokens are signed, so that it can read their user without storing them, and the `refreshTokenLengthInBytes` setting is removed.
+  - Removed the unused `updatePassword` method of `DataDBUsersService`.
+  - Added e2e tests for the renewal of Okta's expired access token, for a failed renewal that deletes the stored tokens, for filters on the aliased fields of relations, for the cache finds and updates that don't match all filters, and the new spec `14.admin.edgeCases` for edge cases of the data packages.
+  - Removed the TODO comments from the code. The ones that describe future work are in `tmp/todo.md`.
+  - Added the `pg` dependency, for the Postgres data module of the e2e tests.
 - `apps/first-steps`
   - `main.ts` passes the app module class to `NodeCApp.start` without a cast, and starts the app with `async`/`await` and `try`/`catch`, without a promise chain.
   - The tasks entity schema is now `DataDBTaskEntitySchema`, instead of `DataDBTaskEntity`.
@@ -101,6 +107,7 @@
   - BREAKING: `methodArgs` and `optionsArgIndex` of `DomainRunMethodInAdditionalServicesOptions` are required, since every call of `runMethodInAdditionalServices` passes them.
   - BREAKING: Added the abstract `DataEntityService.getPrimaryKeys`, which custom data entity services implement.
   - BREAKING: Added the abstract `DataEntityService.getColumnNames`, which custom data entity services implement. `processObjectAllowedFields` gets the allowed fields from it, so `ProcessObjectAllowedFieldsOptions` no longer has `allowedFields`.
+  - `NodeCApp` no longer configures Express and the client errors of the HTTP server, which `HTTPAPIModule` of `@node-c/api-http` does now, and the protected static `startListeners` method is removed.
 - `packages/data-clickhouse`
   - Fixed `ClickHouseDBEntityService.getPrimaryKeys`, which returned `undefined`. The service redeclared the `primaryKeys` of `RDBEntityService` and copied them from the repository, whose constructor hadn't run yet because of the `forwardRef` between the repository and the entity manager. The service now uses the primary keys that `RDBEntityService` reads from the same schema.
   - `ClickHouseDBRepositoryModule` exports the ClickHouse client token, instead of declaring a second provider for it.
@@ -108,6 +115,8 @@
   - `ClickHouseDBRepository.save` waits for the insert and returns the saved data, like the save of TypeORM, instead of the query summary of the insert. So `create` and `bulkCreate` of `ClickHouseDBEntityService` return the inserted rows.
   - `ClickHouseDBRepository.save` formats the `Date` objects and the ISO strings of the `DateTime` columns as `YYYY-MM-DD hh:mm:ss` before the insert, and it sets the current date on the `isCreationDate` columns that the data leaves out. It also generates a UUID for each `UUIDV4` or `UUIDV7` column with `generated: true` that the data leaves out. It doesn't change the data that it receives.
   - BREAKING: The `UUID` member of `ClickHouseDBEntitySchemaColumnType` is replaced by `UUIDV4` and `UUIDV7`, as in the Redis column types. A generated `UUIDV4` column gets a v4 UUID and a generated `UUIDV7` column gets a v7 UUID, from `node:crypto`.
+  - Removed the circular dependency between `ClickHouseDBRepository` and `ClickHouseEntityManager`, which needed `forwardRef`. The new `ClickHouseConnectionService` runs the queries and the inserts with the ClickHouse client, and the repository and the select query builder use it instead of the entity manager. The repository module provides the entity manager under the `RDB_ENTITY_MANAGER` token.
+  - `ClickHouseEntityService` implements `processDBError` and returns the error as it is.
 - `packages/data-rdb`
   - Added `RDBEntityService.getPrimaryKeys`, which the ClickHouse entity service inherits.
   - Added `RDBEntityService.getColumnNames`, which the ClickHouse entity service inherits.
@@ -117,9 +126,14 @@
   - `RDBEntityManager.transaction` returns the result type of its callback, instead of `unknown`.
   - `bulkCreate`, `create` and `update` of `RDBEntityService` use their data as their types describe it, an array for `bulkCreate` and an object for the others, without unwrapping or wrapping it first. The query builder spreads its optional `where`, params and include objects directly. The callers of `processObjectAllowedFields` no longer cast its result.
   - BREAKING: Removed the protected `buildUpdateQuery`, `getEmptyUpdateResult` and `getUnchangedItemsUpdateResult` methods of `RDBEntityService`. The protected `executeUpdate` takes the data to update instead of a query builder, and gets `items`, `transactionManager` and `where` in its options. It builds the update query itself, and it returns the count of the found items without a query when there is no data to update.
+  - BREAKING: `RDBEntityService` is abstract, and its subclasses implement `processDBError`. Its static `handledErrorCodes` moved to `TypeORMDBEntityService`.
+  - BREAKING: `RDBEntityService` injects the entity manager from the new `RDB_ENTITY_MANAGER` token, and the `RDBRepository` type no longer has `manager`. The repository modules of the RDB packages provide the token.
+  - `RDBEntityService.find` reads `findAll` as a boolean, and no longer accepts the string `'true'`. The REST API converts the query strings.
 - `packages/data-typeorm`
   - `TypeORMDBRepositoryModule` exports the datasource token, instead of declaring a second provider for it.
   - `TypeORMDBModule` no longer passes `failOnConnectionError` and the logger to TypeORM in the datasource options.
+  - `TypeORMDBEntityService` maps the MySQL, SQLite and Postgres errors with the known codes to `ApplicationError`s with status 400, which `RDBEntityService` did before. The Postgres unique-violation message names the column from the error's `detail`.
+  - `TypeORMDBRepositoryModule` provides and exports the `RDB_ENTITY_MANAGER` token of `@node-c/data-rdb`, with the entity manager of the repository.
 - `packages/data-redis`
   - Added the `uuidv7` column type (`EntitySchemaColumnType.UUIDV7`), whose generated primary keys are v7 UUIDs. The `uuidv4` type stays, and its keys are still v4 UUIDs. `RedisStoreService` gives each transaction a v7 UUID as its id.
   - BREAKING: Removed `SaveOptionsOnConflict`, which only repeated `DataSaveOnConflict` of `@node-c/core`, as a value and as a type. Use `DataSaveOnConflict` instead.
@@ -150,6 +164,7 @@
   - BREAKING: The source folders, files and exported names follow the naming of the data layer parts (`entityModule`, `entityRepository` and `entityService`): `RedisModule` is now `RedisEntityModule` (with `RedisEntityModuleOptions`), `RedisRepositoryModule` is `RedisEntityRepositoryModule` (with `RedisEntityRepositoryModuleOptions`), `RedisRepositoryService` is `RedisEntityRepositoryService`, the `RepositoryFind*` types are `EntityRepositoryFind*`, and `Constants.REDIS_REPOSITORY_SCHEMA` is `Constants.REDIS_ENTITY_REPOSITORY_SCHEMA`. The repository's errors start with `[RedisEntityRepositoryService <entity>]`.
   - `RedisEntityRepositoryService` supports the `isUpdateDate` columns. Every save sets the current date on them, including an update that merges the item into a stored item.
   - BREAKING: Removed the `isDeletionDate` column flag from the Redis `EntitySchema`, because Redis deletes the items and the repository never set such a column.
+  - `RedisEntityService.find` reads `findAll` as a boolean, and no longer accepts the string `'true'`. The REST API converts the query strings.
 - `packages/api-http`
   - `HTTPAuthorizationMiddleware` stores the id of the authorized user in `req.locals.userId`.
   - BREAKING: Removed the `AUTHORIZATION_INTERCEPTOR`, `ERROR_INTERCEPTOR` and `HTTP_EXCEPTION_FILTER` constants. `HTTPAPIModule` no longer provides `HTTPAccessControlInterceptor` and `HTTPErrorInterceptor` under the first two, because nothing injected them: the controllers apply the interceptors with `@UseInterceptors`, and `RESTAPIEntityController` does so for the entity controllers.
@@ -161,6 +176,7 @@
   - BREAKING: The `API_MODULE_AUTHORIZATION_SERVICE` token moved to the `Constants` of `@node-c/api-common`, and the `AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE` token moved there as `API_MODULE_AUTHENTICATION_MANAGER_SERVICE`, because `APIAuthorizationService` of `@node-c/api-common` injects both tokens. `AUTHORIZATION_MIDDLEWARE_TOKEN_MANAGER_SERVICE` stays in `@node-c/api-http`.
   - The utils follow the `common/utils/<name>/<name>.method.ts` layout of `@node-c/core`, and the exception filter's file is `filters/http.filters.exception.ts`, instead of `filters/http.filtes.exception.ts`. The package index exports the same names, so only deep imports of the old `dist` paths need a change.
   - BREAKING: `HTTPAPIModule` no longer registers a `ValidationPipe` as `APP_PIPE`. Nest applied that pipe to every transport of the app, and not only to the HTTP routes. `RESTAPIEntityController` applies `UpdatableValidationPipe` with `@UsePipes`, and an HTTP controller that doesn't extend it must add `@UsePipes(UpdatableValidationPipe)` itself to keep validating its DTOs.
+  - `HTTPAPIModule` sets the extended query parser of Express, makes `req.query` writable, and answers the client errors of the HTTP server (for example a 431 for headers that are too large) when the module initializes. Before, `NodeCApp` in `@node-c/core` did this for every network app.
 - `packages/api-rest`
   - BREAKING: The routes of `RESTAPIEntityControllerWithoutDto` and `RESTAPIEntityController` take the body or the query, and then the request (`@Req() req`). They pass the private options that the new protected `getPrivateOptions(req)` builds to the domain service: the `requestId` of pino-http, the `userId` of `req.locals`, and the `source`, which is `system` for the requests with an API key and `user` for the rest. A subclass that overrides a route passes `req` on to `super`.
   - The default routes of `RESTAPIEntityController` pass their extra arguments on without the `args || []` fallback.
@@ -169,6 +185,7 @@
   - BREAKING: The DTOs, `DefaultDtos`, the body and options types, `UpdatableValidationPipe` and the DTO transformers moved to `@node-c/api-common`, and `@node-c/api-rest` exports only the controllers.
   - BREAKING: The controllers extend `APIEntityBase` of `@node-c/api-common`. `checkRoute`, `inUseDefaultRoutes` and `allDefaultRoutes` are now `checkMethod`, `inUseDefaultMethods` and `allDefaultMethods`, and `allDefaultMethods` no longer lists `count`. Removed the protected `refreshDefaultRoutes`, because nothing called it with new routes. The constructor of `APIEntityBase` stores the enabled methods. The protected `processNestedValidations` and the `validationPipe` property moved to `APIEntityBase`.
   - BREAKING: Removed `DefaultDomainEntityService`. The controllers' `EntityDomainService` type parameter extends `DomainEntityService` directly, and `RESTAPIEntityController` passes all four type parameters to `RESTAPIEntityControllerWithoutDto`.
+  - `RESTAPIEntityControllerWithoutDto` converts the boolean options of the `find` and `findOne` query strings, such as `findAll` and `individualSearch`, from `'true'` and `'false'` to booleans before it calls the domain service.
 - `packages/domain-iam`
   - BREAKING: `IAMAuthenticationService` is abstract, and its `complete`, `getUserAuthenticationConfig` and `initiate` methods are abstract, instead of throwing a "not implemented" error.
   - BREAKING: `IAMMFAService` is abstract, with abstract `complete` and `initiate` methods.
@@ -194,6 +211,13 @@
   - Added the `purgeOldFromData` option to the IAM domain module config. It is `true` when it isn't set, which keeps the earlier behavior: a login or a renewal deletes the user's other stored tokens of each issued type, so a user can have only one session at a time. With `purgeOldFromData: false`, a user can be logged in on several devices at once. Two logins of a user in the same second sign the same token, so `IAMTokenManagerService.create` saves a token with `onConflict: DataSaveOnConflict.Update`, and the second login updates the stored token instead of failing. `IAMAuthorizationService.authorizeBearer` no longer forces `purgeStoreOnRenew`.
   - With `purgeOldFromData: false`, a renewal deletes only the access token, the refresh token and the id token that it replaces, so each refresh token works for one renewal. The id token is deleted after the new one is created, because the creation compares the content of the two. A new id token deletes the user's other id tokens only when its content differs from the user's last stored id token, without its `accessToken` field. Before, every login and renewal deleted them. The user's data is read from the last stored id token. BREAKING: the tokens domain service of an IAM module must enable `find`, which reads the user's stored id tokens.
   - Fixed the renewal of access tokens, which put the old refresh token into the new access token. The next renewal with the new refresh token failed, because the refresh token didn't match the one in the access token. The renewal now issues the refresh token first and puts it into the new access token, as the login does. The refresh token no longer contains the access token.
+  - `IAMAuthenticationOAuth2Service` implements `refreshExternalAccessToken`. It sends a `refresh_token` grant to the `accessTokenGrantUrl` of the auth service, and returns the provider's new access and refresh tokens, or an error when the grant fails. The grant types come from the new `IAMAuthenticationOAuth2GrantType` enum.
+  - When the renewal of an external access token fails, `IAMTokenManagerService` deletes the access token and the refresh token from the token store before it throws, because both carry external tokens that the provider no longer accepts.
+  - Fixed the renewal of an expired external access token, which went ahead even when the internal refresh token was invalid, expired or missing from the token store. The renewal now stops with the error of the refresh token check.
+  - BREAKING: The protected `IAMTokenManagerService.verify` takes only the token and the secret. `verifyAccessToken` verifies the external token itself, when `processExternalTokensOnVerify` is set for its auth service, and `TokenManagerVerifyResult` no longer has `externalTokenData`.
+  - Removed the `complete` and `initiate` overrides of `IAMAuthenticationPassthroughConsumerService`, which only called the base class.
+- `packages/domain-iam-okta`
+  - `IAMAuthenticationOktaService` inherits `refreshExternalAccessToken` from `IAMAuthenticationOAuth2Service`, so the Okta tokens are renewed with Okta's refresh token. Before, the method threw a "not implemented" error.
 
 # 1.0.0-beta9
 - Common

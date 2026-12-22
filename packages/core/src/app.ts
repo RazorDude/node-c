@@ -1,11 +1,6 @@
 /* oxlint-disable eslint/no-console -- No other logging method at startup. */
 
-import {
-  DynamicModule,
-  HttpStatus,
-  INestApplication,
-  Type
-} from '@nestjs/common';
+import { DynamicModule, INestApplication, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import {
@@ -14,9 +9,6 @@ import {
 } from './common/configProvider/configProvider.definitions.js';
 import { ConfigProviderService } from './common/configProvider/configProvider.service.js';
 import { LoggerService } from './common/logger/logger.service.js';
-
-// not included in Nest's HttpStatus enum
-const HTTP_STATUS_REQUEST_HEADER_FIELDS_TOO_LARGE = 431;
 
 export interface NodeCAppAPIModuleOptions {
   apiModuleName: string;
@@ -84,7 +76,6 @@ export class NodeCApp {
     return undefined;
   }
 
-  // TODO: start each server in a different process
   static async start(
     appModules: (DynamicModule | Type)[],
     options?: NodeCAppStartOptions
@@ -144,7 +135,6 @@ export class NodeCApp {
         console.info(
           `[Node-C]: Created a network app for module no ${i} (API module name "${apiModuleName}").`
         );
-        // TODO: starting the network app will potentially cause problems, so we can't rely on the config being loaded after the app
         if (!config) {
           config = app.get(ConfigProviderService).config;
         }
@@ -165,12 +155,12 @@ export class NodeCApp {
           );
           continue;
         }
-        await NodeCApp.startListeners({
-          ...listenerConfig,
-          apiModuleName,
-          app,
-          index: i
-        });
+        const { hostname, port } = listenerConfig;
+        console.info(`[Node-C][${i}/${apiModuleName}]: Starting listeners...`);
+        await app.listen(port, hostname);
+        console.info(
+          `[NODE-C][${i}/${apiModuleName}] Server listening at ${hostname}:${port}.`
+        );
       }
     } catch (error) {
       // the lifecycle hooks may have run already, so the apps must close to release the connections that they opened
@@ -190,89 +180,5 @@ export class NodeCApp {
       throw error;
     }
     return apps;
-  }
-
-  protected static async startListeners(data: {
-    apiModuleName: string;
-    app: INestApplication;
-    hostname: string;
-    index: string;
-    port: number | string;
-  }): Promise<void> {
-    const { apiModuleName, app, hostname, index, port } = data;
-    console.info(`[Node-C][${index}/${apiModuleName}]: Starting listeners...`);
-    // TODO: move the following app.set and app.use to the http module
-    // fix the problem where query is immutable in expressjs v5+
-    (app as unknown as { set: (...args: unknown[]) => void }).set(
-      'query parser',
-      'extended'
-    );
-    app.use((req: { query: unknown }, _res: unknown, next: () => void) => {
-      Object.defineProperty(req, 'query', {
-        ...Object.getOwnPropertyDescriptor(req, 'query'),
-        value: req.query,
-        writable: true
-      });
-      next();
-    });
-    // handle client errors so that we don't wonder what happenhd and why we're getting 400 or 431 without a body
-    app.getHttpServer().on(
-      'clientError',
-      (
-        err:
-          | {
-              code?: string;
-              message?: string;
-              rawPacket?: Buffer;
-              reason?: string;
-            }
-          | undefined,
-        socket: {
-          destroy: () => void;
-          end: (message: string) => void;
-          writable: boolean;
-        }
-      ) => {
-        app.get(LoggerService).error({
-          errorCode: err?.code,
-          errorReason: err?.reason ?? err?.message,
-          errorType: 'clientError'
-          // won't be logging this for now, cause we could have auth headers and other unsanitize things here
-          // rawPacket: err?.rawPacket?.toString()
-        });
-        // the client has already disconnected - nothing to respond to
-        if (err?.code === 'ECONNRESET' || !socket.writable) {
-          socket.destroy();
-          return;
-        }
-        let statusCode: number;
-        let statusText: string;
-        if (err?.code === 'HPE_HEADER_OVERFLOW') {
-          statusCode = HTTP_STATUS_REQUEST_HEADER_FIELDS_TOO_LARGE;
-          statusText = 'Request Header Fields Too Large';
-        } else {
-          statusCode = HttpStatus.BAD_REQUEST;
-          statusText = 'Bad Request';
-        }
-        // don't include the rawPacket in the response, as it may contain credentials
-        const body = JSON.stringify({
-          error: statusText,
-          message: err?.code,
-          statusCode
-        });
-        socket.end(
-          `HTTP/1.1 ${statusCode} ${statusText}\r\n` +
-            'Content-Type: application/json; charset=utf-8\r\n' +
-            `Content-Length: ${Buffer.byteLength(body)}\r\n` +
-            'Connection: close\r\n' +
-            '\r\n' +
-            body
-        );
-      }
-    );
-    await app.listen(port, hostname);
-    console.info(
-      `[NODE-C][${index}/${apiModuleName}] Server listening at ${hostname}:${port}.`
-    );
   }
 }

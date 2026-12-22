@@ -15,7 +15,6 @@ import {
   IAMMFAInitiateResult
 } from './iam.mfa.definitions.js';
 
-// TODO: local MFA implementation
 export abstract class IAMMFAService<
   CompleteContext extends object,
   InitiateContext extends object = object

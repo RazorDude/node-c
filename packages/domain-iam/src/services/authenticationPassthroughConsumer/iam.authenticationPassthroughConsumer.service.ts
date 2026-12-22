@@ -8,13 +8,7 @@ import ld from 'lodash';
 import { IAMAuthenticationConsumerService } from '../authenticationConsumer/iam.authenticationConsumer.service.js';
 
 import {
-  IAMAuthenticationPassthroughConsumerCompleteData,
-  IAMAuthenticationPassthroughConsumerCompleteOptions,
-  IAMAuthenticationPassthroughConsumerCompleteResult,
   IAMAuthenticationPassthroughConsumerGetUserAuthenticationConfigResult,
-  IAMAuthenticationPassthroughConsumerInitiateData,
-  IAMAuthenticationPassthroughConsumerInitiateOptions,
-  IAMAuthenticationPassthroughConsumerInitiateResult,
   IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenData,
   IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenResult
 } from './iam.authenticationPassthroughConsumer.definitions.js';
@@ -28,13 +22,6 @@ export abstract class IAMAuthenticationPassthroughConsumerService<
   CompleteContext extends object,
   InitiateContext extends object
 > extends IAMAuthenticationConsumerService<CompleteContext, InitiateContext> {
-  async complete(
-    data: IAMAuthenticationPassthroughConsumerCompleteData,
-    options: IAMAuthenticationPassthroughConsumerCompleteOptions<CompleteContext>
-  ): Promise<IAMAuthenticationPassthroughConsumerCompleteResult> {
-    return await super.complete(data, options);
-  }
-
   /**
    * This config is intended for use by the consumer environment.
    *
@@ -71,13 +58,6 @@ export abstract class IAMAuthenticationPassthroughConsumerService<
         }
       };
     return ld.merge(defaultConfig, steps);
-  }
-
-  async initiate(
-    data: IAMAuthenticationPassthroughConsumerInitiateData,
-    options: IAMAuthenticationPassthroughConsumerInitiateOptions<InitiateContext>
-  ): Promise<IAMAuthenticationPassthroughConsumerInitiateResult> {
-    return await super.initiate(data, options);
   }
 
   // abstract, since the external access tokens come from the consumer, not from the provider that the parent class calls

@@ -1,4 +1,4 @@
-import { HttpStatus, Inject } from '@nestjs/common';
+import { Inject } from '@nestjs/common';
 
 import {
   AppConfigCommonDataRDB,
@@ -40,7 +40,6 @@ import {
   FindOnePrivateOptions,
   FindOptions,
   FindPrivateOptions,
-  PostgresErrorCode,
   ProcessManyToManyColumnSettingsItem,
   RDBEntityServiceManyToManyData,
   RDBEntityServiceManyToManyRelation,
@@ -49,10 +48,7 @@ import {
   UpdatePrivateOptions
 } from './rdb.entity.service.definitions.js';
 
-// TODO: enforce select to be always set to the primary key for the count method
-// TODO: support update of multiple items in the update method
-// TODO: bulkUpdate and bulkUpsert methods
-export class RDBEntityService<
+export abstract class RDBEntityService<
   Entity extends GenericObject<unknown>,
   Data extends DataDefaultData<Entity> = DataDefaultData<Entity>
 > extends DataEntityService<Entity> {
@@ -60,6 +56,8 @@ export class RDBEntityService<
   protected columnAliases: Record<string, string>;
   protected columNames: string[];
   protected deletedColumnName?: string;
+  @Inject(Constants.RDB_ENTITY_MANAGER)
+  protected entityManager: RDBEntityManager;
   protected manyToManyRelations?: Record<
     string,
     RDBEntityServiceManyToManyRelation
@@ -68,21 +66,6 @@ export class RDBEntityService<
   @Inject(SQLQueryBuilderService)
   protected qb: SQLQueryBuilderService;
   protected relationItems: RDBEntityServiceRelationItem[];
-
-  static handledErrorCodes = new Set([
-    'ER_DUP_ENTRY',
-    'ER_NO_DEFAULT_FOR_FIELD',
-    'ER_NO_REFERENCED_ROW',
-    'ER_NO_REFERENCED_ROW_2',
-    'SQLITE_CONSTRAINT',
-    // better-sqlite3 reports the extended result codes
-    'SQLITE_CONSTRAINT_CHECK',
-    'SQLITE_CONSTRAINT_FOREIGNKEY',
-    'SQLITE_CONSTRAINT_NOTNULL',
-    'SQLITE_CONSTRAINT_PRIMARYKEY',
-    'SQLITE_CONSTRAINT_UNIQUE',
-    PostgresErrorCode.UniqueViolation
-  ]);
 
   // the relation column aliases come from the config, which the property injection sets after the constructor
   protected get fieldAliases(): Record<string, string> | undefined {
@@ -204,7 +187,7 @@ export class RDBEntityService<
       }
     }
     if (!transactionManager && (forceTransaction || hasRelationData)) {
-      return this.repository.manager.transaction((tm) => {
+      return this.entityManager.transaction((tm) => {
         return this.bulkCreate(
           data,
           { ...actualOptions, transactionManager: tm },
@@ -249,7 +232,7 @@ export class RDBEntityService<
     } = options;
     const actualPrivateOptions = privateOptions || {};
     if (!transactionManager && forceTransaction) {
-      return this.repository.manager.transaction((tm) => {
+      return this.entityManager.transaction((tm) => {
         return this.count(
           { ...options, transactionManager: tm },
           actualPrivateOptions
@@ -294,7 +277,7 @@ export class RDBEntityService<
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
-      entityManager: this.repository.manager,
+      entityManager: this.entityManager,
       include,
       throwErrorOnForbiddenInclude: true,
       where,
@@ -317,7 +300,7 @@ export class RDBEntityService<
       relationData
     } = this.extractManyToManyData(data);
     if (!transactionManager && (forceTransaction || hasRelationData)) {
-      return this.repository.manager.transaction((tm) => {
+      return this.entityManager.transaction((tm) => {
         return this.create(
           data,
           { ...actualOptions, transactionManager: tm },
@@ -343,7 +326,6 @@ export class RDBEntityService<
     return saveResult;
   }
 
-  // TODO: functionality for preventing delete while certain relations exist
   async delete(
     options: DeleteOptions,
     privateOptions?: DeletePrivateOptions
@@ -357,7 +339,7 @@ export class RDBEntityService<
     } = options;
     const actualPrivateOptions = privateOptions || {};
     if (!transactionManager && forceTransaction) {
-      return this.repository.manager.transaction((tm) => {
+      return this.entityManager.transaction((tm) => {
         return this.delete(
           { ...options, transactionManager: tm },
           actualPrivateOptions
@@ -425,7 +407,7 @@ export class RDBEntityService<
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
-      entityManager: this.repository.manager,
+      entityManager: this.entityManager,
       throwErrorOnForbiddenInclude: true,
       where
     });
@@ -462,7 +444,7 @@ export class RDBEntityService<
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
-      entityManager: this.repository.manager,
+      entityManager: this.entityManager,
       throwErrorOnForbiddenInclude: true,
       where,
       withDeleted
@@ -538,14 +520,14 @@ export class RDBEntityService<
       forceTransaction,
       page: optPage,
       perPage: optPerPage,
-      findAll: optFindAll,
+      findAll,
       include: optRelations,
       orderBy: optOrderBy,
       transactionManager
     } = options;
     const actualPrivateOptions = privateOptions || {};
     if (!transactionManager && forceTransaction) {
-      return this.repository.manager.transaction((tm) => {
+      return this.entityManager.transaction((tm) => {
         return this.find(
           { ...options, transactionManager: tm },
           actualPrivateOptions
@@ -559,7 +541,6 @@ export class RDBEntityService<
     const perPage = optPerPage
       ? Number.parseInt(optPerPage as unknown as string, 10)
       : Constants.DEFAULT_PER_PAGE; // same as above - must be a number
-    const findAll = optFindAll === true || (optFindAll as unknown) === 'true';
     const findResults: DataFindResults<Entity> = {
       page: 1,
       perPage: 0,
@@ -582,7 +563,7 @@ export class RDBEntityService<
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
-      entityManager: this.repository.manager,
+      entityManager: this.entityManager,
       include,
       orderBy,
       select: options.select,
@@ -614,7 +595,6 @@ export class RDBEntityService<
     return findResults;
   }
 
-  // TODO: requirePrimaryKeys
   // the items are found before the update, since it can change the fields of the filters
   protected async findItemsToUpdate(data: {
     findOptions: FindOptions;
@@ -675,7 +655,7 @@ export class RDBEntityService<
     } = options;
     const actualPrivateOptions = privateOptions || {};
     if (!transactionManager && forceTransaction) {
-      return this.repository.manager.transaction((tm) => {
+      return this.entityManager.transaction((tm) => {
         return this.findOne(
           { ...options, transactionManager: tm },
           actualPrivateOptions
@@ -707,7 +687,7 @@ export class RDBEntityService<
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
-      entityManager: this.repository.manager,
+      entityManager: this.entityManager,
       include,
       orderBy,
       select: options.select,
@@ -807,7 +787,7 @@ export class RDBEntityService<
     for (const relationItemName in relations) {
       const { propertyName: relationName, type } = relations[relationItemName];
       const { columns = [], relations: innerRelations = [] } =
-        this.repository.manager.getRepository(type).metadata;
+        this.entityManager.getRepository(type).metadata;
       const relationPath = `${pathPrefix}${relationName}`;
       for (const columnData of columns) {
         const { databaseName, propertyName } = columnData;
@@ -905,33 +885,10 @@ export class RDBEntityService<
   }
 
   /*
-   * Converts the known DB errors (see handledErrorCodes) into ApplicationErrors with status 400.
-   * Any other error is returned as is. The result is meant to be thrown by the caller.
+   * Converts the errors of the DB driver into the errors that the service throws. The result is meant to be thrown by
+   * the caller.
    */
-  protected processDBError(e: unknown): unknown {
-    const error = e as Record<string, unknown>;
-    const errorMessage = (error.message as string) || '';
-    if (!RDBEntityService.handledErrorCodes.has(`${String(error.code)}`)) {
-      return e;
-    }
-    // TODO: move this functionality out of here and make this abstract
-    if (error.code === PostgresErrorCode.UniqueViolation) {
-      const extractVariableName = new RegExp(/^Key \((.*)\)=(.*)$/gu);
-      const result = extractVariableName.exec(errorMessage);
-      return new ApplicationError(
-        `${String(error.table)}: ${result ? result[1] : 'a column value you have provided'} needs to be unique`,
-        { cause: e, statusCode: HttpStatus.BAD_REQUEST }
-      );
-    }
-    // yes, I am a grammer n*zi :)
-    return new ApplicationError(
-      `[RBDEntityService][${String(error.code)}]: ${errorMessage}${errorMessage.endsWith('.') ? '' : '.'}`,
-      {
-        cause: e,
-        statusCode: HttpStatus.BAD_REQUEST
-      }
-    );
-  }
+  protected abstract processDBError(e: unknown): unknown;
 
   protected async processManyToMany<RelationItemsData>(
     data: {
@@ -1052,7 +1009,7 @@ export class RDBEntityService<
   //   const { transactionManager } = actualOptions;
   //   // the transaction here is also mandatory
   //   if (!transactionManager) {
-  //     return this.repository.manager.transaction(tm => {
+  //     return this.entityManager.transaction(tm => {
   //       return this.processOneToMany(data, { ...actualOptions, transactionManager: tm });
   //     }) as Promise<void>;
   //   }
@@ -1145,7 +1102,7 @@ export class RDBEntityService<
   async transaction<Result>(
     run: (transactionManager: RDBEntityManager) => Promise<Result>
   ): Promise<Result> {
-    return await this.repository.manager.transaction(run);
+    return await this.entityManager.transaction(run);
   }
 
   async update(
@@ -1167,7 +1124,7 @@ export class RDBEntityService<
       relationData
     } = this.extractManyToManyData(data);
     if (!transactionManager && (forceTransaction || hasRelationData)) {
-      return this.repository.manager.transaction((tm) => {
+      return this.entityManager.transaction((tm) => {
         return this.update(
           data,
           { ...options, transactionManager: tm },

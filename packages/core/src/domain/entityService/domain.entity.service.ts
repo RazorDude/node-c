@@ -40,7 +40,6 @@ import {
   DomainUpdateResult
 } from './domain.entity.service.definitions.js';
 
-// TODO: privateOptionsOverrides by service
 export class DomainEntityService<
   Entity,
   EntityService extends DataEntityService<Entity, DataEntityServiceData>,

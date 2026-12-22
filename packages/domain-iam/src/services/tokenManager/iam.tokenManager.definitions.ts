@@ -1,9 +1,6 @@
 import { DomainCreateOptions } from '@node-c/core';
 
-import {
-  IAMAuthenticationType,
-  IAMAuthenticationVerifyExternalAccessTokenResult
-} from '../authentication/iam.authentication.definitions.js';
+import { IAMAuthenticationType } from '../authentication/iam.authentication.definitions.js';
 
 export interface BaseTokenEntityFields {
   externalToken?: string;
@@ -42,7 +39,6 @@ export type TokenManagerCreateOptions = {
 
 export interface TokenManagerVerifyResult<TokenEntityFields> {
   content?: DecodedTokenContent<TokenEntityFields>;
-  externalTokenData?: IAMAuthenticationVerifyExternalAccessTokenResult;
   error?: unknown;
 }
 
