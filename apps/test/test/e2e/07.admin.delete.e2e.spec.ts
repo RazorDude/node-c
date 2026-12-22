@@ -978,6 +978,61 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       dataPreDeleteBody.result.items
     );
   });
+  it('should delete a course in the DB and the cache, and return the original items only for the services that ask for them', async () => {
+    const headers = {
+      authorization: `Bearer ${adminAccessToken}`,
+      'content-type': 'application/json'
+    };
+    const createResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        body: JSON.stringify({
+          data: { courseTypeId: 2, name: 'Test multi-service delete course' }
+        }),
+        headers,
+        method: HttpMethod.POST
+      }
+    );
+    expect(createResponse.status).toEqual(HttpStatus.CREATED);
+    const { result: createdCourse } = await createResponse.json();
+    const createInCacheResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        body: JSON.stringify({
+          data: {
+            courseTypeId: createdCourse.courseTypeId,
+            id: createdCourse.id,
+            name: createdCourse.name
+          },
+          dataServices: ['cache']
+        }),
+        headers,
+        method: HttpMethod.POST
+      }
+    );
+    expect(createInCacheResponse.status).toEqual(HttpStatus.CREATED);
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        body: JSON.stringify({
+          dataServices: ['main', 'cache'],
+          filters: { id: createdCourse.id },
+          optionsOverridesByService: { cache: { returnOriginalItems: false } },
+          returnOriginalItems: true
+        }),
+        headers,
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.count).toEqual(1);
+    expect(responseBody.result.originalItems[0].id).toEqual(createdCourse.id);
+    expect(responseBody.resultsByService.cache.count).toEqual(1);
+    expect(responseBody.resultsByService.cache).not.toHaveProperty(
+      'originalItems'
+    );
+  });
   it('should throw an error when deleting a bookmark from a stored value without an array at the nested object container path', async () => {
     const storedValue = {
       library: { bookmarks: { courseId: 1, userId: nonArrayUserId } }

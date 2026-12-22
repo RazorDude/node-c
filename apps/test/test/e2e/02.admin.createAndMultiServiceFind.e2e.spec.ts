@@ -7,6 +7,8 @@ import { HttpMethod } from '@node-c/core';
 import { type Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { Constants } from '../../src/common/definitions/common.constants.js';
+
 import {
   TestCourse,
   TestCourseBookmark,
@@ -1504,6 +1506,29 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
         storedValue
       );
     }
+  });
+  it('should throw an error on an attempt to create a bookmark without the value of its non-generated primary key', async () => {
+    const { body, status } = await requestCourseBookmarks<{ error: string }>(
+      adminAccessToken,
+      { body: { data: { courseId: 1 } }, method: HttpMethod.POST, path: '' }
+    );
+    expect(status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(body.error).toEqual(
+      '[RedisEntityRepositoryServicecourseLibrary][Validation Error]: A value is required for non-generated PK column userId'
+    );
+  });
+  it('should throw an error when the hashmap store rejects the write of a bookmark', async () => {
+    const backupKey = `${Constants.DATA_CACHE_HASHMAP_STORE_KEY}-backup`;
+    // the rename keeps the TTLs of the hash fields, which the later cases check
+    await client.rename(Constants.DATA_CACHE_HASHMAP_STORE_KEY, backupKey);
+    await client.set(Constants.DATA_CACHE_HASHMAP_STORE_KEY, 'notAHashmap');
+    const { status } = await requestCourseBookmarks(adminAccessToken, {
+      body: { data: { courseId: 1, userId } },
+      method: HttpMethod.POST,
+      path: ''
+    });
+    await client.rename(backupKey, Constants.DATA_CACHE_HASHMAP_STORE_KEY);
+    expect(status).toBeGreaterThanOrEqual(HttpStatus.BAD_REQUEST);
   });
   it('should create courses one by one in the Redis cluster and sentinel modules', async () => {
     for (const moduleCase of REDIS_TOPOLOGY_MODULE_CASES) {

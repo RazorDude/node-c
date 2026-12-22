@@ -68,12 +68,14 @@
   - Fixed the teardown of the e2e tests, which never stopped the apps on ports 2061 and 2051 because of a broken regular expression. The teardown now sends SIGINT once to each process, even when the process listens on several ports, because a second signal stopped it before V8 wrote its coverage data.
   - The token endpoint of the auth mock accepts the `refresh_token` grant. Its refresh tokens are signed, so that it can read their user without storing them, and the `refreshTokenLengthInBytes` setting is removed.
   - Removed the unused `updatePassword` method of `DataDBUsersService`.
-  - Added e2e tests for the renewal of Okta's expired access token, for a failed renewal that deletes the stored tokens, for filters on the aliased fields of relations, for the cache finds and updates that don't match all filters, and the new spec `14.admin.edgeCases` for edge cases of the data packages.
+  - Added e2e tests for the renewal of Okta's expired access token, for a failed renewal that deletes the stored tokens, for filters on the aliased fields of relations, for the cache finds and updates that don't match all filters, and for edge cases of the data packages and the token store in the `01`, `02` and `07` specs.
+  - The app depends on Express 5 instead of Express 4, which `@nestjs/platform-express` already ran.
   - Removed the TODO comments from the code. The ones that describe future work are in `tmp/todo.md`.
   - Added the `pg` dependency, for the Postgres data module of the e2e tests.
 - `apps/first-steps`
   - `main.ts` passes the app module class to `NodeCApp.start` without a cast, and starts the app with `async`/`await` and `try`/`catch`, without a promise chain.
   - The tasks entity schema is now `DataDBTaskEntitySchema`, instead of `DataDBTaskEntity`.
+  - The app depends on Express 5 instead of Express 4.
 - `packages/core`
   - BREAKING: `httpRequest` sends its requests with the global `fetch` of Node.js instead of axios, and the package no longer depends on `axios`:
     - The new `requestInit` option takes the extra `fetch` options and replaces `axiosConfig`.
@@ -176,7 +178,8 @@
   - BREAKING: The `API_MODULE_AUTHORIZATION_SERVICE` token moved to the `Constants` of `@node-c/api-common`, and the `AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE` token moved there as `API_MODULE_AUTHENTICATION_MANAGER_SERVICE`, because `APIAuthorizationService` of `@node-c/api-common` injects both tokens. `AUTHORIZATION_MIDDLEWARE_TOKEN_MANAGER_SERVICE` stays in `@node-c/api-http`.
   - The utils follow the `common/utils/<name>/<name>.method.ts` layout of `@node-c/core`, and the exception filter's file is `filters/http.filters.exception.ts`, instead of `filters/http.filtes.exception.ts`. The package index exports the same names, so only deep imports of the old `dist` paths need a change.
   - BREAKING: `HTTPAPIModule` no longer registers a `ValidationPipe` as `APP_PIPE`. Nest applied that pipe to every transport of the app, and not only to the HTTP routes. `RESTAPIEntityController` applies `UpdatableValidationPipe` with `@UsePipes`, and an HTTP controller that doesn't extend it must add `@UsePipes(UpdatableValidationPipe)` itself to keep validating its DTOs.
-  - `HTTPAPIModule` sets the extended query parser of Express, makes `req.query` writable, and answers the client errors of the HTTP server (for example a 431 for headers that are too large) when the module initializes. Before, `NodeCApp` in `@node-c/core` did this for every network app.
+  - `HTTPAPIModule` sets the extended query parser of Express when the module initializes, and applies the new `HTTPQueryMiddleware` before the body parsers, which makes `req.query` writable, so that the writes of the access control interceptor stay. The module also provides the new `HTTPClientErrorListener`, which answers the client errors of the HTTP server, for example with a 431 for headers that are too large. Before, `NodeCApp` in `@node-c/core` did all of this for every network app.
+  - BREAKING: The package depends on Express 5 instead of Express 4. `@nestjs/platform-express` already ran Express 5, so only the body parsers that `HTTPAPIModule` applies change. They leave `req.body` undefined for a request without a body that they parse, instead of setting it to `{}`.
 - `packages/api-rest`
   - BREAKING: Removed `RESTAPIEntityControllerWithoutDto`. Its routes, `checkMethod` and `getPrivateOptions` moved into `RESTAPIEntityController`, which is now the only controller class of the package. Each route checks that its method is enabled before it validates the input, so a disabled route returns 404 even for an invalid body or query.
   - BREAKING: The routes of `RESTAPIEntityController` take the body or the query, and then the request (`@Req() req`). They pass the private options that the new protected `getPrivateOptions(req)` builds to the domain service: the `requestId` of pino-http, the `userId` of `req.locals`, and the `source`, which is `system` for the requests with an API key and `user` for the rest. A subclass that overrides a route passes `req` on to `super`.

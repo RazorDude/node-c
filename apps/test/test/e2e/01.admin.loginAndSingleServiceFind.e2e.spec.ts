@@ -450,6 +450,29 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
+  it("should return an error with status 401 when an expired access token's stored tokens aren't a list", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const client = await connectToCacheAuth();
+    await client.set(
+      'store-cache-auth:token:999911:access',
+      JSON.stringify({ token: 'notAList' }),
+      'EX',
+      60
+    );
+    const accessToken = signTestToken(
+      { data: { userId: 999911 }, exp: now - 60, iat: now - 120, iss },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    await client.del('store-cache-auth:token:999911:access');
+    await client.quit();
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
   it("should return an error with status 401 when the access token's external token has expired and the refresh token has no external refresh token", async () => {
     const envVars = await readEndToEndTestsEnv();
     const { iss } = decodeTokenPayload(adminAccessToken);
@@ -2309,6 +2332,17 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
+  });
+  it('should throw a forbidden relation error on an attempt to select a field of a relation without any includes', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?select[]=id&select[]=courseType.name`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      '[SQLQueryBuilder][course]: Forbidden include item course.courseType.'
+    );
   });
   it('should throw a forbidden relation error on an attempt to find courses in the DB (select on a relation field - deep, include not added at lvl 2)', async () => {
     const response = await fetch(

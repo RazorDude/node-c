@@ -4,7 +4,7 @@ import {
   MiddlewareConsumer,
   ModuleMetadata
 } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
 
 import { APIAuthorizationService } from '@node-c/api-common';
 import { ConfigProviderService, loadDynamicModules } from '@node-c/core';
@@ -15,18 +15,23 @@ import express, { Response } from 'express';
 import { Constants } from '../common/definitions/common.constants.js';
 import { RequestWithLocals } from '../common/definitions/common.definitions.js';
 import { HttpExceptionFilter } from '../filters/http.filters.exception.js';
+import { HTTPClientErrorListener } from '../listeners/http.listeners.clientError.js';
 import { HTTPAuthorizationMiddleware } from '../middlewares/http.middlewares.authorization.js';
 import { HTTPCORSMiddleware } from '../middlewares/http.middlewares.cors.js';
+import { HTTPQueryMiddleware } from '../middlewares/http.middlewares.query.js';
 import { HTTPRequestLoggingMiddleware } from '../middlewares/http.middlewares.requestLogging.js';
 import { HTTPAPIModuleOptions } from './http.api.module.definitions.js';
 
 export class HTTPAPIModule {
   @Inject(ConfigProviderService)
   protected configProvider: ConfigProviderService;
+  @Inject(HttpAdapterHost)
+  protected httpAdapterHost: HttpAdapterHost;
   @Inject(Constants.API_MODULE_NAME)
   protected moduleName: string;
 
   configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(HTTPQueryMiddleware).forRoutes('*');
     consumer
       .apply(
         express.urlencoded({
@@ -42,6 +47,13 @@ export class HTTPAPIModule {
     consumer.apply(HTTPRequestLoggingMiddleware).forRoutes('*');
     consumer.apply(HTTPCORSMiddleware).forRoutes('*');
     consumer.apply(HTTPAuthorizationMiddleware).forRoutes('*');
+  }
+
+  // the filters of the query string are nested objects, which the default parser of Express 5 doesn't read
+  onModuleInit(): void {
+    this.httpAdapterHost.httpAdapter
+      .getInstance()
+      .set('query parser', 'extended');
   }
 
   static rawBodyBuffer(
@@ -73,6 +85,7 @@ export class HTTPAPIModule {
           useClass: HttpExceptionFilter
         },
         APIAuthorizationService,
+        HTTPClientErrorListener,
         ...(options.providers || []),
         ...(services || [])
       ],

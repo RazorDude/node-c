@@ -2,18 +2,6 @@ import { ModuleMetadata } from '@nestjs/common';
 
 import { GenericObject } from '@node-c/core';
 
-export interface HTTPAPIModuleClientError {
-  code?: string;
-  message?: string;
-  rawPacket?: Buffer;
-  reason?: string;
-}
-
-export enum HTTPAPIModuleClientErrorCode {
-  ConnectionReset = 'ECONNRESET',
-  HeaderOverflow = 'HPE_HEADER_OVERFLOW'
-}
-
 export interface HTTPAPIModuleOptions {
   controllers?: ModuleMetadata['controllers'];
   exports?: ModuleMetadata['exports'];
