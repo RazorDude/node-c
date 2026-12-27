@@ -1,7 +1,10 @@
+import crypto from 'node:crypto';
+
 import { Inject } from '@nestjs/common';
 
 import {
   AppConfigDomainIAM,
+  AppConfigDomainIAMAuthenticationStep,
   ApplicationError,
   ConfigProviderService,
   Constants as CoreConstants,
@@ -20,7 +23,10 @@ import jwt from 'jsonwebtoken';
 import ld from 'lodash';
 
 import { Constants } from '../../common/definitions/common.constants.js';
-import { IAMAuthenticationType } from '../authentication/iam.authentication.definitions.js';
+import {
+  IAMAuthenticationRefreshExternalAccessTokenResult,
+  IAMAuthenticationType
+} from '../authentication/iam.authentication.definitions.js';
 import { IAMAuthenticationService } from '../authentication/iam.authentication.service.js';
 import { IAMAuthenticationOAuth2Service } from '../authenticationOAuth2/iam.authenticationOAuth2.service.js';
 import { IAMAuthenticationUserLocalService } from '../authenticationUserLocal/iam.authenticationUserLocal.service.js';
@@ -122,8 +128,10 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     options: TokenManagerCreateOptions
   ): Promise<DomainCreateResult<TokenEntity<TokenEntityFields>>> {
     const { configProvider, logger, moduleName } = this;
-    const { purgeOldFromData: purgeOldFromDataByDefault = true } =
-      configProvider.config.domain[moduleName] as AppConfigDomainIAM;
+    const {
+      jwtAudience = moduleName,
+      purgeOldFromData: purgeOldFromDataByDefault = true
+    } = configProvider.config.domain[moduleName] as AppConfigDomainIAM;
     const { type, ...tokenData } = data;
     const {
       expiresInMinutes,
@@ -146,7 +154,13 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     } else {
       token = await new Promise<string>((resolve, reject) => {
         jwt.sign(
-          { /*aud: moduleName,*/ data, iss: moduleName },
+          {
+            aud: jwtAudience,
+            data,
+            iss: moduleName,
+            // without a unique id, a token signed in the same second as the one that it replaces is identical to it
+            jti: crypto.randomUUIDv7()
+          },
           secret,
           signOptions,
           (err, signedToken) => {
@@ -190,7 +204,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
           sourceData: data
         });
       }
-      // two logins of a user in the same second sign the same token, which is then stored only once
+      // with useExternalTokenAsLocal, the token is the provider's, which can already be stored
       await tokensEntityService.create<{ onConflict: DataSaveOnConflict }>(
         objectToSave,
         { onConflict: DataSaveOnConflict.Update },
@@ -329,22 +343,22 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
       moduleName
     ] as AppConfigDomainIAM;
     const tokenPayload = content?.data;
-    const externalTokenAuthService = tokenPayload?.externalTokenAuthService;
+    const authServiceName = tokenPayload?.authService;
     if (
       !tokenPayload?.externalToken ||
-      !externalTokenAuthService ||
-      !authServiceSettings?.[externalTokenAuthService]
-        ?.processExternalTokensOnVerify
+      !authServiceName ||
+      !authServiceSettings?.[authServiceName]?.processExternalTokensOnVerify
     ) {
       return false;
     }
-    const authService = authServices[externalTokenAuthService];
-    if (!authService) {
+    if (!Object.hasOwn(authServices, authServiceName)) {
       throw new ApplicationError(
-        `[IAMTokenManagerService.verifyAccessToken]: Auth service ${externalTokenAuthService} not configured.`
+        `[IAMTokenManagerService.verifyAccessToken]: Auth service ${authServiceName} not configured.`
       );
     }
-    const { error } = await authService.verifyExternalAccessToken({
+    const { error } = await authServices[
+      authServiceName
+    ].verifyExternalAccessToken({
       accessToken: tokenPayload.externalToken
     });
     return Boolean(error);
@@ -471,7 +485,11 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     refreshToken?: string;
     refreshTokenContent?: DecodedTokenContent<object>;
     token: string;
-  }): Promise<{ externalAccessToken?: string; externalRefreshToken?: string }> {
+  }): Promise<{
+    externalAccessToken?: string;
+    externalRefreshToken?: string;
+    useReturnedTokensAsLocal?: boolean;
+  }> {
     const {
       content,
       errorMessageToLog,
@@ -480,22 +498,42 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
       refreshTokenContent,
       token
     } = data;
-    const externalTokenAuthService =
-      refreshTokenContent?.data?.externalTokenAuthService;
-    const authService =
-      externalTokenAuthService && this.authServices[externalTokenAuthService];
-    const accessToken = content.data?.externalToken;
-    const refreshToken = refreshTokenContent?.data?.externalToken;
-    if (!authService || !accessToken || !refreshToken) {
+    const authServiceName = content.data?.authService;
+    if (!authServiceName) {
       this.logger.error(errorMessageToLog);
       throw new ApplicationError('Expired access token.');
     }
-    const externalAccessTokenRenewalResult =
-      await authService.refreshExternalAccessToken({
-        accessToken,
-        refreshToken
-      });
-    if (externalAccessTokenRenewalResult.error) {
+    const authService = this.authServices[authServiceName];
+    const useReturnedTokensAsLocal =
+      authService.getUserAuthenticationConfig()[
+        AppConfigDomainIAMAuthenticationStep.Complete
+      ]?.useReturnedTokensAsLocal;
+    // the local tokens of an auth service that uses the provider's tokens as local are the external ones
+    const accessToken = useReturnedTokensAsLocal
+      ? token
+      : content.data?.externalToken;
+    const refreshToken = useReturnedTokensAsLocal
+      ? internalRefreshToken
+      : refreshTokenContent?.data?.externalToken;
+    if (!accessToken || !refreshToken) {
+      this.logger.error(errorMessageToLog);
+      throw new ApplicationError('Expired access token.');
+    }
+    let externalAccessTokenRenewalResult: IAMAuthenticationRefreshExternalAccessTokenResult =
+      {};
+    let renewalError: unknown;
+    // the consumer services throw when the provider app refuses the renewal, instead of returning an error
+    try {
+      externalAccessTokenRenewalResult =
+        await authService.refreshExternalAccessToken({
+          accessToken,
+          refreshToken
+        });
+      renewalError = externalAccessTokenRenewalResult.error;
+    } catch (err) {
+      renewalError = err;
+    }
+    if (renewalError) {
       // both tokens carry the external tokens that the provider no longer accepts
       if (identifierDataField) {
         await this.deleteStoredTokensByIdentifier({
@@ -511,15 +549,13 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
           });
         }
       }
-      this.logger.error(
-        errorMessageToLog,
-        externalAccessTokenRenewalResult.error
-      );
+      this.logger.error(renewalError, errorMessageToLog);
       throw new ApplicationError('Expired access token.');
     }
     return {
       externalAccessToken: externalAccessTokenRenewalResult.newAccessToken,
-      externalRefreshToken: externalAccessTokenRenewalResult.newRefreshToken
+      externalRefreshToken: externalAccessTokenRenewalResult.newRefreshToken,
+      useReturnedTokensAsLocal
     };
   }
 
@@ -620,27 +656,40 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
       ...refreshTokenContent?.data,
       type: TokenType.Refresh
     };
-    // renew the external access token, if enabled
-    if (externalRenewEnabled) {
-      const { externalAccessToken, externalRefreshToken } =
-        await this.renewExternalAccessToken({
-          content,
-          errorMessageToLog,
-          identifierDataField,
-          refreshToken,
-          refreshTokenContent,
-          token
-        });
+    const authServiceName = content.data?.authService;
+    let useExternalTokenAsLocal: boolean | undefined;
+    // tokens that are the provider's own can only be renewed by the provider, whichever of them expired
+    if (
+      externalRenewEnabled ||
+      (authServiceName &&
+        this.authServices[authServiceName].getUserAuthenticationConfig()[
+          AppConfigDomainIAMAuthenticationStep.Complete
+        ]?.useReturnedTokensAsLocal)
+    ) {
+      const {
+        externalAccessToken,
+        externalRefreshToken,
+        useReturnedTokensAsLocal
+      } = await this.renewExternalAccessToken({
+        content,
+        errorMessageToLog,
+        identifierDataField,
+        refreshToken,
+        refreshTokenContent,
+        token
+      });
       tokenData.externalToken = externalAccessToken;
       if (externalRefreshToken) {
         refreshTokenData.externalToken = externalRefreshToken;
       }
+      useExternalTokenAsLocal = useReturnedTokensAsLocal;
     }
     const createOptions = {
       expiresInMinutes: newAccessTokenExpiresInMinutes,
       identifierDataField,
       persist: persistNewToken,
-      purgeOldFromData: purgeStoreOnRenew
+      purgeOldFromData: purgeStoreOnRenew,
+      useExternalTokenAsLocal
     };
     // the refresh token comes first, because the new access token must carry the new refresh token, as at login
     const { result: refreshTokenResult } = await this.create(
@@ -688,14 +737,21 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     token: string,
     secret: string
   ): Promise<TokenManagerVerifyResult<TokenEntityFields>> {
+    const { configProvider, moduleName } = this;
+    const { jwtAcceptedAudiences = [], jwtAudience = moduleName } =
+      configProvider.config.domain[moduleName] as AppConfigDomainIAM;
+    const audience: [string, ...string[]] = [
+      jwtAudience,
+      ...jwtAcceptedAudiences
+    ];
     return new Promise<TokenManagerVerifyResult<TokenEntityFields>>(
       (resolve) => {
-        jwt.verify(token, secret, (err, decoded) => {
+        jwt.verify(token, secret, { audience }, (err, decoded) => {
           if (err) {
             jwt.verify(
               token,
               secret,
-              { ignoreExpiration: true },
+              { audience, ignoreExpiration: true },
               (_newErr, decodedActual) => {
                 resolve({
                   content:

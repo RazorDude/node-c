@@ -13,6 +13,7 @@ import { AppEnvironment } from '@node-c/core';
 
 import Redis from 'ioredis';
 import * as mysql from 'mysql2';
+import { DataSource } from 'typeorm';
 
 process.env.NODE_ENV = 'endToEndTests';
 
@@ -283,7 +284,63 @@ export async function setup(): Promise<void> {
       resolve();
     });
   });
-  console.info('[TestLogs]: Configs DB set up. Setting up the auth mock DB...');
+  console.info('[TestLogs]: Configs DB set up. Setting up the Postgres DB...');
+  // Postgres can't drop the database of the open connection, so it connects to the default postgres database
+  const postgresDataSource = new DataSource({
+    database: 'postgres',
+    host: envVars.DATA_DB_POSTGRES_HOST,
+    password: envVars.DATA_DB_POSTGRES_PASSWORD,
+    port: Number(envVars.DATA_DB_POSTGRES_PORT),
+    type: 'postgres',
+    username: envVars.DATA_DB_POSTGRES_USER
+  });
+  await postgresDataSource.initialize();
+  await postgresDataSource.query(
+    `drop database if exists ${envVars.DATA_DB_POSTGRES_DATABASE_NAME} with (force);`
+  );
+  await postgresDataSource.query(
+    `create database ${envVars.DATA_DB_POSTGRES_DATABASE_NAME};`
+  );
+  await postgresDataSource.destroy();
+  await new Promise<void>((resolve, reject) => {
+    exec(
+      'cd apps/test && DATASOURCE_ENV=endToEndTests MODULE_NAMES=dbPostgres npm run generate:datasource-files:local',
+      (err, stdout, stderr) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        if (stdout) {
+          console.info(stdout);
+        }
+        if (stderr) {
+          console.error(stderr);
+        }
+        resolve();
+      }
+    );
+  });
+  await new Promise<void>((resolve, reject) => {
+    exec(
+      'cd apps/test && DATASOURCE_ENV=endToEndTests npm run typeorm:migration:run:dbPostgres',
+      (err, stdout, stderr) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        if (stdout) {
+          console.info(stdout);
+        }
+        if (stderr) {
+          console.error(stderr);
+        }
+        resolve();
+      }
+    );
+  });
+  console.info(
+    '[TestLogs]: Postgres DB set up. Setting up the auth mock DB...'
+  );
   await fs.rm(
     path.resolve(import.meta.dirname, '../apps/test/auth-mock.sqlite'),
     {

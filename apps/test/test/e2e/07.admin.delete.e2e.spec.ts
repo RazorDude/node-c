@@ -24,6 +24,8 @@ import {
   findAllCourseIds,
   findCourse,
   findCourseAuditLogs,
+  findCourseTagId,
+  findUserLoginLogs,
   getCourseBookmarksTTL,
   getRedisNodeList,
   getStoredCourseBookmarks,
@@ -31,8 +33,7 @@ import {
   readEndToEndTestsEnv,
   requestCourseBookmarks,
   requestCoursesWithBody,
-  setStoredCourseBookmarks,
-  wait
+  setStoredCourseBookmarks
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
@@ -49,22 +50,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
   let sentinelClient: Redis;
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
-    const adminLoginLogsResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc`,
-      {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        method: HttpMethod.GET
-      }
-    );
-    if (adminLoginLogsResponse.status !== HttpStatus.OK) {
-      throw new Error(
-        `Failed to find the login logs of the admin user: status ${adminLoginLogsResponse.status}.`
-      );
-    }
-    adminLoginLogs = (await adminLoginLogsResponse.json()).result.items;
+    adminLoginLogs = await findUserLoginLogs(adminAccessToken);
     client = await connectToCacheHashmap();
     clusterClient = await connectToRedisCluster();
     sentinelClient = await connectToRedisSentinel();
@@ -1212,33 +1198,70 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     sentinelCommandClient.disconnect();
     sentinelSubscriber.disconnect();
     const dataServiceNames = ['cacheSentinel', 'cacheSentinelHashmap'];
+    // the polled request in the loop may only use constants
+    const accessToken = adminAccessToken;
     for (const dataServiceName of dataServiceNames) {
       // the clients reconnect to the new primary once the old one drops their connections
-      let status = 0;
-      for (let attempt = 0; attempt < 20; attempt++) {
-        status = (
-          await requestCoursesWithBody(
-            BASE_URL_COURSE_PLATFORM_DELEGATED,
-            adminAccessToken,
-            {
-              body: {
-                data: { courseTypeId: 1, id: 1600, name: 'Failover course' },
-                dataServices: [dataServiceName]
-              },
-              method: HttpMethod.POST,
-              path: ''
-            }
-          )
-        ).status;
-        if (status === HttpStatus.CREATED) {
-          break;
-        }
-        await wait(1000);
-      }
-      expect(status).toEqual(HttpStatus.CREATED);
+      await expect
+        .poll(
+          async () =>
+            (
+              await requestCoursesWithBody(
+                BASE_URL_COURSE_PLATFORM_DELEGATED,
+                accessToken,
+                {
+                  body: {
+                    data: {
+                      courseTypeId: 1,
+                      id: 1600,
+                      name: 'Failover course'
+                    },
+                    dataServices: [dataServiceName]
+                  },
+                  method: HttpMethod.POST,
+                  path: ''
+                }
+              )
+            ).status,
+          { interval: 1000, timeout: 20_000 }
+        )
+        .toEqual(HttpStatus.CREATED);
       expect(
-        (await findCourse(adminAccessToken, dataServiceName, 1600))?.name
-      ).toEqual('Failover course');
+        await findCourse(adminAccessToken, dataServiceName, 1600)
+      ).toMatchObject({ name: 'Failover course' });
     }
   }, 60_000);
+  it('should soft delete a course tag in the Postgres DB, so that it is no longer found', async () => {
+    const advancedCourseTagId = await findCourseTagId(
+      adminAccessToken,
+      'advanced'
+    );
+    const beginnerCourseTagId = await findCourseTagId(
+      adminAccessToken,
+      'beginner'
+    );
+    const deleteResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags`,
+      {
+        body: JSON.stringify({ filters: { id: beginnerCourseTagId } }),
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    const deleteBody = await deleteResponse.json();
+    expect(deleteBody.result.count).toEqual(1);
+    const findResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?findAll=true`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(findResponse.status).toEqual(HttpStatus.OK);
+    const findBody = await findResponse.json();
+    expect(findBody.result.items).toEqual([
+      expect.objectContaining({ id: advancedCourseTagId })
+    ]);
+  });
 });

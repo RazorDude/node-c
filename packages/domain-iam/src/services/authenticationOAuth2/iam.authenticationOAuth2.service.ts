@@ -425,7 +425,6 @@ export class IAMAuthenticationOAuth2Service<
         issuer: issuerUri
       });
       if (accessTokenData.error) {
-        // return { error: Constants.TOKEN_EXPIRED_ERROR };
         return { error: accessTokenData.error };
       }
       return { accessTokenPayload: accessTokenData.content };

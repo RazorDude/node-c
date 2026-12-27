@@ -73,6 +73,17 @@ export interface IAMAuthenticationManagerGetAuthorizedUserResult {
   user?: IAMUserWithPermissionsData<object, unknown>;
 }
 
+export interface IAMAuthenticationManagerRenewTokensData {
+  accessToken: string;
+  refreshToken: string;
+}
+
+export interface IAMAuthenticationManagerRenewTokensResult {
+  newAccessToken: string;
+  newIdToken?: string;
+  newRefreshToken?: string;
+}
+
 export interface IAMAuthenticationManagerStepUserData<User extends object> {
   user: IAMUserWithPermissionsData<User, unknown> | null;
   userFilterField?: string;

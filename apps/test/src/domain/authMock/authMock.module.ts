@@ -13,7 +13,7 @@ const { services } = loadDynamicModules(FolderData);
 
 /**
  * A mock of the Okta API's OAuth2 flow, used as the Okta provider of the IAM domain module in the e2e tests, and of an
- * authenticator app, used for the TOTP MFA codes.
+ * authenticator app, used for the TOTP MFA codes, and of a Node-C provider app, used for the federated app's renewals.
  */
 @Global()
 @Module({

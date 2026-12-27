@@ -4,10 +4,11 @@ import { HttpStatus } from '@nestjs/common';
 
 import { HttpMethod } from '@node-c/core';
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestRequest,
+  TestStoredToken,
   TestTokenType,
   TestUserWithRoles
 } from './common/e2e.common.definitions.js';
@@ -16,8 +17,11 @@ import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_SSO,
   authorizeWithAuthMock,
+  connectToCacheAuth,
   decodeTokenPayload,
   findUserByEmail,
+  getAuthorizationHeaderParts,
+  getStoredTestTokens,
   loginUser,
   readEndToEndTestsEnv,
   requestCourses,
@@ -28,12 +32,33 @@ import {
 // The delegated API has no login routes - its users log in through the SSO app. Here, they log in with Okta, which is
 // mocked by the authMock API (apps/test/src/api/authMock), and the tokens are then used in the delegated API.
 describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO app', () => {
+  const storedTestTokens: TestStoredToken[] = [];
   let callbackUrl: URL;
   let user0AccessToken = '';
   let user0OktaAccessToken = '';
   let user0OktaIdToken = '';
   beforeAll(async () => {
     user0AccessToken = await loginUser('user0@node-c.com', 'User0Password');
+  });
+  afterAll(async () => {
+    const client = await connectToCacheAuth();
+    for (const storedTestToken of storedTestTokens) {
+      const { token, type, userId } = storedTestToken;
+      const remainingTokens: TestStoredToken[] = [];
+      const currentTokens = await getStoredTestTokens(client, userId, type);
+      for (const currentToken of currentTokens) {
+        if (currentToken.token !== token) {
+          remainingTokens.push(currentToken);
+        }
+      }
+      const storeKey = `store-cache-auth:token:${userId}:${type}`;
+      if (remainingTokens.length) {
+        await client.set(storeKey, JSON.stringify(remainingTokens), 'KEEPTTL');
+        continue;
+      }
+      await client.del(storeKey);
+    }
+    await client.quit();
   });
   it('should return the authorization code request URL when initiating an Okta login', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/okta`, {
@@ -346,11 +371,17 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
         data: { userId: accessTokenPayload.data.userId },
         exp: now + 60,
         iat: now,
+        aud: accessTokenPayload.aud,
         iss: accessTokenPayload.iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET,
       TestTokenType.Access
     );
+    storedTestTokens.push({
+      token: accessTokenWithoutExternalToken,
+      type: TestTokenType.Access,
+      userId: String(accessTokenPayload.data.userId)
+    });
     const responseWithoutExternalToken = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
@@ -386,10 +417,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
         headers: { authorization: `Bearer ${validAccessToken} ${refreshToken}` }
       }
     );
-    expect(response.status).not.toEqual(HttpStatus.UNAUTHORIZED);
-    const authorizationHeaderParts = (
-      response.headers.get('authorization') || ''
-    ).split(' ');
+    // the user has no permissions for the courses, so the renewed and authorized request is still forbidden
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+    const authorizationHeaderParts = getAuthorizationHeaderParts(response);
     expect(authorizationHeaderParts.length).toEqual(3);
     const renewedAccessTokenPayload = decodeTokenPayload(
       authorizationHeaderParts[1]
@@ -397,7 +427,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(renewedAccessTokenPayload.data.userId).toEqual(
       accessTokenPayload.data.userId
     );
-    expect(renewedAccessTokenPayload.data.externalToken).toBeTruthy();
+    expect(renewedAccessTokenPayload.data.externalToken).toEqual(
+      expect.any(String)
+    );
     expect(renewedAccessTokenPayload.data.externalToken).not.toEqual(
       accessTokenPayload.data.externalToken
     );
@@ -405,7 +437,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   }, 15000);
   it("should accept Okta's access token in an access token with its expiry in milliseconds, and reject it when it has another issuer", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { data, iss } = decodeTokenPayload(user0OktaAccessToken);
+    const { aud, data, iss } = decodeTokenPayload(user0OktaAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const accessTokenWithExpiryInMilliseconds = await signStoredTestToken(
       {
@@ -420,16 +452,22 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
             },
             'unverified'
           ),
-          externalTokenAuthService: 'okta',
+          authService: 'okta',
           userId: data.userId
         },
         exp: now + 60,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET,
       TestTokenType.Access
     );
+    storedTestTokens.push({
+      token: accessTokenWithExpiryInMilliseconds,
+      type: TestTokenType.Access,
+      userId: String(data.userId)
+    });
     const responseWithExpiryInMilliseconds = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
@@ -452,16 +490,22 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
             },
             'unverified'
           ),
-          externalTokenAuthService: 'okta',
+          authService: 'okta',
           userId: data.userId
         },
         exp: now + 60,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET,
       TestTokenType.Access
     );
+    storedTestTokens.push({
+      token: accessTokenWithOtherIssuer,
+      type: TestTokenType.Access,
+      userId: String(data.userId)
+    });
     const responseWithOtherIssuer = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
@@ -474,17 +518,18 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
   });
   it("should return an error with status 401 when an access token has an external token of an auth service that the token manager doesn't have", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { data, iss } = decodeTokenPayload(user0OktaAccessToken);
+    const { aud, data, iss } = decodeTokenPayload(user0OktaAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const accessToken = signTestToken(
       {
         data: {
           externalToken: 'externalToken',
-          externalTokenAuthService: 'oauth2',
+          authService: 'oauth2',
           userId: data.userId
         },
         exp: now + 60,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
@@ -513,6 +558,18 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     );
     expect(decodeTokenPayload(responseBody.accessToken).data.userId).toEqual(
       user0.id
+    );
+  });
+  it("should fail to log a user in with the generic OAuth2 login when the user doesn't exist yet, since the generic OAuth2 service has no mapping for creating users", async () => {
+    const oauth2CallbackUrl = await authorizeWithAuthMock(
+      'oauth2only@node-c.com',
+      'oauth2'
+    );
+    const response = await fetch(oauth2CallbackUrl);
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      '[iam][IAMAuthenticationService]: Method "getUserDataFromExternalTokenPayloads" not implemented.'
     );
   });
   it('should fail to initiate and complete OAuth2 logins when the authorization URL and the token grant URL are missing from the config', async () => {

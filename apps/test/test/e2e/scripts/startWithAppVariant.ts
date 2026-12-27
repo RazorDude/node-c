@@ -31,10 +31,14 @@ import {
 } from '@node-c/core';
 import {
   IAMAuthorizationService,
-  IAMTokenManagerService
+  IAMTokenManagerService,
+  TokenType
 } from '@node-c/domain-iam';
 
-import { StartWithAppVariantItem } from './startWithAppVariant.definitions.js';
+import {
+  AppVariant,
+  StartWithAppVariantItem
+} from './startWithAppVariant.definitions.js';
 
 const apiModuleName = 'variantApi';
 
@@ -60,6 +64,43 @@ const configProviderOptionsWithEnv: ConfigProviderModuleOptions = {
     DOMAIN: { children: {}, name: 'domain' }
   },
   useEnvFile: true
+};
+const iamDomainConfig = {
+  defaultUserIdentifierField: 'userId',
+  jwtAccessSecret: 'VariantAccessSecret'
+};
+const configProviderOptionsWithIAM: ConfigProviderModuleOptions = {
+  ...configProviderOptionsWithEnv,
+  appConfigs: {
+    appConfigCommon: {
+      ...appConfigCommon,
+      domain: { [apiModuleName]: iamDomainConfig }
+    }
+  }
+};
+const configProviderOptionsWithIAMTokenExistenceCheck: ConfigProviderModuleOptions =
+  {
+    ...configProviderOptionsWithEnv,
+    appConfigs: {
+      appConfigCommon: {
+        ...appConfigCommon,
+        domain: {
+          [apiModuleName]: {
+            ...iamDomainConfig,
+            checkAccessTokenExistenceLocally: true
+          }
+        }
+      }
+    }
+  };
+const configProviderOptionsWithIAMWithoutSecret: ConfigProviderModuleOptions = {
+  ...configProviderOptionsWithEnv,
+  appConfigs: {
+    appConfigCommon: {
+      ...appConfigCommon,
+      domain: { [apiModuleName]: { ...iamDomainConfig, jwtAccessSecret: '' } }
+    }
+  }
 };
 
 // the middlewares are applied in HTTPAPIModule.configure, so the module class must extend it
@@ -106,6 +147,13 @@ class VariantTokenManagerService extends IAMTokenManagerService<object> {
   }
 }
 
+@Injectable()
+class VariantAuthorizationService extends IAMAuthorizationService {
+  constructor(tokenManager: VariantTokenManagerService) {
+    super(tokenManager);
+  }
+}
+
 @Module({})
 class VariantAPIModule {
   static getAppModule(
@@ -145,13 +193,26 @@ const middlewareTokenManagerProviders: Provider[] = [
     useClass: VariantTokenManagerService
   }
 ];
+const tokenManagerAuthorizationProviders: Provider[] = [
+  {
+    provide: NodeCAPICommonConstants.API_MODULE_AUTHORIZATION_SERVICE,
+    useClass: VariantAuthorizationService
+  },
+  { provide: CoreConstants.DOMAIN_MODULE_NAME, useValue: apiModuleName },
+  {
+    provide:
+      NodeCAPIHTTPConstants.AUTHORIZATION_MIDDLEWARE_TOKEN_MANAGER_SERVICE,
+    useExisting: VariantTokenManagerService
+  },
+  VariantTokenManagerService
+];
 const listeningStartOptions = {
   apiModulesOptions: [{ apiModuleName, appModuleIndex: 0 }],
   loadConfigOptions: configProviderOptionsWithEnv
 };
 
 const variants: Partial<Record<string, StartWithAppVariantItem>> = {
-  apiAccessControlWithoutLocals: {
+  [AppVariant.APIAccessControlWithoutLocals]: {
     appModule: VariantAPIModule.getAppModule(
       configProviderOptionsWithEnv,
       undefined,
@@ -162,7 +223,7 @@ const variants: Partial<Record<string, StartWithAppVariantItem>> = {
     selfRequestHeaders: {},
     startOptions: listeningStartOptions
   },
-  apiAccessControlWithoutModuleName: {
+  [AppVariant.APIAccessControlWithoutModuleName]: {
     appModule: VariantAPIModule.getAppModule(
       configProviderOptionsWithEnv,
       [{ provide: NodeCAPIHTTPConstants.API_MODULE_NAME, useValue: '' }],
@@ -174,7 +235,23 @@ const variants: Partial<Record<string, StartWithAppVariantItem>> = {
     selfRequestHeaders: {},
     startOptions: listeningStartOptions
   },
-  apiAuthorizationWithoutAuthenticationManager: {
+  [AppVariant.APIAuthorizationLocalTokenWithoutIdentifierField]: {
+    appModule: VariantAPIModule.getAppModule(
+      configProviderOptionsWithIAM,
+      tokenManagerAuthorizationProviders
+    ),
+    selfRequestTokenOptions: {},
+    startOptions: listeningStartOptions
+  },
+  [AppVariant.APIAuthorizationTokenExistenceCheckWithoutIdentifierField]: {
+    appModule: VariantAPIModule.getAppModule(
+      configProviderOptionsWithIAMTokenExistenceCheck,
+      tokenManagerAuthorizationProviders
+    ),
+    selfRequestTokenOptions: {},
+    startOptions: listeningStartOptions
+  },
+  [AppVariant.APIAuthorizationWithoutAuthenticationManager]: {
     appModule: VariantAPIModule.getAppModule(configProviderOptionsWithEnv, [
       authorizationServiceProvider,
       ...middlewareTokenManagerProviders
@@ -182,14 +259,14 @@ const variants: Partial<Record<string, StartWithAppVariantItem>> = {
     selfRequestHeaders: { authorization: 'Bearer token' },
     startOptions: listeningStartOptions
   },
-  apiAuthorizationWithoutTokenManager: {
+  [AppVariant.APIAuthorizationWithoutTokenManager]: {
     appModule: VariantAPIModule.getAppModule(configProviderOptionsWithEnv, [
       authorizationServiceProvider
     ]),
     selfRequestHeaders: {},
     startOptions: listeningStartOptions
   },
-  apiAuthorizationServiceWithoutMethods: {
+  [AppVariant.APIAuthorizationServiceWithoutMethods]: {
     appModule: VariantAPIModule.getAppModule(configProviderOptionsWithEnv, [
       {
         provide: NodeCAPICommonConstants.API_MODULE_AUTHORIZATION_SERVICE,
@@ -200,23 +277,23 @@ const variants: Partial<Record<string, StartWithAppVariantItem>> = {
     selfRequestHeaders: { authorization: 'Bearer token' },
     startOptions: listeningStartOptions
   },
-  apiNoConfig: {
+  [AppVariant.APINoConfig]: {
     appModule: VariantAPIModule.getAppModule(configProviderOptions),
     startOptions: {
       apiModulesOptions: [{ apiModuleName: 'missingApi', appModuleIndex: 0 }]
     }
   },
-  apiNoListener: {
+  [AppVariant.APINoListener]: {
     appModule: VariantAPIModule.getAppModule(configProviderOptions),
     startOptions: {
       apiModulesOptions: [{ apiModuleName, appModuleIndex: 0 }]
     }
   },
-  apiStringPort: {
+  [AppVariant.APIStringPort]: {
     appModule: VariantAPIModule.getAppModule(configProviderOptionsWithEnv),
     startOptions: listeningStartOptions
   },
-  standalone: {
+  [AppVariant.Standalone]: {
     appModule: {
       imports: [
         ConfigProviderModule.register(configProviderOptions),
@@ -224,6 +301,30 @@ const variants: Partial<Record<string, StartWithAppVariantItem>> = {
       ],
       module: VariantAPIModule
     }
+  },
+  [AppVariant.TokenManagerExternalTokenAsLocalWithoutExternalToken]: {
+    appModule: VariantAPIModule.getAppModule(
+      configProviderOptionsWithIAM,
+      tokenManagerAuthorizationProviders
+    ),
+    selfRequestTokenOptions: { useExternalTokenAsLocal: true },
+    startOptions: listeningStartOptions
+  },
+  [AppVariant.TokenManagerPersistWithoutTokensService]: {
+    appModule: VariantAPIModule.getAppModule(
+      configProviderOptionsWithIAM,
+      tokenManagerAuthorizationProviders
+    ),
+    selfRequestTokenOptions: { persist: true },
+    startOptions: listeningStartOptions
+  },
+  [AppVariant.TokenManagerWithoutSecret]: {
+    appModule: VariantAPIModule.getAppModule(
+      configProviderOptionsWithIAMWithoutSecret,
+      tokenManagerAuthorizationProviders
+    ),
+    selfRequestTokenOptions: {},
+    startOptions: listeningStartOptions
   }
 };
 
@@ -233,10 +334,23 @@ if (!variant) {
 }
 
 const apps = await NodeCApp.start([variant.appModule], variant.startOptions);
-if (variant.selfRequestHeaders) {
+let { selfRequestHeaders } = variant;
+if (variant.selfRequestTokenOptions) {
+  try {
+    const { result } = await apps[0]
+      .get(VariantTokenManagerService)
+      .create({ type: TokenType.Access }, variant.selfRequestTokenOptions);
+    selfRequestHeaders = { authorization: `Bearer ${result.token}` };
+  } catch (err) {
+    process.stdout.write(
+      `Token creation error: ${err instanceof Error ? err.message : String(err)}\n`
+    );
+  }
+}
+if (selfRequestHeaders) {
   const response = await fetch(
     `http://${process.env.API_VARIANT_API_HOSTNAME}:${process.env.API_VARIANT_API_PORT}/`,
-    { headers: variant.selfRequestHeaders }
+    { headers: selfRequestHeaders }
   );
   process.stdout.write(`Self request status: ${response.status}\n`);
 }

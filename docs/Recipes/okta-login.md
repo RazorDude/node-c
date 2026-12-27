@@ -11,7 +11,8 @@ In Okta, create an OIDC **web application** with the authorization code grant an
 ```typescript
 // config.common.ts - domain.iam.authServiceSettings
 okta: {
-  oauth2: { codeChallengeMethod: 'S256', defaultScope: 'openid profile email groups offline_access', verifyTokensLocally: true }
+  oauth2: { codeChallengeMethod: 'S256', defaultScope: 'openid profile email groups offline_access', verifyTokensLocally: true },
+  processExternalTokensOnVerify: true
 }
 
 // config.profile.<env>.ts - domain.iam.authServiceSettings
@@ -73,8 +74,16 @@ anonymousAccessRoutes: { '/users/auth/okta': [HttpMethod.GET, HttpMethod.PATCH, 
 > [!WARNING]
 > The `state` links the two steps, through the auth cache (`cacheAuth` in the reference app). The cache must be running, and its TTL must be longer than the time a user takes to log in.
 
-> [!TIP]
-> Refreshing the Okta access token isn't implemented yet. When the local access token expires, the refresh flow fails for Okta logins and the user has to log in again.
+## 6. Renewing Okta's tokens
+
+The local tokens carry Okta's tokens, and they're renewed in the same request that finds them expired. The new tokens come back in the response's `Authorization` header.
+
+- Okta returns a refresh token only for the `offline_access` scope, so keep it in `defaultScope`.
+- With `processExternalTokensOnVerify: true`, every request also checks the Okta access token inside the local one. When it has expired, `IAMAuthenticationOktaService.refreshExternalAccessToken` sends a `refresh_token` grant to `accessTokenGrantUrl`, and the token manager signs new local tokens that carry Okta's renewed tokens.
+- When the local access token expires first, the app signs new local tokens itself and keeps Okta's tokens.
+- When Okta refuses the refresh token, the app deletes the stored access and refresh token of that session and answers 401, so the user has to log in again.
+
+For the whole flow, step by step, see [Delegated API: Okta login and renewal](../Security/authentication.md#delegated-api-okta-login-and-renewal).
 
 ---
 

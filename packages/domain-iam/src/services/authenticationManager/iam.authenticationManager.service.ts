@@ -49,6 +49,8 @@ import {
   IAMAuthenticationManagerGetAuthorizedUserErrorCode,
   IAMAuthenticationManagerGetAuthorizedUserOptions,
   IAMAuthenticationManagerGetAuthorizedUserResult,
+  IAMAuthenticationManagerRenewTokensData,
+  IAMAuthenticationManagerRenewTokensResult,
   IAMAuthenticationManagerStepUserData,
   IAMAuthenticationManagerUserTokenEnityFields,
   IAMAuthenticationManagerUserTokenUserIdentifier
@@ -614,19 +616,6 @@ export class IAMAuthenticationManagerService<
     return valuesToRestore;
   }
 
-  protected getExternalTokenData(
-    externalToken: string | undefined,
-    authType: string
-  ): GenericObject {
-    if (!externalToken) {
-      return {};
-    }
-    return {
-      externalToken,
-      externalTokenAuthService: authType as IAMAuthenticationType
-    };
-  }
-
   protected getExternalTokens(data: {
     authType: string;
     stepConfig: AuthenticationStepSettings;
@@ -823,10 +812,11 @@ export class IAMAuthenticationManagerService<
         result: { token: localRefreshToken }
       } = await tokenManager.create(
         {
+          authService: authType,
+          externalToken: externalRefreshToken,
           type: TokenType.Refresh,
           [IAMAuthenticationManagerUserTokenUserIdentifier.FieldName]:
-            userIdentifierValue,
-          ...this.getExternalTokenData(externalRefreshToken, authType)
+            userIdentifierValue
         },
         {
           expiresInMinutes: refreshTokenExpiresIn,
@@ -850,11 +840,13 @@ export class IAMAuthenticationManagerService<
       result: { token: accessToken }
     } = await tokenManager.create(
       {
+        // a consumer of these tokens renews them through its auth service with the same name
+        authService: authType,
+        externalToken: externalAccessToken,
         refreshToken,
         type: TokenType.Access,
         [IAMAuthenticationManagerUserTokenUserIdentifier.FieldName]:
-          userIdentifierValue,
-        ...this.getExternalTokenData(externalAccessToken, authType)
+          userIdentifierValue
       },
       {
         expiresInMinutes: accessTokenExpiresIn,
@@ -962,6 +954,33 @@ export class IAMAuthenticationManagerService<
     );
   }
 
+  async renewTokens(
+    data: IAMAuthenticationManagerRenewTokensData
+  ): Promise<IAMAuthenticationManagerRenewTokensResult> {
+    const { logger, moduleName, tokenManager } = this;
+    if (!tokenManager) {
+      throw new ApplicationError(
+        `[${moduleName}][AuthenticationManager] tokenManager not configured.`
+      );
+    }
+    const { newAccessToken, newIdToken, newRefreshToken } =
+      await tokenManager.verifyAccessToken(data.accessToken, {
+        accessTokenDataRefreshTokenField: 'refreshToken',
+        deleteFromStoreIfExpired: true,
+        identifierDataField:
+          IAMAuthenticationManagerUserTokenUserIdentifier.FieldName,
+        persistNewToken: true,
+        refreshToken: data.refreshToken
+      });
+    if (!newAccessToken) {
+      logger.info(
+        `[Domain.${moduleName}.AuthenticationManager]: Token renewal failed - the access token hasn't expired.`
+      );
+      throw new ApplicationError('Authentication failed.');
+    }
+    return { newAccessToken, newIdToken, newRefreshToken };
+  }
+
   protected async resolveUserFromExternalTokens(data: {
     authType: string;
     logPrefix: string;
@@ -1058,18 +1077,12 @@ export class IAMAuthenticationManagerService<
       !stepResult.mfaUsed
     ) {
       issueTokens = true;
-      // check whether skipping the complete step if mfaUsed is allowed and run the complete step if it isn't
       if (
-        'skipCompleteStepAllowedOnNoMFA' in stepConfig &&
-        stepConfig.skipCompleteStepAllowedOnNoMFA
+        !(
+          'skipCompleteStepAllowedOnNoMFA' in stepConfig &&
+          stepConfig.skipCompleteStepAllowedOnNoMFA
+        )
       ) {
-        if ('userFilterField' in stepResult) {
-          userFilterField = stepResult.userFilterField as string;
-        }
-        if ('userFilterValue' in stepResult) {
-          userFilterValue = stepResult.userFilterValue as string;
-        }
-      } else {
         step = AppConfigDomainIAMAuthenticationStep.Complete;
         stepConfig = authServiceBehaviorConfig[step];
         const finalStepData = await this.executeStep(options, {

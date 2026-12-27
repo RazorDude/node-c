@@ -1,8 +1,24 @@
 export enum RedisSchemaVariant {
+  AllValidationTypes = 'allValidationTypes',
+  ArrayRootValue = 'arrayRootValue',
+  ConditionalValidationWithoutCondition = 'conditionalValidationWithoutCondition',
   DateColumns = 'dateColumns',
   DoNothingOnConflict = 'doNothingOnConflict',
-  IsArrayWithoutInnerPrimary = 'isArrayWithoutInnerPrimary'
+  InvalidOnConflict = 'invalidOnConflict',
+  InvalidTTL = 'invalidTTL',
+  InvalidValidationType = 'invalidValidationType',
+  IsArrayWithoutInnerPrimary = 'isArrayWithoutInnerPrimary',
+  PrimaryWithoutOrder = 'primaryWithoutOrder',
+  UnrecognizedGeneratedPrimaryKeyType = 'unrecognizedGeneratedPrimaryKeyType'
 }
+
+export type RedisSchemaVariantCheck =
+  | RedisSchemaVariant.ArrayRootValue
+  | RedisSchemaVariant.DateColumns
+  | RedisSchemaVariant.DoNothingOnConflict
+  | RedisSchemaVariant.InvalidOnConflict
+  | RedisSchemaVariant.InvalidTTL
+  | RedisSchemaVariant.UnrecognizedGeneratedPrimaryKeyType;
 
 export interface RedisSchemaVariantItem {
   createdAt?: Date | string;

@@ -3,10 +3,16 @@ export * from './authenticationOktaConsumer/authenticationOktaConsumer.definitio
 export * from './authenticationOktaConsumer/authenticationOktaConsumer.service.js';
 export * from './authenticationUserLocalConsumer/authenticationUserLocalConsumer.definitions.js';
 export * from './authenticationUserLocalConsumer/authenticationUserLocalConsumer.service.js';
+export * from './authenticationUserLocalCreateUserConsumer/authenticationUserLocalCreateUserConsumer.definitions.js';
+export * from './authenticationUserLocalCreateUserConsumer/authenticationUserLocalCreateUserConsumer.service.js';
+export * from './authenticationUserLocalFindUserBeforeAuthConsumer/authenticationUserLocalFindUserBeforeAuthConsumer.definitions.js';
+export * from './authenticationUserLocalFindUserBeforeAuthConsumer/authenticationUserLocalFindUserBeforeAuthConsumer.service.js';
 export * from './authenticationUserLocalGetConsumer/authenticationUserLocalGetConsumer.definitions.js';
 export * from './authenticationUserLocalGetConsumer/authenticationUserLocalGetConsumer.service.js';
 export * from './authenticationUserLocalNoBaseUrlConsumer/authenticationUserLocalNoBaseUrlConsumer.definitions.js';
 export * from './authenticationUserLocalNoBaseUrlConsumer/authenticationUserLocalNoBaseUrlConsumer.service.js';
+export * from './authenticationUserLocalRenewalWithoutTokensConsumer/authenticationUserLocalRenewalWithoutTokensConsumer.definitions.js';
+export * from './authenticationUserLocalRenewalWithoutTokensConsumer/authenticationUserLocalRenewalWithoutTokensConsumer.service.js';
 export * from './authenticationUserLocalUnreachableConsumer/authenticationUserLocalUnreachableConsumer.definitions.js';
 export * from './authenticationUserLocalUnreachableConsumer/authenticationUserLocalUnreachableConsumer.service.js';
 export * from './authenticationUserLocalWrongIdSecretConsumer/authenticationUserLocalWrongIdSecretConsumer.definitions.js';

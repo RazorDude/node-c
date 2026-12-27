@@ -14,10 +14,26 @@ import {
   runStartupVariant,
   sendRawHttpRequest
 } from './common/e2e.common.js';
+import { AppVariant } from './scripts/startWithAppVariant.definitions.js';
 import { DataModuleVariant } from './scripts/startWithDataModuleVariant.definitions.js';
 import { RedisSchemaVariant } from './scripts/startWithRedisSchemaVariant.definitions.js';
 
 const SSO_PORT = 2081;
+
+async function runAppVariant(variant: AppVariant): Promise<string> {
+  const { exitCode, output } = await runStartupVariant(
+    'startWithAppVariant',
+    {
+      API_VARIANT_API_HOSTNAME: '127.0.0.1',
+      API_VARIANT_API_MODULE_TYPE: 'HTTP',
+      API_VARIANT_API_PORT: '2098',
+      APP_VARIANT: variant
+    },
+    20000
+  );
+  expect(exitCode).toEqual(0);
+  return output;
+}
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
   // the authorization runs before the routing, so that anonymous callers can't find out which routes exist
@@ -225,6 +241,70 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       'At schema "schemaVariantItem": isArray schemas require at least one isInnerPrimary column.'
     );
   }, 60000);
+  it('should fail to start with a Redis schema that has an invalid primary key or validation', async () => {
+    const expectedOutputByVariant: Record<string, string> = {
+      [RedisSchemaVariant.ConditionalValidationWithoutCondition]:
+        'At schema "schemaVariantItem", column "name": the first constraint of a conditional validation must be its condition function.',
+      [RedisSchemaVariant.InvalidValidationType]:
+        'At schema "schemaVariantItem", column "name": invalid validation type isEmail.',
+      [RedisSchemaVariant.PrimaryWithoutOrder]:
+        'At schema "schemaVariantItem", column "id": the field "primaryOrder" is required for primary key columns.'
+    };
+    for (const variant in expectedOutputByVariant) {
+      const { exitCode, output } = await runStartupVariant(
+        'startWithRedisSchemaVariant',
+        {
+          DATA_REDIS_SCHEMA_VARIANT_HOST: '127.0.0.1',
+          DATA_REDIS_SCHEMA_VARIANT_MODULE_TYPE: 'NOSQL',
+          DATA_REDIS_SCHEMA_VARIANT_PORT: '1',
+          REDIS_SCHEMA_VARIANT: variant
+        },
+        10000
+      );
+      expect(exitCode).not.toEqual(0);
+      expect(output).toContain(expectedOutputByVariant[variant]);
+    }
+  }, 60000);
+  it('should start with every Redis validation type, and report the errors of the Redis saves that the schema, the stored value or the server rejects', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const expectedOutputByVariant: Record<string, string[]> = {
+      [RedisSchemaVariant.AllValidationTypes]: [],
+      [RedisSchemaVariant.ArrayRootValue]: [
+        'Found inner items: 2',
+        "Delete error: [RedisEntityRepositoryServiceschemaVariantItem][Delete Error]: The value at the root isn't an array."
+      ],
+      [RedisSchemaVariant.InvalidOnConflict]: [
+        'Save error: [RedisEntityRepositoryServiceschemaVariantItem][Execution Error]: Invalid value "replace" provided for onConflict.'
+      ],
+      [RedisSchemaVariant.InvalidTTL]: [
+        'Save error: [RedisStoreService][Error]: Value not set for handle "schemaVariantItems-1". Error: ERR value is not an integer or out of range',
+        'failed for the store: store-redis-schema-variant.',
+        'Save in a missing transaction error: [RedisStoreService][Error]: Transaction with id "missingTransaction" not found.'
+      ],
+      [RedisSchemaVariant.UnrecognizedGeneratedPrimaryKeyType]: [
+        'Save error: [RedisEntityRepositoryServiceschemaVariantItem][Validation Error]: Unrecognized type "string" for PK column id'
+      ]
+    };
+    for (const variant in expectedOutputByVariant) {
+      const { exitCode, output } = await runStartupVariant(
+        'startWithRedisSchemaVariant',
+        {
+          DATA_REDIS_SCHEMA_VARIANT_HOST: envVars.DATA_CACHE_STANDALONE_HOST,
+          DATA_REDIS_SCHEMA_VARIANT_MODULE_TYPE: 'NOSQL',
+          DATA_REDIS_SCHEMA_VARIANT_PASSWORD:
+            envVars.DATA_CACHE_STANDALONE_PASSWORD,
+          DATA_REDIS_SCHEMA_VARIANT_PORT: envVars.DATA_CACHE_STANDALONE_PORT,
+          REDIS_SCHEMA_VARIANT: variant
+        },
+        20000
+      );
+      expect(exitCode).toEqual(0);
+      const expectedLines = expectedOutputByVariant[variant];
+      for (const expectedLine of expectedLines) {
+        expect(output).toContain(expectedLine);
+      }
+    }
+  }, 120000);
   it('should keep the stored Redis entry when a save with the doNothing onConflict option finds it', async () => {
     const envVars = await readEndToEndTestsEnv();
     const { exitCode, output } = await runStartupVariant(
@@ -415,35 +495,92 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
         'Found login log datetime: 2026-03-04 03:06:08\n'
     );
   }, 30000);
-  // the app variants are in apps/test/test/e2e/scripts/startWithAppVariant.ts
-  it('should start the apps of the start options variants', async () => {
-    // the apiAccessControl* and apiAuthorization* variants request their own API once, with an incomplete request pipeline
-    const expectedOutputByVariant: Record<string, string> = {
-      apiAccessControlWithoutLocals: 'Self request status: 403',
-      apiAccessControlWithoutModuleName: 'Self request status: 500',
-      apiAuthorizationServiceWithoutMethods: 'Self request status: 500',
-      apiAuthorizationWithoutAuthenticationManager: 'Self request status: 401',
-      apiAuthorizationWithoutTokenManager: 'Self request status: 401',
-      apiNoConfig: 'No API config found',
-      apiNoListener: 'No listener configuration found',
-      apiStringPort: 'Server listening at 127.0.0.1:2098',
-      standalone: 'Standalone created successfully'
-    };
-    for (const variant in expectedOutputByVariant) {
-      const { exitCode, output } = await runStartupVariant(
-        'startWithAppVariant',
-        {
-          API_VARIANT_API_HOSTNAME: '127.0.0.1',
-          API_VARIANT_API_MODULE_TYPE: 'HTTP',
-          API_VARIANT_API_PORT: '2098',
-          APP_VARIANT: variant
-        },
-        20000
-      );
-      expect(exitCode).toEqual(0);
-      expect(output).toContain(expectedOutputByVariant[variant]);
-    }
-  }, 200000);
+  // the app variants start an app with a config or a provider set that the running test apps can't have, and the
+  // ones with a self request call their own API once, with an incomplete request pipeline
+  it('should answer a request with status 403 when the access control interceptor gets a request without locals', async () => {
+    expect(
+      await runAppVariant(AppVariant.APIAccessControlWithoutLocals)
+    ).toContain('Self request status: 403');
+  }, 30000);
+  it('should answer a request with status 500 when the access control interceptor runs in an API module without a name', async () => {
+    expect(
+      await runAppVariant(AppVariant.APIAccessControlWithoutModuleName)
+    ).toContain('Self request status: 500');
+  }, 30000);
+  it('should authorize a request with a local token when the authorization service has no identifier field and no token existence check', async () => {
+    expect(
+      await runAppVariant(
+        AppVariant.APIAuthorizationLocalTokenWithoutIdentifierField
+      )
+    ).toContain('Self request status: 200');
+  }, 30000);
+  it('should answer a request with status 500 when the authorization service has no methods', async () => {
+    expect(
+      await runAppVariant(AppVariant.APIAuthorizationServiceWithoutMethods)
+    ).toContain('Self request status: 500');
+  }, 30000);
+  it('should refuse a token when the token existence check is on and the authorization service has no identifier field', async () => {
+    expect(
+      await runAppVariant(
+        AppVariant.APIAuthorizationTokenExistenceCheckWithoutIdentifierField
+      )
+    ).toContain(
+      'The identifierDataField is required when checkAccessTokenExistenceLocally is set to true.'
+    );
+  }, 30000);
+  it('should answer a request with a bearer token with status 401 when the authorization middleware has no authentication manager', async () => {
+    expect(
+      await runAppVariant(
+        AppVariant.APIAuthorizationWithoutAuthenticationManager
+      )
+    ).toContain('Self request status: 401');
+  }, 30000);
+  it('should answer a request with status 401 when the authorization middleware has no token manager', async () => {
+    expect(
+      await runAppVariant(AppVariant.APIAuthorizationWithoutTokenManager)
+    ).toContain('Self request status: 401');
+  }, 30000);
+  it('should fail to start an API module that has no config', async () => {
+    expect(await runAppVariant(AppVariant.APINoConfig)).toContain(
+      'No API config found'
+    );
+  }, 30000);
+  it('should fail to start an API module that has no listener config', async () => {
+    expect(await runAppVariant(AppVariant.APINoListener)).toContain(
+      'No listener configuration found'
+    );
+  }, 30000);
+  it('should start an API module whose port comes from the environment as a string', async () => {
+    expect(await runAppVariant(AppVariant.APIStringPort)).toContain(
+      'Server listening at 127.0.0.1:2098'
+    );
+  }, 30000);
+  it('should start an app without API modules as a standalone app', async () => {
+    expect(await runAppVariant(AppVariant.Standalone)).toContain(
+      'Standalone created successfully'
+    );
+  }, 30000);
+  it('should refuse to create a token that uses the external token as the local one without an external token', async () => {
+    expect(
+      await runAppVariant(
+        AppVariant.TokenManagerExternalTokenAsLocalWithoutExternalToken
+      )
+    ).toContain(
+      'Token creation error: [TokenManager.create]: An externalToken is required when useExternalTokenAsLocal is set to true.'
+    );
+  }, 30000);
+  it('should refuse to persist a token when the token manager has no tokens entity service', async () => {
+    expect(
+      await runAppVariant(AppVariant.TokenManagerPersistWithoutTokensService)
+    ).toContain(
+      'Token creation error: [variantApi][TokenManager] domainTokensEntityService not configured.'
+    );
+  }, 30000);
+  it('should fail to sign a token when the IAM module has no access token secret', async () => {
+    expect(await runAppVariant(AppVariant.TokenManagerWithoutSecret)).toContain(
+      'Token creation error: Failed to sign token.'
+    );
+  }, 30000);
   it('should exit with an error when the test app is started while its ports are taken by the running apps', async () => {
     const { exitCode, output } = await runStartupVariant(
       '../main',

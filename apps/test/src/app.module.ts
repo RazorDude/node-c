@@ -34,6 +34,7 @@ import { DataCacheSentinelReplicaModule } from './data/cacheSentinelReplica/cach
 import { DataCacheStandaloneModule } from './data/cacheStandalone/cacheStandalone.module.js';
 import { DataDBModule } from './data/db/db.module.js';
 import { DataDBConfigsModule } from './data/dbConfigs/dbConfigs.module.js';
+import { DataDBPostgresModule } from './data/dbPostgres/dbPostgres.module.js';
 import { DomainAuthMockModule } from './domain/authMock/authMock.module.js';
 import { DomainCoursePlatformDelegatedModule } from './domain/coursePlatformDelegated/coursePlatformDelegated.module.js';
 import { DomainCoursePlatformFederatedModule } from './domain/coursePlatformFederated/coursePlatformFederated.module.js';
@@ -52,17 +53,14 @@ export class AppModuleBase {
             JWT_ACCESS_SECRET: 'jwtAccessSecret',
             JWT_ID_SECRET: 'jwtIdSecret',
             JWT_REFRESH_SECRET: 'jwtRefreshSecret',
-            OKTA_CONSUMER_API_KEY:
-              'authServiceSettings.oktaConsumer.nodeC.apiKey',
-            OKTA_CONSUMER_API_SECRET:
-              'authServiceSettings.oktaConsumer.nodeC.apiSecret',
-            USER_LOCAL_CONSUMER_API_KEY:
-              'authServiceSettings.userLocalConsumer.nodeC.apiKey',
-            USER_LOCAL_CONSUMER_API_SECRET:
-              'authServiceSettings.userLocalConsumer.nodeC.apiSecret',
-            USER_LOCAL_GET_CONSUMER_API_KEY:
+            OKTA_API_KEY: 'authServiceSettings.okta.nodeC.apiKey',
+            OKTA_API_SECRET: 'authServiceSettings.okta.nodeC.apiSecret',
+            USER_LOCAL_API_KEY: 'authServiceSettings.userLocal.nodeC.apiKey',
+            USER_LOCAL_API_SECRET:
+              'authServiceSettings.userLocal.nodeC.apiSecret',
+            USER_LOCAL_GET_API_KEY:
               'authServiceSettings.userLocalGet.nodeC.apiKey',
-            USER_LOCAL_GET_CONSUMER_API_SECRET:
+            USER_LOCAL_GET_API_SECRET:
               'authServiceSettings.userLocalGet.nodeC.apiSecret',
             USER_LOCAL_WRONG_ID_SECRET_PROVIDER_JWT_ACCESS_SECRET:
               'authServiceSettings.userLocalWrongIdSecret.nodeC.providerJwtAccessSecret',
@@ -82,14 +80,13 @@ export class AppModuleBase {
             OAUTH2_OKTA_CLIENT_ID: 'authServiceSettings.okta.oauth2.clientId',
             OAUTH2_OKTA_CLIENT_SECRET:
               'authServiceSettings.okta.oauth2.clientSecret',
-            PASSTHROUGH_CONSUMER_API_KEY:
-              'authServiceSettings.passthroughConsumer.nodeC.apiKey',
-            PASSTHROUGH_CONSUMER_API_SECRET:
-              'authServiceSettings.passthroughConsumer.nodeC.apiSecret',
-            PASSTHROUGH_CONSUMER_PROVIDER_JWT_ACCESS_SECRET:
-              'authServiceSettings.passthroughConsumer.nodeC.providerJwtAccessSecret',
-            PASSTHROUGH_CONSUMER_PROVIDER_JWT_ID_SECRET:
-              'authServiceSettings.passthroughConsumer.nodeC.providerJwtIdSecret',
+            PASSTHROUGH_API_KEY: 'authServiceSettings.passthrough.nodeC.apiKey',
+            PASSTHROUGH_API_SECRET:
+              'authServiceSettings.passthrough.nodeC.apiSecret',
+            PASSTHROUGH_PROVIDER_JWT_ACCESS_SECRET:
+              'authServiceSettings.passthrough.nodeC.providerJwtAccessSecret',
+            PASSTHROUGH_PROVIDER_JWT_ID_SECRET:
+              'authServiceSettings.passthrough.nodeC.providerJwtIdSecret',
             USER_LOCAL_PASSWORD_SECRET:
               'authServiceSettings.userLocal.secretKey.hashingSecret'
           },
@@ -149,7 +146,8 @@ export class AppModuleBase {
             CACHE_SENTINEL_REPLICA: 'cacheSentinelReplica', // _MODULE_TYPE - NOSQL
             CACHE_STANDALONE: 'cacheStandalone', // _MODULE_TYPE - NOSQL
             DB: 'db', // _MODULE_TYPE - RDB
-            DB_CONFIGS: 'dbConfigs' // _MODULE_TYPE - RDB
+            DB_CONFIGS: 'dbConfigs', // _MODULE_TYPE - RDB
+            DB_POSTGRES: 'dbPostgres' // _MODULE_TYPE - RDB
           },
           name: 'data'
         }
@@ -200,6 +198,7 @@ export class AppModuleBase {
     DataCacheStandaloneModule.register(),
     DataDBConfigsModule.register(),
     DataDBModule.register(),
+    DataDBPostgresModule.register(),
     DomainCoursePlatformFederatedModule,
     DomainCoursePlatformStandaloneModule
   ];

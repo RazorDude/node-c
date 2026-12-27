@@ -22,7 +22,9 @@ import {
   IAMAuthenticationConsumerInitiateOptions,
   IAMAuthenticationConsumerInitiateResult,
   IAMAuthenticationConsumerRefreshExternalAccessTokenData,
-  IAMAuthenticationConsumerRefreshExternalAccessTokenResult
+  IAMAuthenticationConsumerRefreshExternalAccessTokenResult,
+  IAMAuthenticationConsumerVerifyExternalAccessTokenData,
+  IAMAuthenticationConsumerVerifyExternalAccessTokenResult
 } from './iam.authenticationConsumer.definitions.js';
 
 /**
@@ -226,11 +228,34 @@ export class IAMAuthenticationConsumerService<
   async refreshExternalAccessToken(
     data: IAMAuthenticationConsumerRefreshExternalAccessTokenData
   ): Promise<IAMAuthenticationConsumerRefreshExternalAccessTokenResult> {
-    return await this.runRequest<IAMAuthenticationConsumerRefreshExternalAccessTokenResult>(
-      'refreshExternalAccessToken',
-      {
+    const { logger, moduleName, serviceName } = this;
+    const result =
+      await this.runRequest<IAMAuthenticationConsumerRefreshExternalAccessTokenResult>(
+        'refreshExternalAccessToken',
         data
-      }
-    );
+      );
+    // the provider deletes the tokens that it replaces, so the old ones can't stand in for missing new ones
+    if (!result.newAccessToken || !result.newRefreshToken) {
+      logger.error(
+        `[${moduleName}][${serviceName}]: The provider returned no new access or refresh token.`
+      );
+      throw new ApplicationError('Authentication failed.');
+    }
+    return result;
+  }
+
+  async verifyExternalAccessToken(
+    data: IAMAuthenticationConsumerVerifyExternalAccessTokenData
+  ): Promise<IAMAuthenticationConsumerVerifyExternalAccessTokenResult> {
+    const { configProvider, moduleName, serviceName } = this;
+    const moduleConfig = configProvider.config.domain[
+      moduleName
+    ] as AppConfigDomainIAM;
+    const { content, error } = await this.verifyToken(data.accessToken, {
+      secret:
+        moduleConfig.authServiceSettings![serviceName].nodeC
+          ?.providerJwtAccessSecret
+    });
+    return { accessTokenPayload: content, error };
   }
 }

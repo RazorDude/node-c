@@ -1,6 +1,6 @@
 # End-to-end Tests
 
-The e2e suite runs real HTTP requests against the reference app (`apps/test`) with all of its storages: MySQL (main and configs databases), ClickHouse (audit: the user login logs and the course audit log) and Redis/Valkey (the caches, including the `cacheHashmap` module, which stores its entries in a Redis hashmap, and the `cacheCluster*` and `cacheSentinel*` modules, which run against a Valkey cluster and a Valkey Sentinel setup).
+The e2e suite runs real HTTP requests against the reference app (`apps/test`) with all of its storages: MySQL (main and configs databases), Postgres (the course tags of the `dbPostgres` data module), ClickHouse (audit: the user login logs and the course audit log) and Redis/Valkey (the caches, including the `cacheHashmap` module, which stores its entries in a Redis hashmap, and the `cacheCluster*` and `cacheSentinel*` modules, which run against a Valkey cluster and a Valkey Sentinel setup).
 
 ## Running
 
@@ -10,7 +10,7 @@ npm run test
 npm run test:report-coverage # deletes the previous report, then writes a text + HTML report to coverage/report
 ```
 
-`npm run test:report-coverage` exits with an error when statements, branches, functions or lines are below 90%.
+`npm run test:report-coverage` exits with an error when statements are below 98%, branches below 94%, functions below 96% or lines below 98%.
 
 The config is [test/vitest.config.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.config.ts) and the setup is [test/vitest.globalSetup.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.globalSetup.ts).
 
@@ -20,7 +20,8 @@ The config is [test/vitest.config.ts](https://github.com/RazorDude/node-c/blob/m
 flowchart LR
   A[Stop old app servers] --> B[Recreate MySQL DBs<br/>main + configs]
   B --> C[Run migrations + seeds<br/>from dist, by timestamp]
-  C --> O[Recreate the auth mock's<br/>SQLite DB + seeds]
+  C --> P[Recreate the Postgres DB<br/>+ migrations]
+  P --> O[Recreate the auth mock's<br/>SQLite DB + seeds]
   O --> D[Recreate ClickHouse<br/>audit DB]
   D --> E[Flush Valkey]
   E --> F[Start apps with<br/>NODE_V8_COVERAGE]
@@ -29,10 +30,11 @@ flowchart LR
 
 1. Stops any app/SSO servers still running from a previous run (by port).
 2. Drops and recreates the main and configs MySQL databases, regenerates the datasource files (`DATASOURCE_ENV=endToEndTests`) and runs the migrations - **seeds run together with the migrations**, ordered by timestamp.
-3. Deletes the auth mock's SQLite database (`apps/test/auth-mock.sqlite`), regenerates its datasource file and runs its migrations and seeds.
-4. Drops and recreates the ClickHouse audit database and its tables: `userLoginLogs`, `entityAuditLogs`, and `dataModuleVariantLoginLogs`, which only the `clickHouseDatetimes` startup variant writes to, so that its rows don't show up in the login logs of the running apps.
-5. Flushes both Valkey instances, every master of the Valkey cluster and the Sentinel primary.
-6. Deletes the old log file and starts the apps (`npm run start:apps-test:direct`) with `NODE_V8_COVERAGE=coverage/results-data`.
+3. Drops and recreates the Postgres database of the `dbPostgres` data module, through the server's default `postgres` database, because Postgres can't drop the database of its open connection. It then regenerates the module's datasource file and runs its migrations. The `DATA_DB_POSTGRES_*` environment variables point at the server.
+4. Deletes the auth mock's SQLite database (`apps/test/auth-mock.sqlite`), regenerates its datasource file and runs its migrations and seeds.
+5. Drops and recreates the ClickHouse audit database and its tables: `userLoginLogs`, `entityAuditLogs`, and `dataModuleVariantLoginLogs`, which only the `clickHouseDatetimes` startup variant writes to, so that its rows don't show up in the login logs of the running apps.
+6. Flushes both Valkey instances, every master of the Valkey cluster and the Sentinel primary.
+7. Deletes the old log file and starts the apps (`npm run start:apps-test:direct`) with `NODE_V8_COVERAGE=coverage/results-data`.
 
 App logs go to `logs/app_logs_<NODE_ENV>.txt` - the first place to look when a request returns an unexpected 400/403/500.
 
@@ -105,6 +107,8 @@ The Okta logins use the `authMock` API of the reference app (`apps/test/src/api/
 The TOTP logins use the same `authMock` API as the user's authenticator app (`DomainAuthMockTOTPService`). `POST /totp/enrollments` takes the otpauth URI that the SSO app returns when a TOTP enrollment starts, and `POST /totp/codes` returns the current code of an enrolled account. The codes endpoint also takes `offsetSteps` (codes of earlier or later time steps) and `timeInSeconds` (the codes at a fixed time). The enrollments are stored in Valkey by the `cacheAuthMock` data module, with the account name as the key, so the mock keeps no state in memory. The mock generates the codes with `IAMMFATOTPService.generateCode`, the same method the IAM domain checks them with. The first test of `13.delegated.totpLogin` checks that method against the test vectors of RFC 6238, so the two sides can't share a bug unnoticed.
 
 A code is only valid during its 30-second time step (and one step before and after), so call `waitForFreshTOTPStep()` before a test that depends on the exact step of a code. A code is also only accepted if it's newer than the last accepted one, so a second successful code login in the same time step needs the code of the next step (`offsetSteps: 1`). `waitForFreshTOTPStep()` waits for up to 6 seconds, so the tests that call it need a longer timeout than vitest's default 5 seconds. Every TOTP completion step uses up the cache entry of its initiation step, so each completion attempt needs a new `initiateTOTPLogin` call. Until the enrollment is confirmed, every initiation step also generates a new secret, so its otpauth URI has to be registered with the auth mock again.
+
+The `authMock` API also stands in for a NodeC provider app that answers wrongly. `PUT /nodeC/users/tokens` answers a renewal with `{}`, without new tokens (`DomainAuthMockNodeCService`). The federated app's `userLocalRenewalWithoutTokens` consumer renews through it, and `10.federated.loginAndDelegatedParity` checks that the renewal then fails with 401 and deletes the stored refresh token. The consumer is registered only in the federated token manager, because a renewal finds its consumer by the `authService` name in the forged tokens.
 
 ### Forged tokens
 

@@ -36,6 +36,8 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
             baseUrl: 'http://localhost:2081'
           },
           oauth2: {
+            accessTokenAudiences: ['http://localhost:2091'],
+            issuerUri: 'http://localhost:2091',
             redirectUri: 'http://localhost:2081/users/auth/okta'
           }
         },
@@ -44,9 +46,24 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
             baseUrl: 'http://localhost:2081'
           }
         },
+        userLocalCreateUser: {
+          nodeC: {
+            baseUrl: 'http://localhost:2081'
+          }
+        },
+        userLocalFindUserBeforeAuth: {
+          nodeC: {
+            baseUrl: 'http://localhost:2081'
+          }
+        },
         userLocalGet: {
           nodeC: {
             baseUrl: 'http://localhost:2081'
+          }
+        },
+        userLocalRenewalWithoutTokens: {
+          nodeC: {
+            baseUrl: 'http://localhost:2091'
           }
         },
         userLocalUnreachable: {
@@ -75,7 +92,7 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
             redirectUri: 'http://localhost:2051/users/auth/okta'
           }
         },
-        passthroughConsumer: {
+        passthrough: {
           nodeC: {
             baseUrl: 'http://localhost:2081'
           }
@@ -98,13 +115,16 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
         },
         oauth2NoRedirect: {
           oauth2: {
+            accessTokenAudiences: ['http://localhost:2091'],
             accessTokenGrantUrl: 'http://localhost:2091/oauth2/token',
             authorizationUrl: 'http://localhost:2091/oauth2/authorize'
           }
         },
         oauth2NoScope: {
           oauth2: {
+            accessTokenAudiences: ['http://localhost:2091'],
             authorizationUrl: 'http://localhost:2091/oauth2/authorize',
+            issuerUri: 'http://localhost:2091',
             redirectUri: 'http://localhost:2081/users/auth/oauth2NoScope'
           }
         },

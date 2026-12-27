@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -23,6 +24,7 @@ import { DomainIAMUsersService } from '../../../../domain/iam/services/users/use
 
 import { SSOUsersAuthenticateDto } from './dto/authenticate.dto.js';
 import { SSOUsersAuthenticateOAuth2CallbackDto } from './dto/authenticateOAuth2Callback.dto.js';
+import { SSOUsersRenewTokensDto } from './dto/renewTokens.dto.js';
 
 /**
  * This controller is part of the authentication setup as a provider. Its authentication endpoints are used either
@@ -90,5 +92,13 @@ export class SSOUsersEntityController extends RESTAPIEntityController<
       mainFilterField: UserIdentifierField.Email,
       step: AppConfigDomainIAMAuthenticationStep.Complete
     });
+  }
+
+  @Put('tokens')
+  renewTokens(
+    @Body()
+    body: SSOUsersRenewTokensDto
+  ): ReturnType<DomainIAMAuthenticationManagerService['renewTokens']> {
+    return this.domainAuthenticationManagerService.renewTokens(body);
   }
 }

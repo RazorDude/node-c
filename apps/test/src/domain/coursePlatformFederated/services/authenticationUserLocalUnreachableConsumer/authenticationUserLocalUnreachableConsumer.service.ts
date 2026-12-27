@@ -13,7 +13,7 @@ export class DomainCoursePlatformFederatedAuthenticationUserLocalUnreachableCons
 > {
   constructor() {
     super(
-      Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_UNREACHABLE_SERVICE_NAME
+      Constants.DOMAIN_COURSE_PLATFORM_FEDERATED_AUTH_USER_LOCAL_UNREACHABLE_SERVICE_NAME
     );
   }
 }

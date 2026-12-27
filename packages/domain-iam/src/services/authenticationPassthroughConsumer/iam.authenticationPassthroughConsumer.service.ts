@@ -7,11 +7,7 @@ import ld from 'lodash';
 
 import { IAMAuthenticationConsumerService } from '../authenticationConsumer/iam.authenticationConsumer.service.js';
 
-import {
-  IAMAuthenticationPassthroughConsumerGetUserAuthenticationConfigResult,
-  IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenData,
-  IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenResult
-} from './iam.authenticationPassthroughConsumer.definitions.js';
+import { IAMAuthenticationPassthroughConsumerGetUserAuthenticationConfigResult } from './iam.authenticationPassthroughConsumer.definitions.js';
 
 /**
  * A service for integrating Passthrough authentication via other Node-C Apps as a consumer.
@@ -59,9 +55,4 @@ export abstract class IAMAuthenticationPassthroughConsumerService<
       };
     return ld.merge(defaultConfig, steps);
   }
-
-  // abstract, since the external access tokens come from the consumer, not from the provider that the parent class calls
-  abstract refreshExternalAccessToken(
-    data: IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenData
-  ): Promise<IAMAuthenticationPassthroughConsumerRefreshExternalAccessTokenResult>;
 }

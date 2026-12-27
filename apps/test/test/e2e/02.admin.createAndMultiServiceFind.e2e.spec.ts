@@ -186,6 +186,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
   const newUserId = 999922;
   const userId = 999921;
   let adminAccessToken = '';
+  let advancedCourseTagId = 0;
+  let beginnerCourseTagId = 0;
   let client: Redis;
   let sentinelClient: Redis;
   beforeAll(async () => {
@@ -769,19 +771,13 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(responseCheckBody.result.items).toHaveLength(
       dataPreCreateBody.result.items.length + 2
     );
-    const idsToFind: Record<number, boolean> = {
-      1: false,
-      2: false,
-      4: false
-    };
-    responseCheckBody.result.items.forEach((item: { id: number }) => {
-      if (idsToFind[item.id] === false) {
-        idsToFind[item.id] = true;
-      }
-    });
-    for (const id in idsToFind) {
-      expect(idsToFind[id]).toEqual(true);
-    }
+    expect(responseCheckBody.result.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 1 }),
+        expect.objectContaining({ id: 2 }),
+        expect.objectContaining({ id: 4 })
+      ])
+    );
   });
   it('should throw an error when saving the DB counterparts of courses that are already in the cache (runOnFirstServiceResultOnly=false, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=false, filterByFirstServiceResultFields set to id)', async () => {
     const response = await fetch(
@@ -819,19 +815,13 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     );
     const responseCheckBody = await responseCheck.json();
     expect(responseCheckBody.result.items).toHaveLength(3);
-    const idsToFind: Record<number, boolean> = {
-      1: false,
-      2: false,
-      4: false
-    };
-    responseCheckBody.result.items.forEach((item: { id: number }) => {
-      if (idsToFind[item.id] === false) {
-        idsToFind[item.id] = true;
-      }
-    });
-    for (const id in idsToFind) {
-      expect(idsToFind[id]).toEqual(true);
-    }
+    expect(responseCheckBody.result.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 1 }),
+        expect.objectContaining({ id: 2 }),
+        expect.objectContaining({ id: 4 })
+      ])
+    );
   });
   it('should search for courses in the cache and create using the db data all of the entries found in the DB that are not in the cache (runOnFirstServiceResultOnly=false, saveAdditionalResultsInFirstService enabled with useResultsForFirstServiceReturnData=false, filterByFirstServiceResultFields not set)', async () => {
     const dataPreCreate = await fetch(
@@ -885,21 +875,15 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(responseCheckBody.result.items).toHaveLength(
       dataPreCreateBody.result.items.length + 2
     );
-    const idsToFind: Record<number, boolean> = {
-      1: false,
-      2: false,
-      3: false,
-      4: false,
-      6: false
-    };
-    responseCheckBody.result.items.forEach((item: { id: number }) => {
-      if (idsToFind[item.id] === false) {
-        idsToFind[item.id] = true;
-      }
-    });
-    for (const id in idsToFind) {
-      expect(idsToFind[id]).toEqual(true);
-    }
+    expect(responseCheckBody.result.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 1 }),
+        expect.objectContaining({ id: 2 }),
+        expect.objectContaining({ id: 3 }),
+        expect.objectContaining({ id: 4 }),
+        expect.objectContaining({ id: 6 })
+      ])
+    );
   });
   it('should find courses in the cache with pagination and filters (page 1)', async () => {
     const response = await fetch(
@@ -1200,7 +1184,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
     expect(responseBody.result.items).toEqual([]);
-    expect(responseBody.resultsByService ?? {}).not.toHaveProperty('cache');
+    expect(responseBody).not.toHaveProperty('resultsByService.cache');
   });
   it("should find courses in the DB and the cache with the cache's own filters, when the DB results don't have the source field (filterByFirstServiceResultFields)", async () => {
     const response = await fetch(
@@ -1556,9 +1540,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
   it('should find a course by its primary key, and nothing for a missing one, in the Redis cluster and sentinel modules', async () => {
     for (const moduleCase of REDIS_TOPOLOGY_MODULE_CASES) {
       const { dataServiceName } = moduleCase;
-      const course = await findCourse(adminAccessToken, dataServiceName, 1003);
-      expect(course?.id).toEqual(1003);
-      expect(course?.name).toEqual('Course 1003');
+      expect(
+        await findCourse(adminAccessToken, dataServiceName, 1003)
+      ).toMatchObject({ id: 1003, name: 'Course 1003' });
       expect(
         await findCourse(adminAccessToken, dataServiceName, 999)
       ).toBeNull();
@@ -1635,8 +1619,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       await findAllCourseIds(adminAccessToken, 'cacheSentinelReplica')
     ).toEqual(primaryIds);
     expect(
-      (await findCourse(adminAccessToken, 'cacheSentinelReplica', 1005))?.name
-    ).toEqual('Course 1005');
+      await findCourse(adminAccessToken, 'cacheSentinelReplica', 1005)
+    ).toMatchObject({ name: 'Course 1005' });
   });
   it('should reject a create through the replica', async () => {
     const primaryIdsBefore = await findAllCourseIds(
@@ -1659,5 +1643,66 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(await findAllCourseIds(adminAccessToken, 'cacheSentinel')).toEqual(
       primaryIdsBefore
     );
+  });
+  it('should create course tags with jsonb metadata in the Postgres DB', async () => {
+    const tags = [
+      { metadata: { intro: true, level: 1 }, name: 'beginner' },
+      { metadata: { level: 3 }, name: 'advanced' }
+    ];
+    const createdIds: number[] = [];
+    for (const tag of tags) {
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags`,
+        {
+          body: JSON.stringify({ data: tag }),
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          method: HttpMethod.POST
+        }
+      );
+      expect(response.status).toEqual(HttpStatus.CREATED);
+      const { result } = await response.json();
+      expect(result).toMatchObject(tag);
+      createdIds.push(result.id);
+    }
+    [beginnerCourseTagId, advancedCourseTagId] = createdIds;
+  });
+  it('should throw a unique error when creating a course tag with a name that already exists in the Postgres DB', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags`,
+      {
+        body: JSON.stringify({ data: { metadata: {}, name: 'beginner' } }),
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('courseTags: name needs to be unique.');
+  });
+  it('should find the course tags whose jsonb metadata contains a key, and the ones whose metadata does not, in the Postgres DB', async () => {
+    const containsResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?filters[metadata][$contains]=intro&findAll=true`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(containsResponse.status).toEqual(HttpStatus.OK);
+    const containsBody = await containsResponse.json();
+    expect(containsBody.result.items).toEqual([
+      expect.objectContaining({ id: beginnerCourseTagId })
+    ]);
+    const notContainsResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?filters[metadata][$not][$contains]=intro&findAll=true`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(notContainsResponse.status).toEqual(HttpStatus.OK);
+    const notContainsBody = await notContainsResponse.json();
+    expect(notContainsBody.result.items).toEqual([
+      expect.objectContaining({ id: advancedCourseTagId })
+    ]);
   });
 });

@@ -17,7 +17,9 @@ import {
   IAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsResult,
   IAMAuthenticationOktaInitiateData,
   IAMAuthenticationOktaInitiateOptions,
-  IAMAuthenticationOktaInitiateResult
+  IAMAuthenticationOktaInitiateResult,
+  IAMAuthenticationOktaRefreshExternalAccessTokenData,
+  IAMAuthenticationOktaRefreshExternalAccessTokenResult
 } from './iam.authenticationOkta.definitions.js';
 
 /**
@@ -119,5 +121,11 @@ export class IAMAuthenticationOktaService<
       generateNonce: true,
       withPCKE: true
     }) as Promise<IAMAuthenticationOktaInitiateResult>;
+  }
+
+  async refreshExternalAccessToken(
+    data: IAMAuthenticationOktaRefreshExternalAccessTokenData
+  ): Promise<IAMAuthenticationOktaRefreshExternalAccessTokenResult> {
+    return super.refreshExternalAccessToken(data);
   }
 }

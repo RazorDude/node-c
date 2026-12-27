@@ -778,13 +778,15 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
           rawClient,
           storeKeyPrefix
         );
-        const [fieldTTL] =
-          courseFields.length > 0
-            ? await rawClient.httl(storeKeyPrefix, 'FIELDS', 1, courseFields[0])
-            : [];
+        const [fieldTTL] = await rawClient.httl(
+          storeKeyPrefix,
+          'FIELDS',
+          1,
+          courseFields[0]
+        );
         storeSummary = {
           courseCount: courseFields.length,
-          coursesExpire: typeof fieldTTL === 'number' && fieldTTL > 0,
+          coursesExpire: fieldTTL > 0,
           nodesWithCourses: nodesWithKeys
         };
       } else {

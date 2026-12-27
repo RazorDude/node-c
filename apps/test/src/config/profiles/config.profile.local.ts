@@ -57,7 +57,7 @@ export const appConfigProfileLocal: AppConfigProfile = {
             redirectUri: 'http://localhost:2050/users/auth/okta'
           }
         },
-        passthroughConsumer: {
+        passthrough: {
           nodeC: {
             baseUrl: 'http://localhost:2080'
           }

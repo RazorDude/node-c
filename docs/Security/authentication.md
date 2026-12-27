@@ -79,6 +79,8 @@ What `IAMAuthenticationManagerService.authenticate` does:
    - **refresh token** - signed with `jwtRefreshSecret`, expires after `refreshTokenExpiryTimeInHours` (unless `rememberUser` is set)
    - **access token** - signed with `jwtAccessSecret`, expires after `accessTokenExpiryTimeInMinutes`. Its payload has the `userId` and the refresh token.
    - **id token** - signed with `jwtIdSecret`. Its payload has the **user with permissions** (`getUserWithPermissionsData`, password removed)
+
+   Each token also has the claims that [Token claims](#token-claims) describes. The access and refresh tokens name the auth service that issued them in `authService`, which decides how they're renewed.
 6. If more steps are needed (e.g. MFA), it returns `{ nextStepsRequired: true, ... }` with the step's public fields instead.
 
 Every failure returns the same `400 { error: 'Authentication failed.' }`. The real reason for the error is only displayed in the logs (`[Domain.<module>.AuthenticationManager]...`).
@@ -147,13 +149,14 @@ The settings go in `authServiceSettings.<authType>.oauth2` of the IAM domain mod
 > [!WARNING]
 > The access token's signature isn't verified - NodeC only decodes the token and checks its claims.
 
-Refreshing the Okta access token isn't implemented yet.
+`refreshExternalAccessToken` renews Okta's tokens with a `refresh_token` grant at `accessTokenGrantUrl`. Okta returns a refresh token only for the `offline_access` scope. The app checks Okta's access token on each request only when `authServiceSettings.<authType>.processExternalTokensOnVerify` is `true`. See [Renewing tokens](#renewing-tokens).
 
 ### Federated login (consumer and provider)
 
 A NodeC app can delegate logins to another NodeC app (the provider, e.g. the SSO app) with the `*Consumer` services:
 - `IAMAuthenticationConsumerService` (and `IAMAuthenticationUserLocalConsumerService`, `IAMAuthenticationOAuth2ConsumerService`) forward the initiate/complete steps to the provider's endpoints with `httpRequest`, signed with an API key and secret.
 - The provider returns its tokens; the consumer uses them **as its own local tokens** (`useReturnedTokensAsLocal`) and takes the user from the provider's id token.
+- The consumer's auth services must have the names of the provider's ones (for example `okta` and `userLocal`), because the renewal finds the consumer by the `authService` name that the provider writes into its tokens. See [Renewing tokens](#renewing-tokens).
 
 The consumer's settings go in `authServiceSettings.<authType>.nodeC` of its IAM domain module's config. For a complete example, see [Federated login](../Recipes/federated-login.md).
 
@@ -162,7 +165,7 @@ The consumer's settings go in `authServiceSettings.<authType>.nodeC` of its IAM 
 | `baseUrl` | Required. The provider app's address, e.g. `http://localhost:2080`. It usually goes in the config profile, since it's different in every environment. |
 | `initiateEndpoint`, `initiateEndpointMethod` | Required. The provider's route for the initiate step, usually `POST /users/auth/<authType>`. |
 | `completeEndpoint`, `completeEndpointMethod` | Required. The provider's route for the complete step, usually `PATCH /users/auth/<authType>`. |
-| `refreshExternalAccessTokenEndpoint`, `refreshExternalAccessTokenEndpointMethod` | The provider's route for getting a new access token, usually `PUT /users/auth/<authType>`. |
+| `refreshExternalAccessTokenEndpoint`, `refreshExternalAccessTokenEndpointMethod` | The provider's route that renews its own tokens, usually `PUT /users/tokens`, which calls `IAMAuthenticationManagerService.renewTokens`. A consumer that uses the provider's tokens as its own sends them there, and the provider renews them together with the external tokens inside them (such as Okta's), stores them and returns them. A passthrough consumer sends the provider's tokens that its own tokens carry. |
 | `apiKey` | The API key that the provider issued to this app. It's sent in the `Authorization` header, and it comes from an environment variable. |
 | `apiSecret` | The secret that the requests are signed with. It's never sent, and it comes from an environment variable. |
 | `apiSecretHashingAlgorithm` | The HMAC algorithm of the signature, e.g. `'sha256'`. It has to match the provider's `apiSecretAlgorithm`. Without it, the requests aren't signed. |
@@ -173,7 +176,7 @@ The consumer calls `baseUrl` followed by the endpoint. It sends the data in the 
 
 ### Passthrough (provider side)
 
-`IAMAuthenticationPassthroughService` skips authentication: the caller (another NodeC app, authenticated with an API key on an `allowedApiKeyRoutes` route) has already authenticated the user, and the provider only finds the user and issues tokens - optionally wrapping external tokens passed in as `externalAccessToken`, `externalIdToken` and `externalRefreshToken`. `IAMAuthenticationPassthroughConsumerService` is the calling side. It's abstract: the external tokens come from the consumer, so a subclass implements `refreshExternalAccessToken` for them.
+`IAMAuthenticationPassthroughService` skips authentication: the caller (another NodeC app, authenticated with an API key on an `allowedApiKeyRoutes` route) has already authenticated the user, and the provider only finds the user and issues tokens - optionally wrapping external tokens passed in as `externalAccessToken`, `externalIdToken` and `externalRefreshToken`. `IAMAuthenticationPassthroughConsumerService` is the calling side. It's abstract, so the app extends it. It signs tokens of its own that carry the provider's tokens, and it renews the provider's tokens through the provider's `refreshExternalAccessTokenEndpoint`.
 
 ### MFA
 
@@ -229,6 +232,27 @@ The otpauth URI follows the Key URI Format that authenticator apps read, which t
 
 With `checkAccessTokenExistenceLocally`, the access token of a request must be one of the user's stored access tokens, and the refresh token of a renewal must be one of the user's stored refresh tokens. So a logout that deletes the stored tokens ends them at once, and a refresh token works for one renewal only. The store entry's TTL is derived from the token expiry and `accessTokenExpiryStorageTTLMultiplier` / `refreshTokenExpiryStorageTTLMultiplier`.
 
+## Token claims
+
+Besides `data`, `exp` and `iat`, every token that `IAMTokenManagerService` signs has these claims:
+
+| Claim | Value |
+|---|---|
+| `aud` | The module's `jwtAudience`, which defaults to the module name. `verify` accepts a token only when its `aud` is `jwtAudience` or one of `jwtAcceptedAudiences`. The check runs for the access, refresh and id tokens. |
+| `iss` | The module name. |
+| `jti` | A v7 UUID, unique for each token. A JWT depends only on its payload and secret, and `iat` and `exp` count whole seconds. Without a unique id, a renewal in the same second as the login would sign a token identical to the one it replaces, and deleting the replaced token from the store would delete the new one too. |
+| `data.authService` | In the access and refresh tokens, the name of the auth service that issued them, for example `userLocal` or `okta`. A consumer app renews a provider's tokens through its own auth service with the same name. See [Renewing tokens](#renewing-tokens). |
+
+In the reference app, the apps accept each other's tokens only where they share them:
+
+| Domain module | Signs `aud` | Accepts `aud` |
+|---|---|---|
+| `iam` (the IAM app, behind the SSO and delegated APIs) | `iam` | `iam` |
+| `coursePlatformFederated` | `coursePlatformFederated` (its id tokens) | `coursePlatformFederated`, `iam` |
+| `coursePlatformStandalone` | `coursePlatformStandalone` | `coursePlatformStandalone` |
+
+The federated domain accepts `iam`, because it uses the IAM app's access and refresh tokens as its own.
+
 ## Authenticating requests
 
 ```mermaid
@@ -254,10 +278,248 @@ flowchart TD
 3. **Bearer tokens** - `Authorization: Bearer <accessToken> [<refreshToken>]`, or the `sid` cookie.
    - The access token is verified. If `checkAccessTokenExistenceLocally` is set, the same token must also be stored for the user in the token store.
    - The user's stored **id token** is looked up by `userId` and merged into the token content - this is where `req.locals.user` comes from.
-   - If the access token has expired and a matching refresh token was sent, new access, refresh and id tokens are issued. With `checkAccessTokenExistenceLocally`, the refresh token must also be stored for the user. The new tokens are returned in the response's `Authorization: Bearer <access> <refresh>` header (and in the `sid` cookie, if a cookie was used).
+   - If the access token has expired and a matching refresh token was sent, new access, refresh and id tokens are issued. With `checkAccessTokenExistenceLocally`, the refresh token must also be stored for the user. The new tokens are returned in the response's `Authorization: Bearer <access> <refresh>` header (and in the `sid` cookie, if a cookie was used). [Renewing tokens](#renewing-tokens) describes who renews them.
    - If the token content has no user and `localSearchForUsersEnabledOnAuthorization` is set, the user is loaded with `getUserWithPermissionsData` on every request instead.
 
 Failures end the request with 401 (403 for API keys) and an **empty body**. This includes requests to routes that don't exist, since the middleware runs before routing.
+
+## Renewing tokens
+
+A request renews its tokens when it sends `Authorization: Bearer <accessToken> <refreshToken>` and either the access token has expired, or the external token inside it has (for an auth service with `processExternalTokensOnVerify`). The new tokens come back in the response's `Authorization` header, and the request goes on.
+
+### How the token manager renews tokens
+
+`IAMTokenManagerService.verifyAccessToken` finds the auth service named in the token's `authService`. When that service uses the provider's tokens as its own (`useReturnedTokensAsLocal`), only the provider can renew them, so they're renewed through the provider whichever token expired. Otherwise the app renews them itself, and asks the external provider only for an expired external token.
+
+```mermaid
+flowchart TD
+  A(["Access token or its external token expired"]) --> B{"The provider's tokens,<br/>or the external token expired?"}
+  B -- no --> H["Sign new local tokens,<br/>with the renewed external tokens if any"]
+  B -- yes --> C["authService.refreshExternalAccessToken"]
+  C --> D{"Renewal failed, or a consumer<br/>got no new tokens?"}
+  D -- yes --> E(["Delete the stored tokens, answer 401"])
+  D -- no --> F{"useReturnedTokensAsLocal?"}
+  F -- yes --> G["Store the returned tokens as local"]
+  F -- no --> H
+  G --> I(["Delete the replaced tokens, return the new ones"])
+  H --> I
+```
+
+The same setting decides which tokens the auth service sends to the provider. A consumer's `refreshExternalAccessToken` sends the `{ accessToken, refreshToken }` that it receives to the provider's `refreshExternalAccessTokenEndpoint`. The provider deletes the tokens that it replaces, so the consumer refuses a reply without a new access token and a new refresh token. The token manager then handles it like a failed renewal: it deletes the stored tokens and answers 401.
+
+```mermaid
+flowchart TD
+  A{"useReturnedTokensAsLocal?"} -- yes --> B["Send the local tokens<br/>(federated: the IAM tokens)"]
+  A -- no --> C["Send the external tokens inside the local ones<br/>(passthrough: the IAM tokens, Okta service: Okta's tokens)"]
+  B --> D["PUT /users/tokens or the provider's token endpoint"]
+  C --> D
+  D --> E{"A NodeC consumer, and the reply lacks<br/>a new access or refresh token?"}
+  E -- yes --> F(["Throw: the token manager deletes<br/>the stored tokens and answers 401"])
+  E -- no --> G(["Return the renewed tokens"])
+```
+
+### Examples from the reference app
+
+The reference app has an IAM app with two APIs, the SSO API and the delegated API, which both call the same IAM domain and its token store. The federated and standalone apps log users in through the SSO API. In the diagrams below, each box is one app. Its API layer receives the HTTP requests and passes them to its domain layer, which verifies, signs and stores the tokens and calls the other apps.
+
+#### Delegated API: password login and renewal
+
+The client logs in through the SSO API and sends the tokens to the delegated API. The tokens carry no external token, so the IAM domain renews them itself.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  box rgba(194,37,92,0.08) IAM app
+    participant SSO as SSO API
+    participant DEL as Delegated API
+    participant IAM as IAM domain
+  end
+  Note over C,IAM: Login: the IAM domain issues the tokens
+  C->>SSO: POST /users/auth/userLocal (email, password)
+  SSO->>IAM: authenticate (userLocal)
+  IAM->>IAM: check the password, sign + store the tokens (authService: userLocal)
+  IAM-->>SSO: tokens
+  SSO-->>C: tokens
+  Note over C,IAM: Renewal: the access token expired
+  C->>DEL: request with the expired access token and the refresh token
+  DEL->>IAM: verifyAccessToken
+  IAM->>IAM: verify the access token (aud iam): it expired
+  IAM->>IAM: verify the refresh token, find it in the store
+  IAM->>IAM: sign + store new tokens, delete the replaced ones
+  IAM-->>DEL: new tokens
+  DEL-->>C: response + new tokens in the Authorization header
+```
+
+#### Delegated API: Okta login and renewal
+
+After an Okta login, the tokens carry Okta's tokens. When Okta's access token expires, the IAM domain renews it with Okta directly, and the SSO API takes no part.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  box rgba(194,37,92,0.08) IAM app
+    participant SSO as SSO API
+    participant DEL as Delegated API
+    participant IAM as IAM domain
+  end
+  participant OK as Okta
+  Note over C,OK: Login: the IAM domain issues the tokens
+  C->>SSO: GET /users/auth/okta (code, state)
+  SSO->>IAM: complete (okta)
+  IAM->>OK: exchange the code
+  OK-->>IAM: Okta tokens
+  IAM->>IAM: sign + store tokens that carry the Okta tokens (authService: okta)
+  IAM-->>SSO: tokens
+  SSO-->>C: tokens
+  Note over C,OK: Renewal: the Okta token expired
+  C->>DEL: request with the tokens
+  DEL->>IAM: verifyAccessToken
+  IAM->>IAM: verify the access token (aud iam): the Okta token inside it expired
+  IAM->>IAM: verify the refresh token, find it in the store
+  IAM->>OK: refresh_token grant
+  OK-->>IAM: new Okta tokens
+  IAM->>IAM: sign + store new tokens, delete the replaced ones
+  IAM-->>DEL: new tokens
+  DEL-->>C: response + new tokens in the Authorization header
+```
+
+#### Federated app: Okta login and renewal
+
+The federated app logs users in through the SSO API and uses the IAM tokens as its own (`useReturnedTokensAsLocal`), so both apps store the same tokens. It renews them through the SSO API's `PUT /users/tokens`, and the IAM domain renews Okta's tokens inside them, signs and stores the new tokens and returns them.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  box rgba(0,168,107,0.1) Federated app
+    participant FA as Federated API
+    participant FD as Federated domain
+  end
+  box rgba(194,37,92,0.08) IAM app
+    participant SSO as SSO API
+    participant IAM as IAM domain
+  end
+  participant OK as Okta
+  Note over C,OK: Login: the IAM domain issues the tokens
+  C->>FA: GET /users/auth/okta (code, state)
+  FA->>FD: authenticate (okta)
+  FD->>SSO: PATCH /users/auth/okta
+  SSO->>IAM: complete (okta)
+  IAM->>OK: exchange the code
+  OK-->>IAM: Okta tokens
+  IAM->>IAM: sign + store IAM tokens that carry the Okta tokens (authService: okta)
+  IAM-->>SSO: IAM tokens
+  SSO-->>FD: IAM tokens
+  FD->>FD: store them as its own
+  FD-->>FA: tokens
+  FA-->>C: tokens
+  Note over C,OK: Renewal: the Okta token expired
+  C->>FA: request with the tokens
+  FA->>FD: verifyAccessToken
+  FD->>FD: aud iam accepted, the Okta token inside expired
+  FD->>SSO: PUT /users/tokens { accessToken, refreshToken }
+  SSO->>IAM: renewTokens
+  IAM->>IAM: the Okta token expired
+  IAM->>OK: refresh_token grant
+  OK-->>IAM: new Okta tokens
+  IAM->>IAM: sign + store new IAM tokens, delete the replaced ones
+  IAM-->>SSO: new IAM tokens
+  SSO-->>FD: new IAM tokens
+  FD->>FD: store them as its own
+  FD-->>FA: new tokens
+  FA-->>C: response + new tokens in the Authorization header
+```
+
+#### Federated app: password login and renewal
+
+After a password login, the tokens carry no external token. The federated domain still renews them through the SSO API, because its `userLocal` consumer, which the token's `authService` names, uses the IAM tokens as its own.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  box rgba(0,168,107,0.1) Federated app
+    participant FA as Federated API
+    participant FD as Federated domain
+  end
+  box rgba(194,37,92,0.08) IAM app
+    participant SSO as SSO API
+    participant IAM as IAM domain
+  end
+  Note over C,IAM: Login: the IAM domain issues the tokens
+  C->>FA: POST /users/auth/userLocal (email, password)
+  FA->>FD: authenticate (userLocal)
+  FD->>SSO: POST /users/auth/userLocal
+  SSO->>IAM: authenticate (userLocal)
+  IAM->>IAM: check the password, sign + store IAM tokens (authService: userLocal)
+  IAM-->>SSO: IAM tokens
+  SSO-->>FD: IAM tokens
+  FD->>FD: store them as its own
+  FD-->>FA: tokens
+  FA-->>C: tokens
+  Note over C,IAM: Renewal: the access token expired
+  C->>FA: request with the expired access token and the refresh token
+  FA->>FD: verifyAccessToken
+  FD->>FD: aud iam accepted, the access token expired
+  FD->>FD: its userLocal consumer uses the IAM tokens as local
+  FD->>SSO: PUT /users/tokens { accessToken, refreshToken }
+  SSO->>IAM: renewTokens
+  IAM->>IAM: verify the refresh token, find it in the store
+  IAM->>IAM: sign + store new IAM tokens, delete the replaced ones
+  IAM-->>SSO: new IAM tokens
+  SSO-->>FD: new IAM tokens
+  FD->>FD: store them as its own
+  FD-->>FA: new tokens
+  FA-->>C: response + new tokens in the Authorization header
+```
+
+#### Standalone app: passthrough login and renewal
+
+The standalone app checks the password itself, gets IAM tokens through the SSO API's passthrough login, and signs tokens of its own that carry them. When the IAM token inside expires, its passthrough consumer sends the IAM tokens to the same `PUT /users/tokens`, and the standalone domain wraps the renewed ones in new tokens of its own.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  box rgba(0,168,107,0.1) Standalone app
+    participant TA as Standalone API
+    participant TD as Standalone domain
+  end
+  box rgba(194,37,92,0.08) IAM app
+    participant SSO as SSO API
+    participant IAM as IAM domain
+  end
+  Note over C,IAM: Login: both domains issue tokens
+  C->>TA: POST /users/auth/userLocal (email, password)
+  TA->>TD: authenticate (userLocal)
+  TD->>TD: check the password
+  TD->>SSO: /users/auth/passthrough
+  SSO->>IAM: authenticate (passthrough)
+  IAM->>IAM: sign + store IAM tokens
+  IAM-->>SSO: IAM tokens
+  SSO-->>TD: IAM tokens
+  TD->>TD: sign + store standalone tokens that carry the IAM tokens
+  TD-->>TA: standalone tokens
+  TA-->>C: standalone tokens
+  Note over C,IAM: Renewal: the IAM token expired
+  C->>TA: request with the standalone tokens
+  TA->>TD: verifyAccessToken
+  TD->>TD: the IAM token inside expired
+  TD->>SSO: PUT /users/tokens { accessToken, refreshToken }
+  SSO->>IAM: renewTokens
+  IAM->>IAM: renew + store the IAM tokens, delete the replaced ones
+  IAM-->>SSO: new IAM tokens
+  SSO-->>TD: new IAM tokens
+  TD->>TD: sign + store standalone tokens that carry the new IAM tokens
+  TD-->>TA: new tokens
+  TA-->>C: response + new tokens in the Authorization header
+```
+
+The passthrough consumer's request body holds the IAM tokens from inside the standalone tokens:
+
+```json
+{
+  "accessToken": "<IAM access token>",
+  "refreshToken": "<IAM refresh token>"
+}
+```
 
 ## Configuration
 
@@ -282,6 +544,8 @@ Failures end the request with 401 (403 for API keys) and an **empty body**. This
 | `jwtAccessSecret` | The secret that access tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_ACCESS_SECRET`. |
 | `jwtIdSecret` | The secret that id tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_ID_SECRET`. |
 | `jwtRefreshSecret` | The secret that refresh tokens are signed with. It comes from `DOMAIN_<MODULE>_JWT_REFRESH_SECRET`. |
+| `jwtAudience` | The `aud` claim of the tokens that the module signs. The default is the module name. |
+| `jwtAcceptedAudiences` | The other audiences that the module accepts, for example the provider's module name in a consumer that uses the provider's tokens as its own. See [Token claims](#token-claims). |
 | `checkAccessTokenExistenceLocally` | Also require the access token of a request, and the refresh token of a renewal, to be stored for the user in the token store. See [Where tokens are stored](#where-tokens-are-stored). |
 | `defaultUserIdentifierField` | The user field that identifies users, usually `'id'`. Its value is saved in the tokens and used to find the user. |
 | `purgeOldFromData` | Delete all of the user's stored tokens of each issued type on a login or a renewal, so that a user can have only one session at a time. It is `true` when it isn't set. Set it to `false` to let a user be logged in on several devices at once. See [Where tokens are stored](#where-tokens-are-stored). |

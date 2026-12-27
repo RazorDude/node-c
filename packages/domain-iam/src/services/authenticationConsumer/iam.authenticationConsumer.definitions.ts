@@ -9,7 +9,9 @@ import {
   IAMAuthenticationInitiateOptions,
   IAMAuthenticationInitiateResult,
   IAMAuthenticationRefreshExternalAccessTokenData,
-  IAMAuthenticationRefreshExternalAccessTokenResult
+  IAMAuthenticationRefreshExternalAccessTokenResult,
+  IAMAuthenticationVerifyExternalAccessTokenData,
+  IAMAuthenticationVerifyExternalAccessTokenResult
 } from '../authentication/iam.authentication.definitions.js';
 
 export type IAMAuthenticationConsumerCompleteData =
@@ -45,3 +47,9 @@ export type IAMAuthenticationConsumerRefreshExternalAccessTokenData =
   IAMAuthenticationRefreshExternalAccessTokenData;
 export type IAMAuthenticationConsumerRefreshExternalAccessTokenResult =
   IAMAuthenticationRefreshExternalAccessTokenResult;
+
+export type IAMAuthenticationConsumerVerifyExternalAccessTokenData =
+  IAMAuthenticationVerifyExternalAccessTokenData;
+
+export type IAMAuthenticationConsumerVerifyExternalAccessTokenResult =
+  IAMAuthenticationVerifyExternalAccessTokenResult;

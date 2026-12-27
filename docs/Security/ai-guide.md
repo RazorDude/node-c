@@ -31,6 +31,8 @@ Checklists for working on authentication and permissions. See the [main AI guide
 3. Keep every failure as `ApplicationError('Authentication failed.')` and log the reason - don't leak it to the client.
 4. TOTP is the only MFA implementation (`IAMMFATOTPService`). Other MFA types need an `IAMMFAService` subclass, passed to the userLocal auth service in its `mfaServices` map. Users with `mfaIsEnabled` can't log in with only a password.
 5. An API module without IAM providers only serves anonymous routes - adding protected routes means providing the authorization service, token manager and (to load users) authentication manager.
+6. Keep the token manager working without a token store. Its token store and its auth services are optional, and its guards for them stay.
+7. A renewal runs inside the request that finds the tokens expired. Follow it in [Renewing tokens](./authentication.md#renewing-tokens): the token manager picks the auth service named in the token's `authService`, and that service's `useReturnedTokensAsLocal` decides whether the provider renews the tokens or the app signs them itself.
 
 ## Things that are easy to get wrong
 
@@ -40,3 +42,6 @@ Checklists for working on authentication and permissions. See the [main AI guide
 - A route param is `params.id`, not `query.params.id` - a path that never exists is *set* from the user value and grants access.
 - The 403 body never says why access was denied - only the log does.
 - API-key requests skip access control entirely - always set `allowedApiKeyRoutes`.
+- A consumer renews a provider's token through its own auth service with the name in the token's `authService`, so the consumer's auth services need the provider's names, and the token manager needs them too. A token that names an auth service that the consumer doesn't have can't be renewed, and the request gets 401.
+- A provider deletes the tokens that its renewal replaces. A NodeC consumer therefore refuses a renewal reply without a new access token and a new refresh token, instead of keeping the old ones.
+- The renewal that fails at the provider deletes the session's stored tokens. The renewal that succeeds without `purgeOldFromData` deletes only the replaced tokens, so the user's other sessions stay.

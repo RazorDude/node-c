@@ -132,7 +132,7 @@ export class RedisStoreService {
         settings
       );
       client.on('error', (error: unknown) => {
-        logger.error(`[RedisStoreService][${dataModuleName}]: Error:`, error);
+        logger.error(error, `[RedisStoreService][${dataModuleName}]: Error.`);
       });
       await RedisStoreService.connectClient(client, connectionOptions);
       return client;

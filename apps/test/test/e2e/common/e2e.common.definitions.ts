@@ -99,6 +99,7 @@ export interface TestStoredToken {
 
 // the decoded payload of a token issued by the IAM module
 export interface TestTokenPayload {
+  aud: string;
   data: GenericObject & { userId: number | string };
   exp: number;
   iat: number;

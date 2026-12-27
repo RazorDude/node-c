@@ -6,11 +6,14 @@ import { HttpStatus } from '@nestjs/common';
 
 import { HttpMethod } from '@node-c/core';
 
+import { Redis } from 'ioredis';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
   TestCourseItemResponseBody,
   TestCourseListResponseBody,
+  TestStoredToken,
+  TestTokenType,
   TestUserWithRoles
 } from './common/e2e.common.definitions.js';
 import {
@@ -18,8 +21,11 @@ import {
   BASE_URL_COURSE_PLATFORM_STANDALONE,
   BASE_URL_SSO,
   authorizeWithAuthMock,
+  connectToCacheAuth,
+  connectToCacheStandalone,
   decodeTokenPayload,
   findUserByEmail,
+  getAuthorizationHeaderParts,
   loginUser,
   readEndToEndTestsEnv,
   requestCourses,
@@ -35,6 +41,27 @@ function logInThroughStandaloneAPI(
     headers: { 'content-type': 'application/json' },
     method: HttpMethod.POST
   });
+}
+
+async function removeStoredTokens(
+  client: Redis,
+  storeKey: string,
+  tokensToRemove: Record<string, boolean>
+): Promise<void> {
+  const storedValue = await client.get(storeKey);
+  const storedTokens: TestStoredToken[] =
+    storedValue === null ? [] : JSON.parse(storedValue);
+  const remainingTokens: TestStoredToken[] = [];
+  for (const storedToken of storedTokens) {
+    if (!Object.hasOwn(tokensToRemove, storedToken.token)) {
+      remainingTokens.push(storedToken);
+    }
+  }
+  if (remainingTokens.length) {
+    await client.set(storeKey, JSON.stringify(remainingTokens), 'KEEPTTL');
+    return;
+  }
+  await client.del(storeKey);
 }
 
 // The standalone API logs users in itself, against the same users as the SSO app, and signs its own tokens with its
@@ -165,17 +192,19 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
   });
   it('should return an error with status 401 when calling the standalone API with an access token that has an external token of the password login', async () => {
     const envVars = await readEndToEndTestsEnv();
+    const { aud, iss } = decodeTokenPayload(adminStandaloneAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const accessToken = signTestToken(
       {
         data: {
           externalToken: 'externalToken',
-          externalTokenAuthService: 'userLocal',
+          authService: 'userLocal',
           userId: 999910
         },
         exp: now + 60,
         iat: now,
-        iss: decodeTokenPayload(adminStandaloneAccessToken).iss
+        aud,
+        iss
       },
       envVars.DOMAIN_COURSE_PLATFORM_STANDALONE_JWT_ACCESS_SECRET
     );
@@ -348,6 +377,204 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     const refreshTokenPayload = decodeTokenPayload(refreshToken);
     expect(accessTokenPayload.exp - accessTokenPayload.iat).toEqual(120);
     expect(refreshTokenPayload.exp - refreshTokenPayload.iat).toEqual(7200);
+  });
+  it('should fail to log a user in through the passthrough completion step of the SSO app without filters, since it has no user to search for', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const body = JSON.stringify({
+      auth: { externalAccessToken: 'externalAccessToken' }
+    });
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update(body)
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/passthrough`, {
+      body,
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`,
+        'content-type': 'application/json'
+      },
+      method: HttpMethod.PATCH.toUpperCase()
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('Authentication failed.');
+  });
+  it("should renew the access token's expired SSO token through the SSO app, and return the renewed tokens in the Authorization header", async () => {
+    const loginResponse = await logInThroughStandaloneAPI(
+      'user3@node-c.com',
+      'User3Password'
+    );
+    expect(loginResponse.status).toEqual(HttpStatus.CREATED);
+    const { accessToken, refreshToken } = await loginResponse.json();
+    const envVars = await readEndToEndTestsEnv();
+    const now = Math.floor(Date.now() / 1000);
+    const accessTokenPayload = decodeTokenPayload(accessToken);
+    const ssoAccessToken = String(accessTokenPayload.data.externalToken);
+    const ssoRefreshToken = String(
+      decodeTokenPayload(refreshToken).data.externalToken
+    );
+    // the access token lives as long as its SSO token, so only the SSO token is left expired
+    const expiredSSOAccessToken = signTestToken(
+      { ...decodeTokenPayload(ssoAccessToken), exp: now - 60, iat: now - 120 },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const validAccessToken = signTestToken(
+      {
+        ...accessTokenPayload,
+        data: {
+          ...accessTokenPayload.data,
+          externalToken: expiredSSOAccessToken
+        },
+        exp: now + 60,
+        iat: now
+      },
+      envVars.DOMAIN_COURSE_PLATFORM_STANDALONE_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`,
+      {
+        headers: { authorization: `Bearer ${validAccessToken} ${refreshToken}` }
+      }
+    );
+    // the user has no permissions for the courses, so the renewed and authorized request is still forbidden
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+    const authorizationHeaderParts = getAuthorizationHeaderParts(response);
+    expect(authorizationHeaderParts.length).toEqual(3);
+    const renewedAccessTokenPayload = decodeTokenPayload(
+      authorizationHeaderParts[1]
+    );
+    const renewedSSOAccessToken = String(
+      renewedAccessTokenPayload.data.externalToken
+    );
+    const renewedSSORefreshToken = String(
+      decodeTokenPayload(authorizationHeaderParts[2]).data.externalToken
+    );
+    const userId = `${accessTokenPayload.data.userId}`;
+    const ssoClient = await connectToCacheAuth();
+    await removeStoredTokens(
+      ssoClient,
+      `store-cache-auth:token:${userId}:${TestTokenType.Access}`,
+      { [renewedSSOAccessToken]: true, [ssoAccessToken]: true }
+    );
+    await removeStoredTokens(
+      ssoClient,
+      `store-cache-auth:token:${userId}:${TestTokenType.Refresh}`,
+      { [renewedSSORefreshToken]: true, [ssoRefreshToken]: true }
+    );
+    await ssoClient.quit();
+    const standaloneClient = await connectToCacheStandalone();
+    await removeStoredTokens(
+      standaloneClient,
+      `store-cache-standalone-token-${userId}-${TestTokenType.Access}`,
+      { [accessToken]: true, [authorizationHeaderParts[1]]: true }
+    );
+    await removeStoredTokens(
+      standaloneClient,
+      `store-cache-standalone-token-${userId}-${TestTokenType.Refresh}`,
+      { [authorizationHeaderParts[2]]: true, [refreshToken]: true }
+    );
+    await standaloneClient.quit();
+    expect(renewedAccessTokenPayload.data.userId).toEqual(
+      accessTokenPayload.data.userId
+    );
+    expect(renewedSSOAccessToken).not.toEqual(expiredSSOAccessToken);
+    expect(decodeTokenPayload(renewedSSOAccessToken).exp).toBeGreaterThan(now);
+    expect(renewedSSORefreshToken).not.toEqual(ssoRefreshToken);
+  });
+  it("should return an error with status 401 and delete the stored refresh token when the SSO app refuses to renew the access token's expired SSO token", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const now = Math.floor(Date.now() / 1000);
+    const { aud: ssoAud, iss: ssoIss } = decodeTokenPayload(adminAccessToken);
+    const { aud: standaloneAud, iss: standaloneIss } = decodeTokenPayload(
+      adminStandaloneAccessToken
+    );
+    const userId = '999937';
+    const ssoRefreshToken = signTestToken(
+      {
+        data: {
+          externalToken: 'standaloneRefreshToken',
+          authService: 'passthrough',
+          userId
+        },
+        exp: now + 3600,
+        iat: now - 10,
+        aud: ssoAud,
+        iss: ssoIss
+      },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const ssoAccessToken = signTestToken(
+      {
+        data: {
+          externalToken: 'standaloneAccessToken',
+          authService: 'passthrough',
+          refreshToken: ssoRefreshToken,
+          userId
+        },
+        exp: now - 60,
+        iat: now - 120,
+        aud: ssoAud,
+        iss: ssoIss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const standaloneRefreshToken = signTestToken(
+      {
+        data: {
+          externalToken: ssoRefreshToken,
+          authService: 'passthrough',
+          userId
+        },
+        exp: now + 3600,
+        iat: now - 10,
+        aud: standaloneAud,
+        iss: standaloneIss
+      },
+      envVars.DOMAIN_COURSE_PLATFORM_STANDALONE_JWT_REFRESH_SECRET
+    );
+    const standaloneAccessToken = signTestToken(
+      {
+        data: {
+          externalToken: ssoAccessToken,
+          authService: 'passthrough',
+          refreshToken: standaloneRefreshToken,
+          userId
+        },
+        exp: now + 60,
+        iat: now - 10,
+        aud: standaloneAud,
+        iss: standaloneIss
+      },
+      envVars.DOMAIN_COURSE_PLATFORM_STANDALONE_JWT_ACCESS_SECRET
+    );
+    const storeKey = `store-cache-standalone-token-${userId}-${TestTokenType.Refresh}`;
+    const standaloneClient = await connectToCacheStandalone();
+    await standaloneClient.set(
+      storeKey,
+      JSON.stringify([
+        {
+          createdAt: new Date().toISOString(),
+          token: standaloneRefreshToken,
+          type: TestTokenType.Refresh,
+          userId
+        }
+      ]),
+      'EX',
+      60
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${standaloneAccessToken} ${standaloneRefreshToken}`
+        }
+      }
+    );
+    const storedRefreshTokens = await standaloneClient.get(storeKey);
+    await standaloneClient.del(storeKey);
+    await standaloneClient.quit();
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    expect(storedRefreshTokens).toBeNull();
   });
   it('should find all courses as the admin user, the same as the delegated API', async () => {
     const query = '?findAll=true&orderBy[id]=asc';

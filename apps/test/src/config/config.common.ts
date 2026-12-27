@@ -15,6 +15,7 @@ export const appConfigCommon: AppConfigCommon = {
   api: {
     authMock: {
       anonymousAccessRoutes: {
+        '/nodeC/users/tokens': [HttpMethod.PUT],
         // no methods, so it makes no route anonymous - it's here so that routes with parameters are checked
         '/oauth2/:endpoint': [],
         '/oauth2/authorize': [HttpMethod.GET],
@@ -37,6 +38,8 @@ export const appConfigCommon: AppConfigCommon = {
           HttpMethod.POST
         ],
         '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.POST],
+        '/users/auth/userLocalCreateUser': [HttpMethod.POST],
+        '/users/auth/userLocalFindUserBeforeAuth': [HttpMethod.POST],
         '/users/auth/userLocalGet': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalNoBaseUrl': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalUnreachable': [HttpMethod.PATCH, HttpMethod.POST],
@@ -57,7 +60,8 @@ export const appConfigCommon: AppConfigCommon = {
     },
     sso: {
       allowedApiKeyRoutes: {
-        '/users/auth/passthrough': [HttpMethod.PATCH, HttpMethod.POST]
+        '/users/auth/passthrough': [HttpMethod.PATCH, HttpMethod.POST],
+        '/users/tokens': [HttpMethod.PUT]
       },
       apiSecretAlgorithm: 'sha256',
       anonymousAccessRoutes: {
@@ -96,9 +100,11 @@ export const appConfigCommon: AppConfigCommon = {
             completeEndpointMethod: HttpMethod.PATCH,
             initiateEndpoint: '/users/auth/okta',
             initiateEndpointMethod: HttpMethod.POST,
-            refreshExternalAccessTokenEndpoint: '/users/auth/okta',
+            refreshExternalAccessTokenEndpoint: '/users/tokens',
             refreshExternalAccessTokenEndpointMethod: HttpMethod.PUT
-          }
+          },
+          oauth2: { verifyTokensLocally: true },
+          processExternalTokensOnVerify: true
         },
         userLocal: {
           nodeC: {
@@ -107,13 +113,33 @@ export const appConfigCommon: AppConfigCommon = {
             completeEndpointMethod: HttpMethod.PATCH,
             initiateEndpoint: '/users/auth/userLocal',
             initiateEndpointMethod: HttpMethod.POST,
-            refreshExternalAccessTokenEndpoint: '/users/auth/userLocal',
+            refreshExternalAccessTokenEndpoint: '/users/tokens',
             refreshExternalAccessTokenEndpointMethod: HttpMethod.PUT
           },
           steps: {
             complete: {},
             initiate: {}
           }
+        },
+        userLocalCreateUser: {
+          nodeC: {
+            apiSecretHashingAlgorithm: 'sha256',
+            completeEndpoint: '/users/auth/userLocal',
+            completeEndpointMethod: HttpMethod.PATCH,
+            initiateEndpoint: '/users/auth/userLocal',
+            initiateEndpointMethod: HttpMethod.POST
+          },
+          steps: { complete: { createUser: true } }
+        },
+        userLocalFindUserBeforeAuth: {
+          nodeC: {
+            apiSecretHashingAlgorithm: 'sha256',
+            completeEndpoint: '/users/auth/userLocal',
+            completeEndpointMethod: HttpMethod.PATCH,
+            initiateEndpoint: '/users/auth/userLocal',
+            initiateEndpointMethod: HttpMethod.POST
+          },
+          steps: { initiate: { findUser: true, findUserBeforeAuth: true } }
         },
         userLocalGet: {
           nodeC: {
@@ -141,6 +167,12 @@ export const appConfigCommon: AppConfigCommon = {
             initiate: {}
           }
         },
+        userLocalRenewalWithoutTokens: {
+          nodeC: {
+            refreshExternalAccessTokenEndpoint: '/nodeC/users/tokens',
+            refreshExternalAccessTokenEndpointMethod: HttpMethod.PUT
+          }
+        },
         userLocalUnreachable: {
           nodeC: {
             completeEndpoint: '/users/auth/userLocal',
@@ -166,7 +198,9 @@ export const appConfigCommon: AppConfigCommon = {
         }
       },
       checkAccessTokenExistenceLocally: false,
-      defaultUserIdentifierField: 'id'
+      defaultUserIdentifierField: 'id',
+      // the federated app uses the SSO app's tokens as its own
+      jwtAcceptedAudiences: [Constants.DOMAIN_IAM_MODULE_NAME]
     },
     coursePlatformStandalone: {
       accessTokenExpiryTimeInMinutes: 1,
@@ -178,16 +212,17 @@ export const appConfigCommon: AppConfigCommon = {
             verifyTokensLocally: true
           }
         },
-        passthroughConsumer: {
+        passthrough: {
           nodeC: {
             apiSecretHashingAlgorithm: 'sha256',
             completeEndpoint: '/users/auth/passthrough',
             completeEndpointMethod: HttpMethod.PATCH,
             initiateEndpoint: '/users/auth/passthrough',
             initiateEndpointMethod: HttpMethod.POST,
-            refreshExternalAccessTokenEndpoint: '/users/auth/passthrough',
+            refreshExternalAccessTokenEndpoint: '/users/tokens',
             refreshExternalAccessTokenEndpointMethod: HttpMethod.PUT
-          }
+          },
+          processExternalTokensOnVerify: true
         },
         userLocal: {
           processExternalTokensOnVerify: true,
@@ -252,13 +287,16 @@ export const appConfigCommon: AppConfigCommon = {
           }
         },
         oauth2NoRedirect: {
-          oauth2: { codeChallengeMethod: 'S256', defaultScope: 'openid' }
+          oauth2: { codeChallengeMethod: 'S256', defaultScope: 'openid' },
+          processExternalTokensOnVerify: true
         },
         oauth2NoScope: {
-          oauth2: { codeChallengeMethod: 'S256' }
+          oauth2: { codeChallengeMethod: 'S256', verifyTokensLocally: true },
+          processExternalTokensOnVerify: true
         },
         oauth2NoUrls: {
-          oauth2: { codeChallengeMethod: 'S256', defaultScope: 'openid' }
+          oauth2: { codeChallengeMethod: 'S256', defaultScope: 'openid' },
+          processExternalTokensOnVerify: true
         },
         okta: {
           oauth2: {
@@ -430,6 +468,10 @@ export const appConfigCommon: AppConfigCommon = {
     dbConfigs: {
       connectionName: Constants.DATA_DB_CONFIGS_MODULE_CONNECTION_NAME,
       type: RDBType.MySQL
+    },
+    dbPostgres: {
+      connectionName: Constants.DATA_DB_POSTGRES_MODULE_CONNECTION_NAME,
+      type: RDBType.PG
     }
   }
 };

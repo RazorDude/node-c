@@ -159,7 +159,8 @@ export class IAMAuthorizationService<
         newRefreshToken = tokenRes.newRefreshToken;
       }
     } catch (e) {
-      logger.error('Failed to parse the access or refresh token:', e);
+      // an error passed first is serialized with its message and stack, which plain errors lose as context
+      logger.error(e, 'Failed to parse the access or refresh token.');
       return { valid: false };
     }
     return {

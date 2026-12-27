@@ -22,8 +22,10 @@
     "start:dev:debug": "node --watch --inspect-brk -r dist/main.js",
     "typeorm:migration:generate:db": "npx @node-c/data-typeorm migration:generate -d datasource-db-${DATASOURCE_ENV}.js ${MIGRATION_NAME}",
     "typeorm:migration:generate:dbConfigs": "npx @node-c/data-typeorm migration:generate -d datasource-dbConfigs-${DATASOURCE_ENV}.js ${MIGRATION_NAME}",
+    "typeorm:migration:generate:dbPostgres": "npx @node-c/data-typeorm migration:generate -d datasource-dbPostgres-${DATASOURCE_ENV}.js ${MIGRATION_NAME}",
     "typeorm:migration:run:db": "npx @node-c/data-typeorm migration:run -d datasource-db-${DATASOURCE_ENV}.js",
     "typeorm:migration:run:dbConfigs": "npx @node-c/data-typeorm migration:run -d datasource-dbConfigs-${DATASOURCE_ENV}.js",
+    "typeorm:migration:run:dbPostgres": "npx @node-c/data-typeorm migration:run -d datasource-dbPostgres-${DATASOURCE_ENV}.js",
     "typeorm:migration:run:authMock": "npx @node-c/data-typeorm migration:run -d datasource-authMock-${DATASOURCE_ENV}.js"
   },
   "dependencies": {

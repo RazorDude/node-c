@@ -21,7 +21,7 @@ export class DomainCoursePlatformStandaloneAuthenticationOktaService extends IAM
   protected static readonly INITIAL_PASSWORD_LENGTH = 30;
 
   constructor() {
-    super(Constants.DOMAIN_COURSE_PLATFORM_AUTH_OKTA_SERVICE_NAME);
+    super(Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_OKTA_SERVICE_NAME);
   }
 
   async getUserDataFromExternalTokenPayloads(

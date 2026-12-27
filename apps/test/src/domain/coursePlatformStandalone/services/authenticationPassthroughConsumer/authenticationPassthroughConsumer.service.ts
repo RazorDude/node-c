@@ -1,16 +1,10 @@
-/* oxlint-disable eslint/require-await -- Inheritance. */
 import { Injectable } from '@nestjs/common';
 
-import { ApplicationError } from '@node-c/core';
 import { IAMAuthenticationPassthroughConsumerService } from '@node-c/domain-iam';
 
 import { Constants } from '../../../../common/definitions/common.constants.js';
 
-import {
-  CoursePlatformStandaloneAuthenticationPassthroughConsumerRefreshExternalAccessTokenData,
-  CoursePlatformStandaloneAuthenticationPassthroughConsumerRefreshExternalAccessTokenResult,
-  CoursePlatformStandaloneAuthenticationPassthroughConsumerUserFields
-} from './authenticationPassthroughConsumer.definitions.js';
+import { CoursePlatformStandaloneAuthenticationPassthroughConsumerUserFields } from './authenticationPassthroughConsumer.definitions.js';
 
 /**
  * A service for integrating Passthrough authentication via other Node-C Apps as a consumer.
@@ -23,16 +17,7 @@ export class CoursePlatformStandaloneAuthenticationPassthroughConsumerService ex
 > {
   constructor() {
     super(
-      Constants.DOMAIN_COURSE_PLATFORM_AUTH_PASSTHROUGH_CONSUMER_SERVICE_NAME
-    );
-  }
-
-  // This method must be implemented in the child class, since the external access tokens come from the consumer.
-  async refreshExternalAccessToken(
-    _data: CoursePlatformStandaloneAuthenticationPassthroughConsumerRefreshExternalAccessTokenData
-  ): Promise<CoursePlatformStandaloneAuthenticationPassthroughConsumerRefreshExternalAccessTokenResult> {
-    throw new ApplicationError(
-      `[${this.moduleName}][${this.serviceName}]: Method "refreshExternalAccessToken" not implemented.`
+      Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_PASSTHROUGH_SERVICE_NAME
     );
   }
 }

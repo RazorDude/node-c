@@ -18,8 +18,11 @@ export class DomainCoursePlatformStandaloneAuthenticationUserLocalService extend
   DomainCoursePlatformStandaloneAuthenticationUserLocalUserFields
 > {
   constructor(mfaTOTPService: DomainCoursePlatformStandaloneMFATOTPService) {
-    super(Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME, {
-      [IAMMFAType.TOTP]: mfaTOTPService
-    });
+    super(
+      Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_USER_LOCAL_SERVICE_NAME,
+      {
+        [IAMMFAType.TOTP]: mfaTOTPService
+      }
+    );
   }
 }

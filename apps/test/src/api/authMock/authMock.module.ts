@@ -8,7 +8,7 @@ import {
 import { Constants } from '../../common/definitions/common.constants.js';
 import * as FolderData from './controllers/authMock.controllers.js';
 
-// a mock of the Okta API and of an authenticator app, used by the SSO app's Okta and TOTP logins in the e2e tests
+// a mock of the Okta API, of an authenticator app and of a Node-C provider app, used by the Okta and TOTP logins and the federated renewals in the e2e tests
 @Module({})
 export class APIAuthMockModule extends BaseHTTPAPIModule {
   static readonly moduleOptions: HTTPAPIModuleOptions = {

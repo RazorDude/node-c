@@ -85,10 +85,10 @@ export interface IAMAuthenticationInitiateResult {
   valid: boolean;
 }
 
-export interface IAMAuthenticationRefreshExternalAccessTokenData {
+export type IAMAuthenticationRefreshExternalAccessTokenData = {
   accessToken: string;
   refreshToken: string;
-}
+};
 
 export interface IAMAuthenticationRefreshExternalAccessTokenResult {
   error?: string;

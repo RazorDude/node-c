@@ -19,11 +19,11 @@ export class DomainCoursePlatformStandaloneTokenManagerService extends BaseIAMTo
   ) {
     super(
       {
-        [Constants.DOMAIN_COURSE_PLATFORM_AUTH_OKTA_SERVICE_NAME]:
+        [Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_OKTA_SERVICE_NAME]:
           authenticationOktaService,
-        [Constants.DOMAIN_COURSE_PLATFORM_AUTH_PASSTHROUGH_CONSUMER_SERVICE_NAME]:
+        [Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_PASSTHROUGH_SERVICE_NAME]:
           authenticationPassthroughConsumerService,
-        [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME]:
+        [Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_USER_LOCAL_SERVICE_NAME]:
           authenticationUserLocalService
       },
       domainTokensEntityService

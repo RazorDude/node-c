@@ -112,6 +112,8 @@ export interface AppConfigCommonDomainIAM {
   }>;
   checkAccessTokenExistenceLocally?: boolean;
   defaultUserIdentifierField: string;
+  jwtAcceptedAudiences?: string[];
+  jwtAudience?: string;
   mfaServiceSettings?: AppConfigCommonDomainIAMMFAServiceSettings;
   purgeOldFromData?: boolean;
   refreshTokenExpiryStorageTTLMultiplier?: number;
@@ -394,6 +396,8 @@ export interface AppConfigProfileDomainIAM {
   }>;
   checkAccessTokenExistenceLocally?: boolean;
   defaultUserIdentifierField?: string;
+  jwtAcceptedAudiences?: string[];
+  jwtAudience?: string;
   purgeOldFromData?: boolean;
   refreshTokenExpiryStorageTTLMultiplier?: number;
   refreshTokenExpiryTimeInHours?: number;

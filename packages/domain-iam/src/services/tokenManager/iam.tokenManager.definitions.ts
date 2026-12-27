@@ -1,10 +1,8 @@
 import { DomainCreateOptions } from '@node-c/core';
 
-import { IAMAuthenticationType } from '../authentication/iam.authentication.definitions.js';
-
 export interface BaseTokenEntityFields {
+  authService?: string;
   externalToken?: string;
-  externalTokenAuthService?: IAMAuthenticationType;
 }
 
 export interface DecodedTokenContent<TokenEntityFields> {

@@ -43,11 +43,11 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
   ) {
     super(
       {
-        [Constants.DOMAIN_COURSE_PLATFORM_AUTH_OKTA_SERVICE_NAME]:
+        [Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_OKTA_SERVICE_NAME]:
           authenticationOktaService,
-        [Constants.DOMAIN_COURSE_PLATFORM_AUTH_PASSTHROUGH_CONSUMER_SERVICE_NAME]:
+        [Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_PASSTHROUGH_SERVICE_NAME]:
           authenticationPassthroughConsumerService,
-        [Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_SERVICE_NAME]:
+        [Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_USER_LOCAL_SERVICE_NAME]:
           authenticationUserLocalService
       },
       dataUserStepDataItemsService,
@@ -64,9 +64,9 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
       'nextStepsRequired' in authenticateResult ||
       (options.step === AppConfigDomainIAMAuthenticationStep.Initiate &&
         options.auth.type ===
-          Constants.DOMAIN_COURSE_PLATFORM_AUTH_OKTA_SERVICE_NAME) ||
+          Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_OKTA_SERVICE_NAME) ||
       options.auth.type ===
-        Constants.DOMAIN_COURSE_PLATFORM_AUTH_PASSTHROUGH_CONSUMER_SERVICE_NAME
+        Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_PASSTHROUGH_SERVICE_NAME
     ) {
       return authenticateResult;
     }
@@ -78,7 +78,7 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
           externalAccessToken: authenticateResult.accessToken,
           externalIdToken: authenticateResult.idToken,
           externalRefreshToken: authenticateResult.refreshToken,
-          type: Constants.DOMAIN_COURSE_PLATFORM_AUTH_PASSTHROUGH_CONSUMER_SERVICE_NAME
+          type: Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_PASSTHROUGH_SERVICE_NAME
         },
         filters: { email: authenticateResult.user.email },
         mainFilterField: UserIdentifierField.Email,
@@ -97,7 +97,7 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
         };
       }
       throw new ApplicationError(
-        `Authentication failed (type ${Constants.DOMAIN_COURSE_PLATFORM_AUTH_PASSTHROUGH_CONSUMER_SERVICE_NAME}).`
+        `Authentication failed (type ${Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_PASSTHROUGH_SERVICE_NAME}).`
       );
     }
     throw new ApplicationError(

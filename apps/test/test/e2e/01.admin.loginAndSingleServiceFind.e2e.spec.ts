@@ -9,7 +9,7 @@ import { HttpStatus } from '@nestjs/common';
 import { HttpMethod } from '@node-c/core';
 
 import { Redis } from 'ioredis';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import {
   TestStoredToken,
@@ -24,6 +24,7 @@ import {
   connectToCacheAuth,
   decodeTokenPayload,
   findUserByEmail,
+  getAuthorizationHeaderParts,
   getStoredTestTokens,
   loginUser,
   readEndToEndTestsEnv,
@@ -39,6 +40,35 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   let adminLoginLogs: TestUserLoginLog[] = [];
   let adminRefreshToken = '';
   let adminUserId = 0;
+  afterAll(async () => {
+    const testUserIds = [
+      '999901',
+      '999902',
+      '999903',
+      '999904',
+      '999905',
+      '999906',
+      '999908',
+      '999909',
+      '999910',
+      '999911',
+      '999912',
+      '999931',
+      '999932',
+      '999933',
+      '999934'
+    ];
+    const tokenTypes = Object.values(TestTokenType);
+    const storeKeys: string[] = [];
+    for (const testUserId of testUserIds) {
+      for (const tokenType of tokenTypes) {
+        storeKeys.push(`store-cache-auth:token:${testUserId}:${tokenType}`);
+      }
+    }
+    const client = await connectToCacheAuth();
+    await client.del(...storeKeys);
+    await client.quit();
+  });
   it('should log the admin user in successfully', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -126,10 +156,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   // freely; the user ids don't belong to any user, so that the tokens of the seeded users stay untouched
   it('should return an error with status 401 when calling the API with an expired access token and no refresh token', async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const accessToken = signTestToken(
-      { data: { userId: 999901 }, exp: now - 60, iat: now - 120, iss },
+      { data: { userId: 999901 }, exp: now - 60, iat: now - 120, aud, iss },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
     const response = await fetch(
@@ -140,11 +170,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it("should delete only the expired access token from the user's stored access tokens, keeping their TTL", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const userId = '999911';
     const accessToken = signTestToken(
-      { data: { userId }, exp: now - 60, iat: now - 120, iss },
+      { data: { userId }, exp: now - 60, iat: now - 120, aud, iss },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
     const remainingToken: TestStoredToken = {
@@ -181,15 +211,21 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should delete the stored refresh tokens of a user when their only refresh token has expired', async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const userId = '999912';
     const refreshToken = signTestToken(
-      { data: { userId }, exp: now - 60, iat: now - 120, iss },
+      { data: { userId }, exp: now - 60, iat: now - 120, aud, iss },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
     );
     const accessToken = signTestToken(
-      { data: { refreshToken, userId }, exp: now - 60, iat: now - 120, iss },
+      {
+        data: { refreshToken, userId },
+        exp: now - 60,
+        iat: now - 120,
+        aud,
+        iss
+      },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
     const storeKey = `store-cache-auth:token:${userId}:${TestTokenType.Refresh}`;
@@ -217,10 +253,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should return an error with status 401 when calling the API with an expired access token without data', async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const accessToken = signTestToken(
-      { exp: now - 60, iat: now - 120, iss },
+      { exp: now - 60, iat: now - 120, aud, iss },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
     const response = await fetch(
@@ -231,13 +267,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should return an error with status 401 when calling the API with an expired access token and a malformed refresh token', async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const accessToken = signTestToken(
       {
         data: { refreshToken: 'malformed', userId: 999902 },
         exp: now - 60,
         iat: now - 120,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
@@ -250,10 +287,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should return an error with status 401 when calling the API with an expired access token and an expired refresh token', async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const refreshToken = signTestToken(
-      { data: { userId: 999903 }, exp: now - 60, iat: now - 120, iss },
+      { data: { userId: 999903 }, exp: now - 60, iat: now - 120, aud, iss },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
     );
     const accessToken = signTestToken(
@@ -261,6 +298,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
         data: { refreshToken, userId: 999903 },
         exp: now - 60,
         iat: now - 120,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
@@ -273,14 +311,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it("should return an error with status 401 when calling the API with an expired access token and a refresh token that isn't the access token's", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const refreshToken = signTestToken(
-      { data: { userId: 999904 }, exp: now + 3600, iat: now, iss },
+      { data: { userId: 999904 }, exp: now + 3600, iat: now, aud, iss },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
     );
     const otherRefreshToken = signTestToken(
-      { data: { userId: 999904 }, exp: now + 7200, iat: now, iss },
+      { data: { userId: 999904 }, exp: now + 7200, iat: now, aud, iss },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
     );
     const accessToken = signTestToken(
@@ -288,6 +326,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
         data: { refreshToken: otherRefreshToken, userId: 999904 },
         exp: now - 60,
         iat: now - 120,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
@@ -300,10 +339,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should return an error with status 401 when calling the API with a valid access token without data', async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const accessToken = signTestToken(
-      { exp: now + 60, iat: now, iss },
+      { exp: now + 60, iat: now, aud, iss },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
     const response = await fetch(
@@ -314,10 +353,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it("should return an error with status 401 when calling the API with a valid access token of a user that isn't logged in", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const accessToken = signTestToken(
-      { data: { userId: 999905 }, exp: now + 60, iat: now, iss },
+      { data: { userId: 999905 }, exp: now + 60, iat: now, aud, iss },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
     const response = await fetch(
@@ -330,7 +369,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   // processExternalTokensOnVerify is enabled for Okta
   it("should return an error with status 401 when the access token's external token has expired and can't be renewed", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const externalToken = signTestToken(
       {
@@ -346,11 +385,12 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       {
         data: {
           externalToken: 'externalRefreshToken',
-          externalTokenAuthService: 'okta',
+          authService: 'okta',
           userId: 999908
         },
         exp: now + 3600,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
@@ -364,12 +404,13 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       {
         data: {
           externalToken,
-          externalTokenAuthService: 'okta',
+          authService: 'okta',
           refreshToken,
           userId: 999908
         },
         exp: now + 60,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
@@ -390,7 +431,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it("should return an error with status 401 when the access token's external token has expired and the refresh token doesn't name the auth service of its external token", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const externalToken = signTestToken(
       {
@@ -406,6 +447,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
         data: { externalToken: 'externalRefreshToken', userId: 999910 },
         exp: now + 3600,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET,
@@ -415,12 +457,13 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       {
         data: {
           externalToken,
-          externalTokenAuthService: 'okta',
+          authService: 'okta',
           refreshToken,
           userId: 999910
         },
         exp: now + 60,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
@@ -431,15 +474,100 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
+  it("should return an error with status 401 and delete the stored refresh token when the access token's external token has expired and its auth service has no token grant URL", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const externalToken = signTestToken(
+      {
+        aud: BASE_URL_AUTH_MOCK,
+        exp: now - 60,
+        iat: now - 120,
+        iss: BASE_URL_AUTH_MOCK
+      },
+      'oauth2Secret'
+    );
+    const refreshToken = await signStoredTestToken(
+      {
+        data: {
+          externalToken: 'externalRefreshToken',
+          authService: 'oauth2NoScope',
+          userId: 999931
+        },
+        exp: now + 3600,
+        iat: now,
+        aud,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET,
+      TestTokenType.Refresh
+    );
+    const accessToken = signTestToken(
+      {
+        data: {
+          externalToken,
+          authService: 'oauth2NoScope',
+          refreshToken,
+          userId: 999931
+        },
+        exp: now + 60,
+        iat: now,
+        aud,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    const cacheAuthClient = await connectToCacheAuth();
+    const storedRefreshTokens = await getStoredTestTokens(
+      cacheAuthClient,
+      '999931',
+      TestTokenType.Refresh
+    );
+    await cacheAuthClient.quit();
+    expect(storedRefreshTokens).toEqual([]);
+  });
+  it("should return an error with status 401 when the access token's external token belongs to an auth service without the audiences or the issuer to verify it", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const authServiceNames = ['oauth2NoRedirect', 'oauth2NoUrls'];
+    for (const authServiceName of authServiceNames) {
+      const accessToken = signTestToken(
+        {
+          data: {
+            externalToken: 'externalAccessToken',
+            authService: authServiceName,
+            userId: 999932
+          },
+          exp: now + 60,
+          iat: now,
+          aud,
+          iss
+        },
+        envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+      );
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+        { headers: { authorization: `Bearer ${accessToken}` } }
+      );
+      expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    }
+  });
   it('should return an error with status 401 when an expired access token has no user id and no refresh token', async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const accessToken = signTestToken(
       {
         data: { email: 'admin@node-c.com' },
         exp: now - 60,
         iat: now - 120,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
@@ -452,7 +580,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it("should return an error with status 401 when an expired access token's stored tokens aren't a list", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const client = await connectToCacheAuth();
     await client.set(
@@ -462,7 +590,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       60
     );
     const accessToken = signTestToken(
-      { data: { userId: 999911 }, exp: now - 60, iat: now - 120, iss },
+      { data: { userId: 999911 }, exp: now - 60, iat: now - 120, aud, iss },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
     const response = await fetch(
@@ -475,7 +603,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it("should return an error with status 401 when the access token's external token has expired and the refresh token has no external refresh token", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const externalToken = signTestToken(
       {
@@ -487,7 +615,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       'oktaSecret'
     );
     const refreshToken = await signStoredTestToken(
-      { data: { userId: 999909 }, exp: now + 3600, iat: now, iss },
+      { data: { userId: 999909 }, exp: now + 3600, iat: now, aud, iss },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET,
       TestTokenType.Refresh
     );
@@ -495,12 +623,13 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       {
         data: {
           externalToken,
-          externalTokenAuthService: 'okta',
+          authService: 'okta',
           refreshToken,
           userId: 999909
         },
         exp: now + 60,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
@@ -513,10 +642,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should return a renewed access token and refresh token in the Authorization header when calling the API with an expired access token and its refresh token', async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const refreshToken = signTestToken(
-      { data: { userId: 999906 }, exp: now + 3600, iat: now, iss },
+      { data: { userId: 999906 }, exp: now + 3600, iat: now, aud, iss },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
     );
     const accessToken = signTestToken(
@@ -524,6 +653,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
         data: { refreshToken, userId: 999906 },
         exp: now - 60,
         iat: now - 120,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
@@ -537,9 +667,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
     );
-    const authorizationHeaderParts = (
-      response.headers.get('authorization') || ''
-    ).split(' ');
+    const authorizationHeaderParts = getAuthorizationHeaderParts(response);
     expect(authorizationHeaderParts.length).toEqual(3);
     expect(authorizationHeaderParts[0]).toEqual('Bearer');
     const newAccessTokenPayload = decodeTokenPayload(
@@ -552,17 +680,150 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     // the user has no user data in the token store, so the request itself isn't authorized
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
-  it('should renew the tokens of a user with a stored id token, replace the stored id token and authorize the request', async () => {
+  it('should renew the tokens in the same second as the login, keep the renewed refresh token in the token store and renew again with it', async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { data, iss } = decodeTokenPayload(adminAccessToken);
-    const userId = String(data.userId);
+    const loginResponse = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
+      body: JSON.stringify({
+        auth: { password: 'AdminPassword' },
+        filters: { email: 'admin@node-c.com' }
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.POST
+    });
+    expect(loginResponse.status).toEqual(HttpStatus.CREATED);
+    const { accessToken, refreshToken } = await loginResponse.json();
+    const now = Math.floor(Date.now() / 1000);
+    const expiredAccessToken = signTestToken(
+      { ...decodeTokenPayload(accessToken), exp: now - 60, iat: now - 120 },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const firstRenewalResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${expiredAccessToken} ${refreshToken}`
+        }
+      }
+    );
+    expect(firstRenewalResponse.status).toEqual(HttpStatus.OK);
+    const firstRenewalTokens =
+      getAuthorizationHeaderParts(firstRenewalResponse);
+    expect(firstRenewalTokens.length).toEqual(3);
+    expect(firstRenewalTokens[2]).not.toEqual(refreshToken);
+    const client = await connectToCacheAuth();
+    const storedRefreshTokens = await getStoredTestTokens(
+      client,
+      `${decodeTokenPayload(accessToken).data.userId}`,
+      TestTokenType.Refresh
+    );
+    await client.quit();
+    const storedRefreshTokensMap: Record<string, boolean> = {};
+    for (const storedRefreshToken of storedRefreshTokens) {
+      storedRefreshTokensMap[storedRefreshToken.token] = true;
+    }
+    expect(
+      Object.hasOwn(storedRefreshTokensMap, firstRenewalTokens[2])
+    ).toEqual(true);
+    expect(Object.hasOwn(storedRefreshTokensMap, refreshToken)).toEqual(false);
+    const expiredRenewedAccessToken = signTestToken(
+      {
+        ...decodeTokenPayload(firstRenewalTokens[1]),
+        exp: now - 60,
+        iat: now - 120
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const secondRenewalResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${expiredRenewedAccessToken} ${firstRenewalTokens[2]}`
+        }
+      }
+    );
+    expect(secondRenewalResponse.status).toEqual(HttpStatus.OK);
+    const secondRenewalTokens = getAuthorizationHeaderParts(
+      secondRenewalResponse
+    );
+    expect(secondRenewalTokens.length).toEqual(3);
+    expect(secondRenewalTokens[2]).not.toEqual(firstRenewalTokens[2]);
+  });
+  it("should return an error with status 401 when calling the API with an expired access token and a refresh token that isn't in the token store", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
     const refreshToken = signTestToken(
-      { data: { userId: data.userId }, exp: now + 3600, iat: now, iss },
+      { data: { userId: 999933 }, exp: now + 3600, iat: now, aud, iss },
       envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
     );
     const accessToken = signTestToken(
-      { data: { ...data, refreshToken }, exp: now - 60, iat: now - 120, iss },
+      {
+        data: { refreshToken, userId: 999933 },
+        exp: now - 60,
+        iat: now - 120,
+        aud,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    expect(response.headers.get('authorization')).toBeNull();
+  });
+  it('should renew the tokens of a user whose stored id token fails verification, without merging the id token', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const refreshToken = await signStoredTestToken(
+      { data: { userId: 999934 }, exp: now + 3600, iat: now, aud, iss },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET,
+      TestTokenType.Refresh
+    );
+    await signStoredTestToken(
+      { data: { userId: 999934 }, exp: now + 3600, iat: now, aud, iss },
+      'notTheIdTokenSecret',
+      TestTokenType.Id
+    );
+    const accessToken = signTestToken(
+      {
+        data: { refreshToken, userId: 999934 },
+        exp: now - 60,
+        iat: now - 120,
+        aud,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
+    );
+    const authorizationHeaderParts = getAuthorizationHeaderParts(response);
+    expect(authorizationHeaderParts.length).toEqual(3);
+    expect(
+      decodeTokenPayload(authorizationHeaderParts[1]).data
+    ).not.toHaveProperty('email');
+  });
+  it('should renew the tokens of a user with a stored id token, replace the stored id token and authorize the request', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { aud, data, iss } = decodeTokenPayload(adminAccessToken);
+    const userId = String(data.userId);
+    const now = Math.floor(Date.now() / 1000);
+    const refreshToken = signTestToken(
+      { data: { userId: data.userId }, exp: now + 3600, iat: now, aud, iss },
+      envVars.DOMAIN_IAM_JWT_REFRESH_SECRET
+    );
+    const accessToken = signTestToken(
+      {
+        data: { ...data, refreshToken },
+        exp: now - 60,
+        iat: now - 120,
+        aud,
+        iss
+      },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
     await storeTestToken({
@@ -587,9 +848,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
     await client.quit();
     expect(response.status).toEqual(HttpStatus.OK);
-    const authorizationHeaderParts = (
-      response.headers.get('authorization') || ''
-    ).split(' ');
+    const authorizationHeaderParts = getAuthorizationHeaderParts(response);
     expect(authorizationHeaderParts.length).toEqual(3);
     expect(decodeTokenPayload(authorizationHeaderParts[1]).data.userId).toEqual(
       data.userId
@@ -605,7 +864,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it("should keep the user's stored id tokens on a login that issues an id token with the same content, and replace them when the content differs", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { data, iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, data, iss } = decodeTokenPayload(adminAccessToken);
     const userId = String(data.userId);
     const client = await connectToCacheAuth();
     await loginUser('admin@node-c.com', 'AdminPassword');
@@ -632,6 +891,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
         },
         exp: now + 3600,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ID_SECRET
@@ -656,7 +916,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it("should compare the id token of a login with the user's newest stored id token by its createdAt date, and not with the last one in the store", async () => {
     const envVars = await readEndToEndTestsEnv();
-    const { data, iss } = decodeTokenPayload(adminAccessToken);
+    const { aud, data, iss } = decodeTokenPayload(adminAccessToken);
     const userId = String(data.userId);
     const client = await connectToCacheAuth();
     await loginUser('admin@node-c.com', 'AdminPassword');
@@ -670,6 +930,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
         },
         exp: now + 3600,
         iat: now,
+        aud,
         iss
       },
       envVars.DOMAIN_IAM_JWT_ID_SECRET
@@ -701,7 +962,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(idTokensAfterLogin.length).toEqual(idTokensBeforeLogin.length + 1);
     expect(newestIdToken.createdAt).toEqual(expect.any(String));
     expect(
-      new Date(newestIdToken.createdAt || '').getTime()
+      new Date(String(newestIdToken.createdAt)).getTime()
     ).toBeGreaterThanOrEqual(now * 1000);
     expect(idTokensAfterLogin).toContainEqual(
       expect.objectContaining({ token: olderIdTokenWithOtherContent })

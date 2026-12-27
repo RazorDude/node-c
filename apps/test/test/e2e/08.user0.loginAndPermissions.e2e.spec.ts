@@ -16,6 +16,7 @@ import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_SSO,
   findUserByEmail,
+  findUserLoginLogs,
   loginUser,
   requestCourses
 } from './common/e2e.common.js';
@@ -52,20 +53,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
   });
   // the authorization point adds the userId filter
   it('should find only the login logs of user 0 when no userId filter is provided', async () => {
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc`,
-      {
-        headers: {
-          authorization: `Bearer ${user0AccessToken}`,
-          'content-type': 'application/json'
-        },
-        method: HttpMethod.GET
-      }
-    );
-    expect(response.status).toEqual(HttpStatus.OK);
-    const responseBody = await response.json();
-    expect(responseBody).toHaveProperty('result');
-    const items: TestUserLoginLog[] = responseBody.result.items;
+    const items = await findUserLoginLogs(user0AccessToken);
     // at least the login from the previous case
     expect(items.length).toBeGreaterThan(0);
     for (const i in items) {

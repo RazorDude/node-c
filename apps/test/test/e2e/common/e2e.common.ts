@@ -29,7 +29,8 @@ import {
   TestStoredToken,
   TestTokenPayload,
   TestTokenType,
-  TestUser
+  TestUser,
+  TestUserLoginLog
 } from './e2e.common.definitions.js';
 
 export const BASE_URL_AUTH_MOCK = 'http://localhost:2091';
@@ -126,6 +127,15 @@ export async function connectToCacheAuth(): Promise<Redis> {
   });
 }
 
+export async function connectToCacheFederated(): Promise<Redis> {
+  const envVars = await readEndToEndTestsEnv();
+  return new Redis({
+    host: envVars.DATA_CACHE_FEDERATED_HOST,
+    password: envVars.DATA_CACHE_FEDERATED_PASSWORD,
+    port: Number.parseInt(envVars.DATA_CACHE_FEDERATED_PORT, 10)
+  });
+}
+
 export async function connectToCacheHashmap(): Promise<Redis> {
   const envVars = await readEndToEndTestsEnv();
   return new Redis({
@@ -133,6 +143,15 @@ export async function connectToCacheHashmap(): Promise<Redis> {
     password: envVars.DATA_CACHE_HASHMAP_PASSWORD,
     port: Number.parseInt(envVars.DATA_CACHE_HASHMAP_PORT, 10),
     username: envVars.DATA_CACHE_HASHMAP_USER
+  });
+}
+
+export async function connectToCacheStandalone(): Promise<Redis> {
+  const envVars = await readEndToEndTestsEnv();
+  return new Redis({
+    host: envVars.DATA_CACHE_STANDALONE_HOST,
+    password: envVars.DATA_CACHE_STANDALONE_PASSWORD,
+    port: Number.parseInt(envVars.DATA_CACHE_STANDALONE_PORT, 10)
   });
 }
 
@@ -282,6 +301,20 @@ export async function findCoursesPage(
   return body.result;
 }
 
+export async function findCourseTagId(
+  accessToken: string,
+  name: string
+): Promise<number> {
+  const response = await fetch(
+    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?filters[name]=${name}&findAll=true`,
+    { headers: { authorization: `Bearer ${accessToken}` } }
+  );
+  expect(response.status).toEqual(HttpStatus.OK);
+  const responseBody = await response.json();
+  expect(responseBody.result.items).toHaveLength(1);
+  return responseBody.result.items[0].id;
+}
+
 // the lessons have no route, so they're read from the DB
 export async function findDBLessonIds(name: string): Promise<number[]> {
   const envVars = await readEndToEndTestsEnv();
@@ -323,6 +356,30 @@ export async function findUserByEmail(
   expect(response.status).toEqual(HttpStatus.OK);
   const responseBody = await response.json();
   return responseBody.result.items[0];
+}
+
+export async function findUserLoginLogs(
+  accessToken: string
+): Promise<TestUserLoginLog[]> {
+  const response = await fetch(
+    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc`,
+    {
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        'content-type': 'application/json'
+      },
+      method: HttpMethod.GET
+    }
+  );
+  expect(response.status).toEqual(HttpStatus.OK);
+  const responseBody = await response.json();
+  return responseBody.result.items;
+}
+
+export function getAuthorizationHeaderParts(response: Response): string[] {
+  const authorizationHeader = response.headers.get('authorization');
+  expect(authorizationHeader).toEqual(expect.any(String));
+  return String(authorizationHeader).split(' ');
 }
 
 export async function getCourseBookmarksTTL(

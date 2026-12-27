@@ -12,6 +12,8 @@ export class DomainCoursePlatformFederatedAuthenticationUserLocalGetConsumerServ
   DomainCoursePlatformFederatedAuthenticationUserLocalGetConsumerUserFields
 > {
   constructor() {
-    super(Constants.DOMAIN_COURSE_PLATFORM_AUTH_USER_LOCAL_GET_SERVICE_NAME);
+    super(
+      Constants.DOMAIN_COURSE_PLATFORM_FEDERATED_AUTH_USER_LOCAL_GET_SERVICE_NAME
+    );
   }
 }

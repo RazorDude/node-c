@@ -139,6 +139,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - multi-service findOn
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
     expect(responseBody.result).toBeNull();
-    expect(responseBody.resultsByService ?? {}).not.toHaveProperty('cache');
+    expect(responseBody).not.toHaveProperty('resultsByService.cache');
   });
 });

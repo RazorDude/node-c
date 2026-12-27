@@ -20,6 +20,7 @@ import {
   connectToCacheHashmap,
   findCourse,
   findCourseAuditLogs,
+  findCourseTagId,
   findUserByEmail,
   getStoredCourseBookmarks,
   loginUser,
@@ -2406,16 +2407,12 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       });
       expect(status).toEqual(HttpStatus.OK);
       expect(body.result.count).toEqual(1);
-      const updatedCourse = await findCourse(
-        adminAccessToken,
-        dataServiceName,
-        1002
-      );
-      expect(updatedCourse?.name).toEqual('Updated course 1002');
-      expect(updatedCourse?.courseTypeId).toEqual(2);
       expect(
-        (await findCourse(adminAccessToken, dataServiceName, 1003))?.name
-      ).toEqual('Course 1003');
+        await findCourse(adminAccessToken, dataServiceName, 1002)
+      ).toMatchObject({ courseTypeId: 2, name: 'Updated course 1002' });
+      expect(
+        await findCourse(adminAccessToken, dataServiceName, 1003)
+      ).toMatchObject({ name: 'Course 1003' });
     }
   });
   it('should reject an update through the replica', async () => {
@@ -2434,7 +2431,35 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     );
     expect(status).toBeGreaterThanOrEqual(HttpStatus.BAD_REQUEST);
     expect(
-      (await findCourse(adminAccessToken, 'cacheSentinel', 1005))?.name
-    ).toEqual('Course 1005');
+      await findCourse(adminAccessToken, 'cacheSentinel', 1005)
+    ).toMatchObject({ name: 'Course 1005' });
+  });
+  it('should update the jsonb metadata of a course tag in the Postgres DB', async () => {
+    const advancedCourseTagId = await findCourseTagId(
+      adminAccessToken,
+      'advanced'
+    );
+    const updateResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags`,
+      {
+        body: JSON.stringify({
+          data: { metadata: { intro: false, level: 4 } },
+          filters: { id: advancedCourseTagId }
+        }),
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(updateResponse.status).toEqual(HttpStatus.OK);
+    const findOneResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags/item/${advancedCourseTagId}`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(findOneResponse.status).toEqual(HttpStatus.OK);
+    const findOneBody = await findOneResponse.json();
+    expect(findOneBody.result.metadata).toEqual({ intro: false, level: 4 });
   });
 });
