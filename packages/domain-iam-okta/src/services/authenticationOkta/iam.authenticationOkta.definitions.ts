@@ -1,3 +1,4 @@
+import { GenericObject } from '@node-c/core';
 import {
   IAMAuthenticationGetUserDataFromExternalTokenPayloadsData,
   IAMAuthenticationGetUserDataFromExternalTokenPayloadsResult,
@@ -26,8 +27,10 @@ export interface IAMAuthenticationOktaCompleteResult extends IAMAuthenticationOA
 export type IAMAuthenticationOktaGetUserAuthenticationConfigResult =
   IAMAuthenticationOAuth2GetUserAuthenticationConfigResult;
 
-export type IAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsData =
-  IAMAuthenticationGetUserDataFromExternalTokenPayloadsData;
+// the claims that Okta's id token and userinfo reply have for the user are strings
+export interface IAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsData extends IAMAuthenticationGetUserDataFromExternalTokenPayloadsData {
+  userData?: { data?: { user?: GenericObject<string> } };
+}
 
 export type IAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsResult =
   IAMAuthenticationGetUserDataFromExternalTokenPayloadsResult;

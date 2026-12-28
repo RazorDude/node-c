@@ -94,7 +94,7 @@ The interceptors are applied by `RESTAPIEntityController` with `@UseInterceptors
 
 ## File uploads
 
-`@node-c/api-common` exports an `UploadFileDto` (`contentType` - a valid MIME type - and `name`) for routes that accept file metadata, e.g. to create a signed upload URL. There's no built-in upload route or multipart handling.
+`@node-c/api-common` exports an `UploadFileDto` (`contentType` - a valid MIME type - and `name`) for routes that accept file metadata, e.g. to create a signed upload URL. There's no built-in upload route or multipart handling. The standalone API of the reference app uses it at `POST /profileImageUploads/bulk`, which stores the pending uploads in Valkey.
 
 > [!WARNING]
 > Every middleware runs for every route, **before routing** - so a request to a route that doesn't exist gets the authorization middleware's empty 401 (unless it has a valid token), not a 404.

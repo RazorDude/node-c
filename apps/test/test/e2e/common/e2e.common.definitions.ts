@@ -1,5 +1,7 @@
 import { type GenericObject } from '@node-c/core';
 
+import { DataCacheHashmapUserTournamentsProgressStatus } from '../../../src/data/cacheHashmap/entities/userTournamentsProgress/userTournamentsProgress.definitions.js';
+
 export interface TestCourse {
   categoryId: number | null;
   courseTypeId: number;
@@ -8,12 +10,6 @@ export interface TestCourse {
   id: number;
   name: string;
   updatedAt?: string;
-}
-
-export interface TestCourseBookmark {
-  courseId: number;
-  label?: string;
-  userId: number;
 }
 
 export interface TestCourseItemResponseBody {
@@ -51,6 +47,9 @@ export interface TestEntityAuditLog {
   entityPrimaryKeyValue: string;
   entityPrimaryKeysAdditionalData: GenericObject;
   id: string;
+  requestId: string | null;
+  source: string | null;
+  userId: number | string | null;
 }
 
 export interface TestRedisModuleCase {
@@ -65,6 +64,14 @@ export interface TestRedisStoreSummary {
   courseCount: number;
   coursesExpire: boolean;
   nodesWithCourses: number;
+}
+
+export interface TestProfileImageUpload {
+  contentType: string;
+  id: string;
+  name: string;
+  status: string;
+  userId: number;
 }
 
 export enum TestRedisTopology {
@@ -112,17 +119,46 @@ export enum TestTokenType {
   Refresh = 'refresh'
 }
 
+export interface TestTournament {
+  categories: string[];
+  createdAt?: string;
+  deletedAt?: string | null;
+  id: number;
+  name: string;
+  rules: GenericObject;
+  startsAt: string;
+  updatedAt?: string;
+}
+
 export interface TestUser {
   email: string;
   firstName: string;
   id: number;
   lastName: string;
+  phoneNumber: string | null;
+  profileImageKey: string | null;
 }
 
 // userId is a 64-bit integer in ClickHouse, so it may be returned as a string
 export interface TestUserLoginLog {
   datetime: string;
+  durationInSeconds: number;
+  mfaUsed: boolean;
+  requestId: string | null;
   userId: number | string;
+}
+
+export interface TestUserLoginStatistics {
+  averageDurationInSeconds: number | null;
+  loginCount: number;
+  mfaLoginCount: number;
+}
+
+export interface TestUserTournamentProgress {
+  progress: number;
+  status: DataCacheHashmapUserTournamentsProgressStatus;
+  tournamentId: number;
+  userId: number;
 }
 
 export interface TestUserWithAssignedCourses extends TestUser {

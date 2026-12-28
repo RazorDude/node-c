@@ -16,6 +16,7 @@ import { DataCacheAuthMockAuthorizationCode } from '../../../../data/cacheAuthMo
 import { DataCacheAuthMockAuthorizationCodesEntityService } from '../../../../data/cacheAuthMock/entities/authorizationCodes/authorizationCodes.service.js';
 
 import {
+  DomainAuthMockOAuth2AccessTokenPayload,
   DomainAuthMockOAuth2AuthorizeData,
   DomainAuthMockOAuth2CodeChallengeMethod,
   DomainAuthMockOAuth2Error,
@@ -30,7 +31,10 @@ import {
   DomainAuthMockOAuth2TokenResult,
   DomainAuthMockOAuth2TokenSigningAlgorithm,
   DomainAuthMockOAuth2TokenSubject,
-  DomainAuthMockOAuth2TokenType
+  DomainAuthMockOAuth2TokenType,
+  DomainAuthMockOAuth2UserInfo,
+  DomainAuthMockOAuth2UserInfoData,
+  DomainAuthMockOAuth2UserInfoOverrides
 } from './oauth2.definitions.js';
 
 /*
@@ -57,6 +61,13 @@ export class DomainAuthMockOAuth2Service {
       accessTokenAudience: 'http://example.com'
     },
     'oktashortlived@node-c.com': { expiresInSeconds: 2 }
+  };
+  protected userInfoOverrides: Partial<
+    Record<string, DomainAuthMockOAuth2UserInfoOverrides>
+  > = {
+    'oktaonly@node-c.com': { phoneNumber: '+359000000001' },
+    'oktaonlystandalone@node-c.com': { phoneNumber: '+359000000002' },
+    'oktauserinfounavailable@node-c.com': { isUnavailable: true }
   };
 
   constructor(
@@ -161,21 +172,16 @@ export class DomainAuthMockOAuth2Service {
     const { clientId, clientSecret, refreshToken } = data;
     const oktaSettings =
       this.configProvider.config.domain.iam.authServiceSettings!.okta.oauth2!;
-    const [header, body, signature] = refreshToken
-      ? refreshToken.split('.')
-      : [];
+    const payload =
+      this.readSignedToken<DomainAuthMockOAuth2RefreshTokenPayload>(
+        refreshToken
+      );
     if (
-      !signature ||
+      !payload ||
       clientId !== oktaSettings.clientId ||
       clientSecret !== oktaSettings.clientSecret ||
-      this.createSignature(`${header}.${body}`) !== signature
+      payload.tokenName !== DomainAuthMockOAuth2TokenName.RefreshToken
     ) {
-      return null;
-    }
-    const payload: DomainAuthMockOAuth2RefreshTokenPayload = JSON.parse(
-      Buffer.from(body, 'base64url').toString()
-    );
-    if (payload.tokenName !== DomainAuthMockOAuth2TokenName.RefreshToken) {
       return null;
     }
     const { email, name, scope } = payload;
@@ -262,6 +268,37 @@ export class DomainAuthMockOAuth2Service {
       });
     }
     return result;
+  }
+
+  // returns null when the endpoint is unavailable for the user
+  getUserInfo(
+    data: DomainAuthMockOAuth2UserInfoData
+  ): DomainAuthMockOAuth2UserInfo | null {
+    const payload =
+      this.readSignedToken<DomainAuthMockOAuth2AccessTokenPayload>(
+        data.accessToken
+      );
+    // only the access tokens have a client id, so the id and refresh tokens are refused too
+    if (!payload?.cid) {
+      throw new ApplicationError(
+        'invalid_token: The access token is invalid.',
+        { errorCode: HttpStatus.UNAUTHORIZED }
+      );
+    }
+    const { sub } = payload;
+    const { isUnavailable, phoneNumber } = this.userInfoOverrides[sub] || {};
+    if (isUnavailable) {
+      return null;
+    }
+    return { phone_number: phoneNumber, sub };
+  }
+
+  protected readSignedToken<Payload>(token?: string): Payload | null {
+    const [header, body, signature] = token ? token.split('.') : [];
+    if (!signature || this.createSignature(`${header}.${body}`) !== signature) {
+      return null;
+    }
+    return JSON.parse(Buffer.from(body, 'base64url').toString());
   }
 
   protected signToken(payload: GenericObject): string {

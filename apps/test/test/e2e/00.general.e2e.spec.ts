@@ -45,6 +45,20 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
     const response = await fetch(`${BASE_URL_SSO}/tokens`);
     expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
+  it("should return an error with status 413 when the request body is larger than the body parser's limit", async () => {
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
+      body: JSON.stringify({
+        auth: { password: 'a'.repeat(200 * 1024) },
+        filters: { email: 'admin@node-c.com' }
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.POST
+    });
+    expect(response.status).toEqual(HttpStatus.PAYLOAD_TOO_LARGE);
+    const responseBody = await response.json();
+    expect(responseBody.statusCode).toEqual(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
   it('should throw a bad request error when trying to issue an access token without the auth field (invalid body vs dto)', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
       body: JSON.stringify({
@@ -305,7 +319,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       }
     }
   }, 120000);
-  it('should keep the stored Redis entry when a save with the doNothing onConflict option finds it', async () => {
+  it('should keep the stored Redis entry and return nothing when a save with the doNothing onConflict option finds it', async () => {
     const envVars = await readEndToEndTestsEnv();
     const { exitCode, output } = await runStartupVariant(
       'startWithRedisSchemaVariant',
@@ -320,7 +334,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       20000
     );
     expect(exitCode).toEqual(0);
-    expect(output).toContain('Kept item: {"id":1,"name":"first"}');
+    expect(output).toContain(
+      'Second save result: [], stored items: [{"id":1,"name":"first"}]'
+    );
   }, 60000);
   it('should set the current date on the missing isCreationDate columns and on the isUpdateDate columns of the saved Redis entries, keep the creation date and move the update date on an update, and keep a given creation date', async () => {
     const envVars = await readEndToEndTestsEnv();

@@ -73,7 +73,7 @@ export class RedisEntityService<
   async count(
     options: CountOptions,
     privateOptions?: CountPrivateOptions
-  ): Promise<number | undefined> {
+  ): Promise<number> {
     const { repository } = this;
     const { filters, findAll } = options;
     const { allowCountWithoutFilters, processFiltersAllowedFieldsEnabled } =

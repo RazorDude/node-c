@@ -57,13 +57,14 @@ The host, port, user, password and sentinel password come from the environment (
 - **`individualSearch`** (defaults to the repository's setting) - when enabled, every item is read directly by its handle, built from the primary key filters, and all primary keys are required. If a primary key filter is an array of values, a separate handle is built for each of the values. When disabled, missing or array primary keys become `*` wildcards and the store is scanned with a cursor.
 - `find` needs either `filters` or `findAll: true`. Non-primary-key filters are applied to the loaded items.
 - **Pagination** counts the items that match the filters. Every page is read from the start of the store (or of the handle list, with `individualSearch`) until `page * perPage + 1` matches are found, so deep pages cost more than early ones. With `individualSearch: false`, the order is the order of the store's `SCAN`, which stays the same only while the stored data doesn't change.
-- **Generated primary keys** - `integer` keys use a counter stored at `increment<delimiter><storeKey><delimiter><column>`; `uuidv4` and `uuidv7` keys get a new UUID of that version from `node:crypto` (with `-` replaced by `_` when the delimiter is `-`). An item created with an explicit primary key above the counter moves the counter past it. `isArray` entities need their primary keys provided.
-- **`onConflict`.** When a stored item already has the primary keys of a new item, `onConflict` decides: an error (the default), `update` (merge the new values into the stored item) or `doNothing` (keep the stored item, which the call then returns, and write nothing).
+- **Generated primary keys** - `integer` keys use a counter stored at `increment<delimiter><storeKey><delimiter><column>`, which the store raises in one command, so simultaneous creates never get the same key; `uuidv4` and `uuidv7` keys get a new UUID of that version from `node:crypto` (with `-` replaced by `_` when the delimiter is `-`). An item created with an explicit primary key above the counter moves the counter past it. `isArray` entities need their primary keys provided.
+- **`onConflict`.** When a stored item already has the primary keys of a new item, `onConflict` decides: an error (the default), `update` (merge the new values into the stored item) or `doNothing` (keep the stored item and write nothing). With `doNothing`, the call doesn't return the item, so `create` returns `undefined` and `bulkCreate` leaves the item out of its result.
+- **Simultaneous creates.** `onConflict` also applies to the write itself. Unless it's `update`, the store writes the item only if its handle is still missing (`SET ... NX`, or `HSETNX` with `useHashmap`). When several creates use the same primary keys at the same moment, exactly one of them writes its item. With the default `onConflict`, the others fail with the `Unique Error`, and with `doNothing` they write and return nothing. This makes an entity usable as a lock: a create with the default `onConflict` either stores the lock or fails. The `importLocks` entity of the reference app works this way. The guarantee doesn't cover saves inside a transaction, `isArray` entities and `onConflict: update`, which read the stored item first and then write.
 - **Creation dates.** A save sets the current date on the `isCreationDate` columns that the item leaves out, before the validation. When `update`, or a save with `onConflict: update`, merges an item into a stored item, the stored creation dates stay, even when the item has its own. This applies to the inner items of `isArray` entities too.
 - **Update dates.** Every save sets the current date on the `isUpdateDate` columns, before the validation, and it replaces the date that the item or the stored item has. So a created item has the same creation and update date, and an update moves the update date forward. Redis deletes the items, so the schema has no deletion date column. The reference app's `getDefaultEntitySchema` (`apps/test/src/data/cacheBase/entity/base.redis.entity.ts`) gives `createdAt` with `isCreationDate` and `updatedAt` with `isUpdateDate`.
-- **Items of `isArray` entities.** The items are stored as inner items: in an array stored under the handle, or in the array that the schema's `nestedObjectContainerPath` points to inside the stored value (for example `library.bookmarks` in `{ "library": { "bookmarks": [...], "lastOpenedCourseId": 1 } }`). The inner items are matched by the values of their `isInnerPrimary` columns, and the rest of the stored value is kept.
+- **Items of `isArray` entities.** The items are stored as inner items: in an array stored under the handle, or in the array that the schema's `nestedObjectContainerPath` points to inside the stored value (for example `tournaments.data` in `{ "tournaments": { "data": [...] } }`, which is how the reference app's `userTournamentsProgress` entity stores the tournament progress of a user). The inner items are matched by the values of their `isInnerPrimary` columns, and the rest of the stored value is kept.
   - An `isArray` schema needs at least one `isInnerPrimary` column. Without one, the repository fails at startup.
-  - `create` adds the item to the array, and creates the array (and the path to it) when there's no stored value. With an existing inner item, `onConflict` decides: an error (the default), `update` (merge into it) or `doNothing`. When the path matches more than one array, such as `lists.bookmarks` with several lists, a new item is rejected, since it's unclear which array it belongs to.
+  - `create` adds the item to the array, and creates the array (and the path to it) when there's no stored value. With an existing inner item, `onConflict` decides: an error (the default), `update` (merge into it) or `doNothing`, which keeps the inner item and leaves it out of the result. When the path matches more than one array, such as `tournaments.data` when `tournaments` is a list of objects that each have a `data` array, a new item is rejected, since it's unclear which array it belongs to.
   - `create`, `update` and `delete` throw an error when the path points to a value that isn't an array.
   - `delete` removes the matching inner items from every array that the path matches and writes the rest back with their TTL kept (`SET ... KEEPTTL`, or `HSETEX ... KEEPTTL` with `useHashmap`, which needs Redis 8.0+ or Valkey 9.0+). A stored array left without items is deleted.
 
@@ -71,22 +72,26 @@ The host, port, user, password and sentinel password come from the environment (
 
 Transactions use a `transactionId` (Redis `MULTI`) in the options of the entity service methods, and `forceTransaction: true` opens one when no `transactionId` is given. The store manages them: a transaction's commands are queued and only sent when it ends. The entity services of a data module share its store, so a `transactionId` works with every entity service of the module.
 
-To run the operations of several data services in one transaction, a domain service opens it with the `transaction(run)` method of one of its Redis data services and passes the id to each data service call. `transaction` passes the id to `run`, ends the transaction when `run` succeeds and aborts it when `run` throws. Combining the writes of several data services is business logic, so it belongs in the domain service. Data services never inject each other, and they reach the store only through their repository (see [Layers and modules](../Overview/layers.md#encapsulation)). From the bookmarks domain service of the reference app:
+To run the operations of several data services in one transaction, a domain service opens it with the `transaction(run)` method of one of its Redis data services and passes the id to each data service call. `transaction` passes the id to `run`, ends the transaction when `run` succeeds and aborts it when `run` throws. Combining the writes of several data services is business logic, so it belongs in the domain service. Data services never inject each other, and they reach the store only through their repository (see [Layers and modules](../Overview/layers.md#encapsulation)). The same works for several writes of one data service. The repository finds an inner item by its inner primary keys, so an update can't change them. The tournament progress domain service of the reference app moves a progress to another tournament in its `update`. It finds the progress first, then deletes it and creates it again with the new tournament, in one transaction:
 
 ```typescript
-async create(
-  data: Partial<DataCacheHashmapCourseBookmark>,
-  options?: DomainCreateOptions,
-  privateOptions?: DomainCreatePrivateOptions
-): Promise<DomainCreateResult<DataCacheHashmapCourseBookmark>> {
-  const { courseLibrariesService, dataEntityService } = this;
-  return await dataEntityService.transaction(async (transactionId) => {
-    await courseLibrariesService.create({ userId: data.userId }, { onConflict: DataSaveOnConflict.Update, transactionId });
-    const createOptions: DomainCreateOptions<CreateOptions> = { ...options, transactionId };
-    return await super.create(data, createOptions, privateOptions);
-  });
+const { items: progressItems } = await dataEntityService.find({ filters, findAll: true });
+const movedItems: DataCacheHashmapUserTournamentsProgress[] = [];
+for (const progressItem of progressItems) {
+  movedItems.push({ ...progressItem, ...updateData });
 }
+return await dataEntityService.transaction(async (transactionId) => {
+  await dataEntityService.delete({ filters, transactionId });
+  const createdItems = await dataEntityService.bulkCreate(movedItems, { transactionId });
+  const result: DataUpdateResult<DataCacheHashmapUserTournamentsProgress> = { count: createdItems.length };
+  if (returnData) {
+    result.items = createdItems;
+  }
+  return { result };
+});
 ```
+
+When the user has already joined the new tournament, the create fails with the `Unique Error`. The transaction is then aborted, so the progress stays in the old tournament.
 
 - When any command of a transaction fails, ending it throws an error that lists the failed `MULTI` blocks.
 - A `delete` inside a transaction returns the number of items that exist when it's queued, since the commands only run when the transaction ends.

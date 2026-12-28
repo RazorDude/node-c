@@ -6,6 +6,9 @@ import {
 
 export interface DataAuditUserLoginLog extends GenericObject {
   datetime: string;
+  durationInSeconds: number;
+  mfaUsed?: boolean;
+  requestId?: string;
   userId: number;
 }
 
@@ -16,6 +19,12 @@ export const DataAuditUserLoginLogEntitySchema: ClickHouseDBEntitySchema<DataAud
         datetime: {
           isCreationDate: true,
           type: ClickHouseDBEntitySchemaColumnType.DateTime
+        },
+        durationInSeconds: { type: ClickHouseDBEntitySchemaColumnType.Double },
+        mfaUsed: { type: ClickHouseDBEntitySchemaColumnType.Boolean },
+        requestId: {
+          nullable: true,
+          type: ClickHouseDBEntitySchemaColumnType.Varchar
         },
         userId: { type: ClickHouseDBEntitySchemaColumnType.BigInteger }
       },

@@ -42,13 +42,13 @@ export class IAMAuthenticationOktaService<
   async getUserDataFromExternalTokenPayloads(
     data: IAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsData
   ): Promise<IAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsResult | null> {
-    const { idTokenPayload } = data;
-    if (!idTokenPayload) {
+    const user = data.userData?.data?.user;
+    if (!user || (!user.email && !user.name)) {
       return null;
     }
-    const nameData = idTokenPayload.name.split(' ');
+    const nameData = user.name ? user.name.split(' ') : [];
     return {
-      email: idTokenPayload.email,
+      email: user.email,
       firstName: nameData[0],
       lastName: nameData[nameData.length - 1]
     };
@@ -80,7 +80,7 @@ export class IAMAuthenticationOktaService<
           findUserBeforeAuth: false,
           findUserInAuthResultBy: {
             userFieldName: 'email',
-            resultFieldName: 'idTokenPayload.email'
+            resultFieldName: 'userData.data.user.email'
           },
           useReturnedTokens: true,
           validWithoutUser: false

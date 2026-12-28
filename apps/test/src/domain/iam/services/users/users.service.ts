@@ -9,6 +9,8 @@ import {
 } from '@node-c/core';
 import { type IAMPermission, IAMUsersService } from '@node-c/domain-iam';
 
+import ld from 'lodash';
+
 import { DataCacheUser } from '../../../../data/cache/entities/users/users.entity.js';
 import { DataCacheUsersEntityService } from '../../../../data/cache/entities/users/users.service.js';
 import { DataDBUsersDataEntityServiceData } from '../../../../data/db/entities/users/users.definitions.js';
@@ -91,10 +93,12 @@ export class DomainIAMUsersService extends IAMUsersService<
     options: DomainUpdateOptions,
     privateOptions?: DomainUpdatePrivateOptions
   ): Promise<DomainUpdateResult<DataDBUser>> {
+    const { cacheUsersEntityService } = this;
     const updateResult = await super.update(data, options, privateOptions);
-    const { id } = options.filters;
-    if (typeof id !== 'undefined') {
-      await this.cacheUsersEntityService.delete({ filters: { id } });
+    const primaryKeys = cacheUsersEntityService.getPrimaryKeys();
+    const cacheFilters = ld.pick(options.filters, primaryKeys);
+    if (Object.keys(cacheFilters).length === primaryKeys.length) {
+      await cacheUsersEntityService.delete({ filters: cacheFilters });
     }
     return updateResult;
   }

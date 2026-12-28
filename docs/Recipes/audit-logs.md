@@ -9,7 +9,13 @@ Files: `apps/test/src/data/audit`, `apps/test/src/domain/iam/services/authentica
 ClickHouse tables aren't created by migrations. The e2e setup creates this one with plain SQL:
 
 ```sql
-create table <database>.userLoginLogs (datetime datetime not null, userId bigint unsigned not null) engine Log
+create table <database>.userLoginLogs (
+  datetime datetime not null,
+  durationInSeconds Float64 not null,
+  mfaUsed Bool not null,
+  requestId Nullable(String),
+  userId bigint unsigned not null
+) engine Log
 ```
 
 ## 2. Add the data module and entity
@@ -28,6 +34,9 @@ export const DataAuditUserLoginLogEntitySchema: ClickHouseDBEntitySchema<DataAud
   options: {
     columns: {
       datetime: { isCreationDate: true, type: ClickHouseDBEntitySchemaColumnType.DateTime },
+      durationInSeconds: { type: ClickHouseDBEntitySchemaColumnType.Double },
+      mfaUsed: { type: ClickHouseDBEntitySchemaColumnType.Boolean },
+      requestId: { nullable: true, type: ClickHouseDBEntitySchemaColumnType.Varchar },
       userId: { type: ClickHouseDBEntitySchemaColumnType.BigInteger }
     },
     tableName: 'userLoginLogs',
@@ -44,11 +53,20 @@ Inject the data service wherever the event happens - here, after a successful lo
 
 ```typescript
 async complete(data: CompleteData, options: CompleteOptions): Promise<CompleteResult> {
+  const { logger, userLoginLogsService } = this;
+  const startTime = performance.now();
   const result = await super.complete(data, options);
-  await this.userLoginLogsService.create({ userId: options.context.id });
+  await userLoginLogsService.create({
+    durationInSeconds: (performance.now() - startTime) / 1000,
+    mfaUsed: result.mfaUsed,
+    requestId: logger.getRequestId(),
+    userId: options.context.id
+  });
   return result;
 }
 ```
+
+The request id connects the entry with the lines that the app logged for the same request.
 
 The ClickHouse repository sets the `datetime` to the current date, because the column has `isCreationDate: true`, and `create` returns the inserted row (see [Defining entities](../Data/entities.md#clickhouse)).
 

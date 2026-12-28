@@ -28,6 +28,7 @@ import { DataCacheClusterModule } from './data/cacheCluster/cacheCluster.module.
 import { DataCacheClusterHashmapModule } from './data/cacheClusterHashmap/cacheClusterHashmap.module.js';
 import { DataCacheFederatedModule } from './data/cacheFederated/cacheFederated.module.js';
 import { DataCacheHashmapModule } from './data/cacheHashmap/cacheHashmap.module.js';
+import { DataCacheRedisStandaloneModule } from './data/cacheRedisStandalone/cacheRedisStandalone.module.js';
 import { DataCacheSentinelModule } from './data/cacheSentinel/cacheSentinel.module.js';
 import { DataCacheSentinelHashmapModule } from './data/cacheSentinelHashmap/cacheSentinelHashmap.module.js';
 import { DataCacheSentinelReplicaModule } from './data/cacheSentinelReplica/cacheSentinelReplica.module.js';
@@ -141,6 +142,7 @@ export class AppModuleBase {
             CACHE_CLUSTER_HASHMAP: 'cacheClusterHashmap', // _MODULE_TYPE - NOSQL
             CACHE_FEDERATED: 'cacheFederated', // _MODULE_TYPE - NOSQL
             CACHE_HASHMAP: 'cacheHashmap', // _MODULE_TYPE - NOSQL
+            CACHE_REDIS_STANDALONE: 'cacheRedisStandalone', // _MODULE_TYPE - NOSQL
             CACHE_SENTINEL: 'cacheSentinel', // _MODULE_TYPE - NOSQL
             CACHE_SENTINEL_HASHMAP: 'cacheSentinelHashmap', // _MODULE_TYPE - NOSQL
             CACHE_SENTINEL_REPLICA: 'cacheSentinelReplica', // _MODULE_TYPE - NOSQL
@@ -192,6 +194,7 @@ export class AppModuleBase {
     DataCacheFederatedModule.register(),
     DataCacheHashmapModule.register(),
     DataCacheModule.register(),
+    DataCacheRedisStandaloneModule.register(),
     DataCacheSentinelHashmapModule.register(),
     DataCacheSentinelModule.register(),
     DataCacheSentinelReplicaModule.register(),

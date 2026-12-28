@@ -7,12 +7,14 @@ import { HttpMethod } from '@node-c/core';
 import { type Cluster, type Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/cacheHashmap/entities/userTournamentsProgress/userTournamentsProgress.definitions.js';
+
 import {
   TestCourse,
-  TestCourseBookmark,
   TestCourseWithLessons,
   TestRedisStoreSummary,
-  TestRedisTopology
+  TestRedisTopology,
+  TestUserTournamentProgress
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
@@ -23,30 +25,46 @@ import {
   connectToRedisCluster,
   connectToRedisSentinel,
   countRedisKeysPerNode,
-  deleteStoredCourseBookmarks,
+  deleteStoredUserTournamentsProgress,
   findAllCourseIds,
   findCourseAuditLogs,
+  findTournamentId,
   getCourseIds,
-  getStoredCourseBookmarks,
+  getStoredUserTournamentsProgress,
   loginUser,
-  requestCourseBookmarks,
-  requestCoursesWithBody
+  requestCoursesWithBody,
+  requestUserTournamentsProgress
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
   const userId = 999923;
   let adminAccessToken = '';
+  let chessBlitzTournamentId = 0;
+  let chessOpenTournamentId = 0;
   let client: Redis;
   let clusterClient: Cluster;
+  let goMastersTournamentId = 0;
   let sentinelClient: Redis;
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
     client = await connectToCacheHashmap();
     clusterClient = await connectToRedisCluster();
     sentinelClient = await connectToRedisSentinel();
+    chessBlitzTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Chess Blitz'
+    );
+    chessOpenTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Chess Open'
+    );
+    goMastersTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Go Masters'
+    );
   });
   afterAll(async () => {
-    await deleteStoredCourseBookmarks(client, [userId]);
+    await deleteStoredUserTournamentsProgress(client, [userId]);
     client.disconnect();
     clusterClient.disconnect();
     sentinelClient.disconnect();
@@ -185,6 +203,90 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
       expect(auditLogs[0].dataAfter.id).toEqual(createdCourse.id);
       expect(auditLogs[0].dataAfter.name).toEqual(createdCourse.name);
     }
+  });
+  it('should assign the tags that the request names by their ids to the bulk created courses', async () => {
+    const tagIds: number[] = [];
+    const tagNames = ['bulkTag1', 'bulkTag2'];
+    for (const name of tagNames) {
+      const tagResponse = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags`,
+        {
+          body: JSON.stringify({ data: { name } }),
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          method: HttpMethod.POST.toUpperCase()
+        }
+      );
+      expect(tagResponse.status).toEqual(HttpStatus.CREATED);
+      tagIds.push((await tagResponse.json()).result.id);
+    }
+    const { body, status } = await requestCoursesWithBody<{
+      result: TestCourse[];
+    }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+      body: {
+        data: [
+          {
+            courseTypeId: 1,
+            name: 'Test bulk create course with tags',
+            tags: [{ id: tagIds[0] }, { id: tagIds[1] }]
+          },
+          {
+            courseTypeId: 1,
+            name: 'Test bulk create course with tags 2',
+            tags: [{ id: tagIds[1] }]
+          }
+        ]
+      },
+      method: HttpMethod.POST,
+      path: '/bulk'
+    });
+    expect(status).toEqual(HttpStatus.CREATED);
+    expect(body.result).toHaveLength(2);
+    const coursesResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[name][$like]=${encodeURIComponent('Test bulk create course with tags%')}&include[]=tags&findAll=true&orderBy[id]=asc`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(coursesResponse.status).toEqual(HttpStatus.OK);
+    const coursesBody: {
+      result: { items: (TestCourse & { tags: { name: string }[] })[] };
+    } = await coursesResponse.json();
+    const tagNamesOfCourses: string[][] = [];
+    for (const course of coursesBody.result.items) {
+      const courseTagNames: string[] = [];
+      for (const tag of course.tags) {
+        courseTagNames.push(tag.name);
+      }
+      tagNamesOfCourses.push(courseTagNames.sort());
+    }
+    expect(tagNamesOfCourses).toEqual([['bulkTag1', 'bulkTag2'], ['bulkTag2']]);
+  });
+  it("should return the database's foreign key error when bulk creating courses with a category that does not exist - no items should be created", async () => {
+    const courseName = 'Test bulk create course with a category';
+    const { body, status } = await requestCoursesWithBody<{ error: string }>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: [
+            { categoryId: 1, courseTypeId: 1, name: `${courseName} 1` },
+            { categoryId: 999, courseTypeId: 1, name: `${courseName} 2` }
+          ]
+        },
+        method: HttpMethod.POST,
+        path: '/bulk'
+      }
+    );
+    expect(status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(body.error).toContain('[RBDEntityService][ER_NO_REFERENCED_ROW_2]');
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[name][$like]=${encodeURIComponent(`${courseName}%`)}&findAll=true`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toEqual([]);
   });
   it('should throw an error for a duplicate in one of the items - no items should be created', async () => {
     const dataPreBulkCreate = await fetch(
@@ -416,8 +518,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
       }
     );
     const dataPreBulkCreateDBBody = await dataPreBulkCreateDB.json();
-    // it's +3 here, instead of +1, due to the errors being thrown in the previous tests increasing the auto-increment
-    const benchmarkOldIdDB = dataPreBulkCreateDBBody.result.items[0].id + 3;
+    // it's +5 here, instead of +1, due to the errors being thrown in the previous tests increasing the auto-increment
+    const benchmarkOldIdDB = dataPreBulkCreateDBBody.result.items[0].id + 5;
     const dataPreBulkCreateCache = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?findAll=true&orderBy[id]=desc&dataServices[]=cache`,
       {
@@ -679,55 +781,102 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
       dataPreBulkCreateCacheBody.result.items.length + 2
     );
   });
-  it('should bulk create the bookmarks of a user in the library of the user', async () => {
-    const bookmarks = [
-      { courseId: 1, userId },
-      { courseId: 2, userId },
-      { courseId: 3, userId }
+  it('should let a user join several tournaments at once', async () => {
+    const progressItems = [
+      {
+        progress: 0,
+        status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+        tournamentId: chessOpenTournamentId,
+        userId
+      },
+      {
+        progress: 100,
+        status: DataCacheHashmapUserTournamentsProgressStatus.Completed,
+        tournamentId: goMastersTournamentId,
+        userId
+      }
     ];
-    const { body, status } = await requestCourseBookmarks<{
-      result: TestCourseBookmark[];
-    }>(adminAccessToken, {
-      body: { data: bookmarks },
-      method: HttpMethod.POST,
-      path: '/bulk'
-    });
-    expect(status).toEqual(HttpStatus.CREATED);
-    expect(body.result).toEqual(bookmarks);
-    expect(await getStoredCourseBookmarks(client, userId)).toEqual({
-      library: { bookmarks },
-      userId
-    });
-  });
-  it('should keep the bookmark of an already bookmarked course as it is when bulk creating bookmarks, and save the others', async () => {
-    const { body, status } = await requestCourseBookmarks<{
-      result: TestCourseBookmark[];
+    const { body, status } = await requestUserTournamentsProgress<{
+      result: TestUserTournamentProgress[];
     }>(adminAccessToken, {
       body: {
         data: [
-          { courseId: 4, userId },
-          { courseId: 3, label: 'Already bookmarked', userId }
+          { progress: 0, tournamentId: chessOpenTournamentId, userId },
+          { progress: 100, tournamentId: goMastersTournamentId, userId }
         ]
       },
       method: HttpMethod.POST,
       path: '/bulk'
     });
     expect(status).toEqual(HttpStatus.CREATED);
-    expect(body.result).toEqual([
-      { courseId: 4, userId },
-      { courseId: 3, userId }
-    ]);
-    expect(await getStoredCourseBookmarks(client, userId)).toEqual({
-      library: {
-        bookmarks: [
-          { courseId: 1, userId },
-          { courseId: 2, userId },
-          { courseId: 3, userId },
-          { courseId: 4, userId }
+    expect(body.result).toEqual(progressItems);
+    expect(await getStoredUserTournamentsProgress(client, userId)).toEqual({
+      tournaments: { data: progressItems }
+    });
+  });
+  it('should keep the progress of a tournament that the user already joined and leave it out of the result when the user joins several tournaments at once, and save the others', async () => {
+    const chessBlitzProgress = {
+      progress: 0,
+      status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+      tournamentId: chessBlitzTournamentId,
+      userId
+    };
+    const { body, status } = await requestUserTournamentsProgress<{
+      result: TestUserTournamentProgress[];
+    }>(adminAccessToken, {
+      body: {
+        data: [
+          { progress: 0, tournamentId: chessBlitzTournamentId, userId },
+          { progress: 0, tournamentId: goMastersTournamentId, userId }
         ]
       },
-      userId
+      method: HttpMethod.POST,
+      path: '/bulk'
     });
+    expect(status).toEqual(HttpStatus.CREATED);
+    expect(body.result).toEqual([chessBlitzProgress]);
+    expect(await getStoredUserTournamentsProgress(client, userId)).toEqual({
+      tournaments: {
+        data: [
+          {
+            progress: 0,
+            status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+            tournamentId: chessOpenTournamentId,
+            userId
+          },
+          {
+            progress: 100,
+            status: DataCacheHashmapUserTournamentsProgressStatus.Completed,
+            tournamentId: goMastersTournamentId,
+            userId
+          },
+          chessBlitzProgress
+        ]
+      }
+    });
+  });
+  it('should throw an error when a user joins several tournaments at once and one of them does not exist - no progress should be saved', async () => {
+    const storedProgressBefore = await getStoredUserTournamentsProgress(
+      client,
+      userId
+    );
+    const { body, status } = await requestUserTournamentsProgress<{
+      error: string;
+    }>(adminAccessToken, {
+      body: {
+        data: [
+          { progress: 0, tournamentId: chessBlitzTournamentId, userId },
+          { progress: 0, tournamentId: 999999, userId }
+        ]
+      },
+      method: HttpMethod.POST,
+      path: '/bulk'
+    });
+    expect(status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(body.error).toEqual("Some of the tournaments don't exist.");
+    expect(await getStoredUserTournamentsProgress(client, userId)).toEqual(
+      storedProgressBefore
+    );
   });
   it('should bulk create courses with generated ids in the Redis cluster and sentinel modules', async () => {
     const data: { courseTypeId: number; name: string }[] = [];
@@ -812,5 +961,93 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
         courseCount: courseIds.length
       });
     }
+  });
+  it('should create a course only once when several requests with the same id arrive at the same moment', async () => {
+    const createPromises: Promise<{
+      body: { error?: string };
+      status: number;
+    }>[] = [];
+    for (let i = 0; i < 5; i++) {
+      createPromises.push(
+        requestCoursesWithBody(
+          BASE_URL_COURSE_PLATFORM_DELEGATED,
+          adminAccessToken,
+          {
+            body: {
+              data: { courseTypeId: 1, id: 2001, name: `Simultaneous ${i}` },
+              dataServices: ['cacheClusterHashmap']
+            },
+            method: HttpMethod.POST,
+            path: ''
+          }
+        )
+      );
+    }
+    const createResponses = await Promise.all(createPromises);
+    let createdCount = 0;
+    for (const createResponse of createResponses) {
+      const { body, status } = createResponse;
+      if (status === HttpStatus.CREATED) {
+        createdCount++;
+        continue;
+      }
+      expect(status).toEqual(HttpStatus.BAD_REQUEST);
+      expect(body.error).toEqual(
+        '[RedisEntityRepositoryServicecourse][Unique Error]: An entry already exists for key 2001.'
+      );
+    }
+    expect(createdCount).toEqual(1);
+  });
+  it('should give every course its own generated id when several bulk creates arrive at the same moment', async () => {
+    const data = [
+      { courseTypeId: 3, name: 'Simultaneous bulk course 0' },
+      { courseTypeId: 3, name: 'Simultaneous bulk course 1' },
+      { courseTypeId: 3, name: 'Simultaneous bulk course 2' }
+    ];
+    const idsBefore = await findAllCourseIds(
+      adminAccessToken,
+      'cacheClusterHashmap'
+    );
+    const bulkCreatePromises: Promise<{
+      body: { result: TestCourse[] };
+      status: number;
+    }>[] = [];
+    for (let i = 0; i < 5; i++) {
+      bulkCreatePromises.push(
+        requestCoursesWithBody(
+          BASE_URL_COURSE_PLATFORM_DELEGATED,
+          adminAccessToken,
+          {
+            body: { data, dataServices: ['cacheClusterHashmap'] },
+            method: HttpMethod.POST,
+            path: '/bulk'
+          }
+        )
+      );
+    }
+    const bulkCreateResponses = await Promise.all(bulkCreatePromises);
+    const createdIds: number[] = [];
+    for (const bulkCreateResponse of bulkCreateResponses) {
+      const { body, status } = bulkCreateResponse;
+      expect(status).toEqual(HttpStatus.CREATED);
+      createdIds.push(...getCourseIds(body.result, true));
+    }
+    expect(new Set(createdIds).size).toEqual(15);
+    expect(
+      await findAllCourseIds(adminAccessToken, 'cacheClusterHashmap')
+    ).toEqual([...idsBefore, ...createdIds].sort((a, b) => a - b));
+    // the later files expect only the courses of the earlier cases
+    const deleteResponse = await requestCoursesWithBody<{
+      result: { count: number };
+    }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+      body: {
+        dataServices: ['cacheClusterHashmap'],
+        filters: { id: [2001, ...createdIds] }
+      },
+      method: HttpMethod.DELETE,
+      path: ''
+    });
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect(deleteResponse.body.result.count).toEqual(16);
   });
 });

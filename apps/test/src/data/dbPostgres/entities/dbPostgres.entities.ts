@@ -1,3 +1,4 @@
-export * from './courseTags/courseTags.entity.js';
-export * from './courseTags/courseTags.module.js';
-export * from './courseTags/courseTags.service.js';
+export * from './base/base.dbPostgres.entity.js';
+export * from './tournaments/tournaments.entity.js';
+export * from './tournaments/tournaments.module.js';
+export * from './tournaments/tournaments.service.js';

@@ -49,22 +49,20 @@ export interface IAMAuthenticationGetPayloadsFromExternalTokensData {
 
 export interface IAMAuthenticationGetPayloadsFromExternalTokensResult {
   accessTokenPayload?: unknown;
-  idTokenPayload?: unknown;
   refreshTokenPayload?: unknown;
+  userData?: IAMAuthenticationUserData;
 }
 
 export interface IAMAuthenticationGetUserDataFromExternalTokenPayloadsData {
   accessTokenPayload?: GenericObject;
-  idTokenPayload?: { email: string; name: string } & {
-    data?: { user?: GenericObject } & GenericObject;
-  } & GenericObject;
   refreshTokenPayload?: GenericObject;
+  userData?: IAMAuthenticationUserData;
 }
 
 export interface IAMAuthenticationGetUserDataFromExternalTokenPayloadsResult {
-  email: string;
-  firstName: string;
-  lastName: string;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
 }
 
 export interface IAMAuthenticationInitiateData {
@@ -94,6 +92,10 @@ export interface IAMAuthenticationRefreshExternalAccessTokenResult {
   error?: string;
   newAccessToken?: string;
   newRefreshToken?: string;
+}
+
+export interface IAMAuthenticationUserData extends GenericObject {
+  data?: { user?: GenericObject } & GenericObject;
 }
 
 export interface IAMAuthenticationVerifyExternalAccessTokenData {

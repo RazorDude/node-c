@@ -81,6 +81,7 @@ const REDIS_SCAN_COUNT = 100;
 const STORED_TOKEN_TTL_IN_SECONDS = 600;
 const TOTP_MIN_SECONDS_LEFT_IN_STEP = 5;
 const TOTP_PERIOD_IN_SECONDS = 30;
+export const USER_TOURNAMENTS_PROGRESS_TTL_IN_SECONDS = 2_592_000;
 
 // initiates an Okta login through the app at baseUrl (the SSO app by default), logs the user in at the auth mock, and
 // returns the URL that the auth mock redirects to - the configured callback, with the code and state (or an error) in
@@ -143,6 +144,15 @@ export async function connectToCacheHashmap(): Promise<Redis> {
     password: envVars.DATA_CACHE_HASHMAP_PASSWORD,
     port: Number.parseInt(envVars.DATA_CACHE_HASHMAP_PORT, 10),
     username: envVars.DATA_CACHE_HASHMAP_USER
+  });
+}
+
+export async function connectToCacheRedisStandalone(): Promise<Redis> {
+  const envVars = await readEndToEndTestsEnv();
+  return new Redis({
+    host: envVars.DATA_CACHE_REDIS_STANDALONE_HOST,
+    password: envVars.DATA_CACHE_REDIS_STANDALONE_PASSWORD,
+    port: Number.parseInt(envVars.DATA_CACHE_REDIS_STANDALONE_PORT, 10)
   });
 }
 
@@ -215,13 +225,15 @@ export function decodeTokenPayload(token: string): TestTokenPayload {
   return JSON.parse(Buffer.from(payload, 'base64url').toString());
 }
 
-export async function deleteStoredCourseBookmarks(
+export async function deleteStoredUserTournamentsProgress(
   client: Redis,
   userIds: number[]
 ): Promise<void> {
   const fields: string[] = [];
   for (const userId of userIds) {
-    fields.push(`courseLibraries-${userId}`);
+    fields.push(
+      `${Constants.DATA_CACHE_HASHMAP_USER_TOURNAMENTS_PROGRESS_STORE_KEY}-${userId}`
+    );
   }
   await client.hdel(Constants.DATA_CACHE_HASHMAP_STORE_KEY, ...fields);
 }
@@ -301,20 +313,6 @@ export async function findCoursesPage(
   return body.result;
 }
 
-export async function findCourseTagId(
-  accessToken: string,
-  name: string
-): Promise<number> {
-  const response = await fetch(
-    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?filters[name]=${name}&findAll=true`,
-    { headers: { authorization: `Bearer ${accessToken}` } }
-  );
-  expect(response.status).toEqual(HttpStatus.OK);
-  const responseBody = await response.json();
-  expect(responseBody.result.items).toHaveLength(1);
-  return responseBody.result.items[0].id;
-}
-
 // the lessons have no route, so they're read from the DB
 export async function findDBLessonIds(name: string): Promise<number[]> {
   const envVars = await readEndToEndTestsEnv();
@@ -337,6 +335,20 @@ export async function findDBLessonIds(name: string): Promise<number[]> {
   } finally {
     await connection.end();
   }
+}
+
+export async function findTournamentId(
+  accessToken: string,
+  name: string
+): Promise<number> {
+  const response = await fetch(
+    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments?filters[name]=${encodeURIComponent(name)}&findAll=true`,
+    { headers: { authorization: `Bearer ${accessToken}` } }
+  );
+  expect(response.status).toEqual(HttpStatus.OK);
+  const responseBody = await response.json();
+  expect(responseBody.result.items).toHaveLength(1);
+  return responseBody.result.items[0].id;
 }
 
 export async function findUserByEmail(
@@ -362,7 +374,7 @@ export async function findUserLoginLogs(
   accessToken: string
 ): Promise<TestUserLoginLog[]> {
   const response = await fetch(
-    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc`,
+    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc`,
     {
       headers: {
         authorization: `Bearer ${accessToken}`,
@@ -380,19 +392,6 @@ export function getAuthorizationHeaderParts(response: Response): string[] {
   const authorizationHeader = response.headers.get('authorization');
   expect(authorizationHeader).toEqual(expect.any(String));
   return String(authorizationHeader).split(' ');
-}
-
-export async function getCourseBookmarksTTL(
-  client: Redis,
-  userId: number
-): Promise<number> {
-  const [ttl] = await client.httl(
-    Constants.DATA_CACHE_HASHMAP_STORE_KEY,
-    'FIELDS',
-    1,
-    `courseLibraries-${userId}`
-  );
-  return ttl;
 }
 
 export function getCourseIds(
@@ -423,17 +422,6 @@ export function getRedisNodeList(
   return nodeList;
 }
 
-export async function getStoredCourseBookmarks(
-  client: Redis,
-  userId: number
-): Promise<unknown> {
-  const value = await client.hget(
-    Constants.DATA_CACHE_HASHMAP_STORE_KEY,
-    `courseLibraries-${userId}`
-  );
-  return value === null ? null : JSON.parse(value);
-}
-
 export async function getStoredTestTokens(
   client: Redis,
   userId: string,
@@ -441,6 +429,17 @@ export async function getStoredTestTokens(
 ): Promise<TestStoredToken[]> {
   const value = await client.get(`store-cache-auth:token:${userId}:${type}`);
   return value === null ? [] : JSON.parse(value);
+}
+
+export async function getStoredUserTournamentsProgress(
+  client: Redis,
+  userId: number
+): Promise<unknown> {
+  const value = await client.hget(
+    Constants.DATA_CACHE_HASHMAP_STORE_KEY,
+    `${Constants.DATA_CACHE_HASHMAP_USER_TOURNAMENTS_PROGRESS_STORE_KEY}-${userId}`
+  );
+  return value === null ? null : JSON.parse(value);
 }
 
 // returns the code of an account enrolled in the auth mock's authenticator app
@@ -456,6 +455,19 @@ export async function getTOTPCode(
   expect(response.status).toEqual(HttpStatus.OK);
   const responseBody = await response.json();
   return responseBody.code;
+}
+
+export async function getUserTournamentsProgressTTL(
+  client: Redis,
+  userId: number
+): Promise<number> {
+  const [ttl] = await client.httl(
+    Constants.DATA_CACHE_HASHMAP_STORE_KEY,
+    'FIELDS',
+    1,
+    `${Constants.DATA_CACHE_HASHMAP_USER_TOURNAMENTS_PROGRESS_STORE_KEY}-${userId}`
+  );
+  return ttl;
 }
 
 // sends the initiation step of a userLocal login with TOTP as the MFA type
@@ -509,25 +521,6 @@ export async function readEndToEndTestsEnv(): Promise<Record<string, string>> {
   return envVars;
 }
 
-export async function requestCourseBookmarks<ResponseBody = GenericObject>(
-  accessToken: string,
-  options: { body: object; method: HttpMethod; path: string }
-): Promise<{ body: ResponseBody; status: number }> {
-  const { body, method, path: routePath } = options;
-  const response = await fetch(
-    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseBookmarks${routePath}`,
-    {
-      body: JSON.stringify(body),
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        'content-type': 'application/json'
-      },
-      method: method.toUpperCase()
-    }
-  );
-  return { body: await response.json(), status: response.status };
-}
-
 // sends a GET request to the courses routes of an API and returns the response's status and body
 export async function requestCourses<ResponseBody = GenericObject>(
   baseUrl: string,
@@ -558,6 +551,27 @@ export async function requestCoursesWithBody<ResponseBody = GenericObject>(
     },
     method: method.toUpperCase()
   });
+  return { body: await response.json(), status: response.status };
+}
+
+export async function requestUserTournamentsProgress<
+  ResponseBody = GenericObject
+>(
+  accessToken: string,
+  options: { body?: object; method: HttpMethod; path: string }
+): Promise<{ body: ResponseBody; status: number }> {
+  const { body, method, path: routePath } = options;
+  const response = await fetch(
+    `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userTournamentsProgress${routePath}`,
+    {
+      body: body ? JSON.stringify(body) : undefined,
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        'content-type': 'application/json'
+      },
+      method: method.toUpperCase()
+    }
+  );
   return { body: await response.json(), status: response.status };
 }
 
@@ -629,23 +643,16 @@ export function sendRawHttpRequest(
   });
 }
 
-export async function setStoredCourseBookmarks(
+// only for the values that no route writes, such as the ones that another app version could leave behind
+export async function setStoredUserTournamentsProgress(
   client: Redis,
   userId: number,
   value: unknown
 ): Promise<void> {
-  const field = `courseLibraries-${userId}`;
   await client.hset(
     Constants.DATA_CACHE_HASHMAP_STORE_KEY,
-    field,
+    `${Constants.DATA_CACHE_HASHMAP_USER_TOURNAMENTS_PROGRESS_STORE_KEY}-${userId}`,
     JSON.stringify(value)
-  );
-  await client.hexpire(
-    Constants.DATA_CACHE_HASHMAP_STORE_KEY,
-    COURSE_TTL_IN_SECONDS,
-    'FIELDS',
-    1,
-    field
   );
 }
 

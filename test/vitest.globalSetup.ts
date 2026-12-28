@@ -401,6 +401,9 @@ export async function setup(): Promise<void> {
     query:
       `create table ${clickHouseDBName}.userLoginLogs (` +
       'datetime datetime not null, ' +
+      'durationInSeconds Float64 not null, ' +
+      'mfaUsed Bool not null, ' +
+      'requestId Nullable(String), ' +
       'userId bigint unsigned not null' +
       ') engine Log'
   });
@@ -423,6 +426,8 @@ export async function setup(): Promise<void> {
       'entityName String not null, ' +
       'entityPrimaryKeyValue String not null, ' +
       'entityPrimaryKeysAdditionalData JSON, ' +
+      'requestId Nullable(String), ' +
+      'source Nullable(String), ' +
       'userId Nullable(UInt64)' +
       ') engine MergeTree order by datetime'
   });
@@ -487,7 +492,19 @@ export async function setup(): Promise<void> {
   await sentinelClient.connect();
   await sentinelClient.flushall();
   sentinelClient.disconnect();
-  console.info('[TestLogs]: Valkey cleaned up. Setting up logs...');
+  console.info(
+    '[TestLogs]: Valkey cleaned up. Cleaning up redis from data from previous runs...'
+  );
+  const redisClient = new Redis({
+    host: envVars.DATA_CACHE_REDIS_STANDALONE_HOST,
+    lazyConnect: true,
+    password: envVars.DATA_CACHE_REDIS_STANDALONE_PASSWORD,
+    port: Number.parseInt(envVars.DATA_CACHE_REDIS_STANDALONE_PORT!, 10)
+  });
+  await redisClient.connect();
+  await redisClient.flushall();
+  redisClient.disconnect();
+  console.info('[TestLogs]: Redis cleaned up. Setting up logs...');
   const logsFilePath = path.resolve(
     import.meta.dirname,
     `../logs/app_logs_${process.env.NODE_ENV}.txt`

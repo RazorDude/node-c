@@ -4,6 +4,7 @@ import {
   AppConfigDomainIAM,
   AppConfigDomainIAMAuthenticationStep,
   ApplicationError,
+  GenericObject,
   HttpMethod,
   base64UrlEncode,
   httpRequest
@@ -171,7 +172,12 @@ export class IAMAuthenticationOAuth2Service<
   async getPayloadsFromExternalTokens(
     data: IAMAuthenticationOAuth2GetPayloadsFromExternalTokensData
   ): Promise<IAMAuthenticationOAuth2GetPayloadsFromExternalTokensResult> {
-    const { logger, moduleName, serviceName } = this;
+    const { configProvider, logger, moduleName, serviceName } = this;
+    const moduleConfig = configProvider.config.domain[
+      moduleName
+    ] as AppConfigDomainIAM;
+    const { userInfoUrl } =
+      moduleConfig.authServiceSettings![serviceName].oauth2!;
     const { accessToken, idToken } = data;
     const returnData: IAMAuthenticationOAuth2GetPayloadsFromExternalTokensResult =
       {};
@@ -192,8 +198,29 @@ export class IAMAuthenticationOAuth2Service<
       returnData.accessTokenPayload = accessTokenPayload;
     }
     if (idToken) {
-      const idTokenData = await this.verifyToken(idToken);
-      returnData.idTokenPayload = idTokenData.content;
+      const idTokenData = await this.verifyToken<GenericObject>(idToken);
+      returnData.userData = { data: { user: idTokenData.content } };
+    }
+    if (accessToken && userInfoUrl) {
+      const {
+        data: userInfo,
+        hasError,
+        statusCode
+      } = await httpRequest<GenericObject>(userInfoUrl, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+      if (hasError) {
+        logger.error(
+          `[${moduleName}][${serviceName}]: Method "getPayloadsFromExternalTokens" failed to get the user info with status ${statusCode}:`,
+          userInfo
+        );
+        throw new ApplicationError(
+          `[${moduleName}][${serviceName}]: Error getting the user info.`
+        );
+      }
+      returnData.userData = {
+        data: { user: { ...returnData.userData?.data?.user, ...userInfo } }
+      };
     }
     return returnData;
   }

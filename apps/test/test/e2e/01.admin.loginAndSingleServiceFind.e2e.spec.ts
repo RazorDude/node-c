@@ -663,10 +663,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       type: TestTokenType.Refresh,
       userId: '999906'
     });
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
-      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
-    );
+    const response = await fetch(`${BASE_URL_SSO}/users`, {
+      headers: { authorization: `Bearer ${accessToken} ${refreshToken}` }
+    });
     const authorizationHeaderParts = getAuthorizationHeaderParts(response);
     expect(authorizationHeaderParts.length).toEqual(3);
     expect(authorizationHeaderParts[0]).toEqual('Bearer');
@@ -797,10 +796,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       },
       envVars.DOMAIN_IAM_JWT_ACCESS_SECRET
     );
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
-      { headers: { authorization: `Bearer ${accessToken} ${refreshToken}` } }
-    );
+    const response = await fetch(`${BASE_URL_SSO}/users`, {
+      headers: { authorization: `Bearer ${accessToken} ${refreshToken}` }
+    });
     const authorizationHeaderParts = getAuthorizationHeaderParts(response);
     expect(authorizationHeaderParts.length).toEqual(3);
     expect(
@@ -2927,7 +2925,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     adminUserId = (await findUserByEmail(adminAccessToken, 'admin@node-c.com'))
       .id;
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -2983,7 +2981,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should find login logs of the admin user (pagination, page 1)', async () => {
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?orderBy[datetime]=asc&page=1&perPage=1`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?orderBy[datetime]=asc&orderBy[requestId]=asc&page=1&perPage=1`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -3005,7 +3003,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should find login logs of the admin user (pagination, page 2)', async () => {
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?orderBy[datetime]=asc&page=2&perPage=1`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?orderBy[datetime]=asc&orderBy[requestId]=asc&page=2&perPage=1`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -3026,7 +3024,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should find all login logs of the admin user if findAll is set to true even if pagination params are set', async () => {
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&page=2&perPage=1`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&page=2&perPage=1`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -3043,7 +3041,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should find login logs of the admin user (sorting, desc)', async () => {
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=desc`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=desc&orderBy[requestId]=desc`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -3071,7 +3069,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       }
     }
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[requestId]=asc&` +
         `filters[datetime]=${encodeURIComponent(datetime)}`,
       {
         headers: {
@@ -3096,7 +3094,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       }
     }
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[requestId]=asc&` +
         `filters[datetime]=${encodeURIComponent(datetime)}&` +
         `filters[userId]=${adminUserId}`,
       {
@@ -3123,7 +3121,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       }
     }
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
         `filters[datetime][]=${encodeURIComponent(firstDatetime)}&` +
         `filters[datetime][]=${encodeURIComponent(lastDatetime)}`,
       {
@@ -3150,7 +3148,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       }
     }
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
         `filters[datetime][$gt]=${encodeURIComponent(firstDatetime)}&` +
         `filters[datetime][$lte]=${encodeURIComponent(lastDatetime)}`,
       {
@@ -3177,7 +3175,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       }
     }
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
         `filters[datetime][$gte]=${encodeURIComponent(firstDatetime)}&` +
         `filters[datetime][$lt]=${encodeURIComponent(lastDatetime)}`,
       {
@@ -3195,7 +3193,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should find login logs of the admin user (filters - $between operator)', async () => {
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
         `filters[datetime][$between][]=${encodeURIComponent(adminLoginLogs[0].datetime)}&` +
         `filters[datetime][$between][]=${encodeURIComponent(adminLoginLogs[adminLoginLogs.length - 1].datetime)}`,
       {
@@ -3222,7 +3220,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       }
     }
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
         `filters[datetime][$not]=${encodeURIComponent(excludedDatetime)}`,
       {
         headers: {
@@ -3248,7 +3246,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       }
     }
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
         `filters[$or][0][datetime]=${encodeURIComponent(firstDatetime)}&` +
         `filters[$or][1][datetime][$gte]=${encodeURIComponent(lastDatetime)}`,
       {
@@ -3290,7 +3288,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should find login logs of the admin user (sorting on multiple fields)', async () => {
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=desc&orderBy[userId]=asc`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=desc&orderBy[requestId]=desc&orderBy[userId]=asc`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -3302,7 +3300,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
     expect(responseBody).toHaveProperty('result');
-    // all items have the same userId, so the datetime ordering decides the order
     const expectedItems: TestUserLoginLog[] = [];
     for (let i = adminLoginLogs.length - 1; i >= 0; i--) {
       expectedItems.push(adminLoginLogs[i]);
@@ -3368,7 +3365,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
       datetimesQuery += `&filters[datetime][]=${encodeURIComponent(datetimes[i])}`;
     }
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc${datetimesQuery}`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc${datetimesQuery}`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -3384,7 +3381,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
   });
   it('should throw an error when trying to find login logs of the admin user with an SQL injection attempt in a filter value', async () => {
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[requestId]=asc&` +
         `filters[datetime]=${encodeURIComponent("2000-01-01'or'1'='1")}`,
       {
         headers: {

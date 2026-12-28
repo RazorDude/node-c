@@ -7,41 +7,40 @@ import { HttpMethod } from '@node-c/core';
 import { type Cluster, Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/cacheHashmap/entities/userTournamentsProgress/userTournamentsProgress.definitions.js';
+
 import {
   TestCourse,
-  TestCourseBookmark,
   TestRedisTopology,
-  TestUserLoginLog
+  TestUserLoginLog,
+  TestUserTournamentProgress
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   REDIS_SENTINEL_MASTER_NAME,
   REDIS_TOPOLOGY_MODULE_CASES,
+  USER_TOURNAMENTS_PROGRESS_TTL_IN_SECONDS,
   connectToCacheHashmap,
   connectToRedisCluster,
   connectToRedisSentinel,
-  deleteStoredCourseBookmarks,
+  deleteStoredUserTournamentsProgress,
   findAllCourseIds,
   findCourse,
   findCourseAuditLogs,
-  findCourseTagId,
+  findTournamentId,
   findUserLoginLogs,
-  getCourseBookmarksTTL,
   getRedisNodeList,
-  getStoredCourseBookmarks,
+  getStoredUserTournamentsProgress,
+  getUserTournamentsProgressTTL,
   loginUser,
   readEndToEndTestsEnv,
-  requestCourseBookmarks,
   requestCoursesWithBody,
-  setStoredCourseBookmarks
+  requestUserTournamentsProgress,
+  setStoredUserTournamentsProgress
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
-  const emptiedLibraryUserId = 999929;
-  const keptLibraryUserId = 999930;
-  const newUserId = 999922;
   const nonArrayUserId = 999927;
-  const resetLibraryUserId = 999928;
   const userId = 999921;
   let adminAccessToken = '';
   let adminLoginLogs: TestUserLoginLog[] = [];
@@ -56,50 +55,75 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     sentinelClient = await connectToRedisSentinel();
   });
   afterAll(async () => {
-    await deleteStoredCourseBookmarks(client, [
-      emptiedLibraryUserId,
-      keptLibraryUserId,
-      newUserId,
-      nonArrayUserId,
-      resetLibraryUserId,
-      userId
-    ]);
+    await deleteStoredUserTournamentsProgress(client, [nonArrayUserId, userId]);
     client.disconnect();
     clusterClient.disconnect();
     sentinelClient.disconnect();
   });
-  // before the course deletes, since deleting the bookmarked courses removes them from the libraries
-  it('should find the bookmarks of a user in the nested container', async () => {
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseBookmarks?findAll=true&filters[userId]=${userId}`,
-      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+  it('should find the progress of a user in the nested container', async () => {
+    const chessOpenTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Chess Open'
     );
-    expect(response.status).toEqual(HttpStatus.OK);
-    const responseBody: { result: { items: TestCourseBookmark[] } } =
-      await response.json();
-    expect(responseBody.result.items).toEqual([
-      { courseId: 1, label: 'Basics', userId },
-      { courseId: 2, label: 'Advanced topics', userId }
+    const goMastersTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Go Masters'
+    );
+    const { body, status } = await requestUserTournamentsProgress<{
+      result: { items: TestUserTournamentProgress[] };
+    }>(adminAccessToken, {
+      method: HttpMethod.GET,
+      path: `?findAll=true&filters[userId]=${userId}`
+    });
+    expect(status).toEqual(HttpStatus.OK);
+    expect(body.result.items).toEqual([
+      {
+        progress: 100,
+        status: DataCacheHashmapUserTournamentsProgressStatus.Completed,
+        tournamentId: chessOpenTournamentId,
+        userId
+      },
+      {
+        progress: 40,
+        status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+        tournamentId: goMastersTournamentId,
+        userId
+      }
     ]);
   });
-  it('should delete a bookmark, keeping the other bookmarks, the other data and the TTL', async () => {
-    const { body, status } = await requestCourseBookmarks<{
+  it('should let a user leave a tournament, keeping the other tournaments of the user and the TTL', async () => {
+    const chessOpenTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Chess Open'
+    );
+    const goMastersTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Go Masters'
+    );
+    const { body, status } = await requestUserTournamentsProgress<{
       result: { count: number };
     }>(adminAccessToken, {
-      body: { filters: { courseId: 2, userId } },
+      body: { filters: { tournamentId: chessOpenTournamentId, userId } },
       method: HttpMethod.DELETE,
       path: ''
     });
     expect(status).toEqual(HttpStatus.OK);
     expect(body.result.count).toEqual(1);
-    expect(await getStoredCourseBookmarks(client, userId)).toEqual({
-      library: {
-        bookmarks: [{ courseId: 1, label: 'Basics', userId }],
-        lastOpenedCourseId: 1
-      },
-      userId
+    expect(await getStoredUserTournamentsProgress(client, userId)).toEqual({
+      tournaments: {
+        data: [
+          {
+            progress: 40,
+            status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+            tournamentId: goMastersTournamentId,
+            userId
+          }
+        ]
+      }
     });
-    expect(await getCourseBookmarksTTL(client, userId)).toBeGreaterThan(3500);
+    expect(await getUserTournamentsProgressTTL(client, userId)).toBeGreaterThan(
+      USER_TOURNAMENTS_PROGRESS_TTL_IN_SECONDS - 100
+    );
   });
   it('should throw a not found error when trying to delete users, since the delete route is not enabled in the users controller', async () => {
     const dataPreDelete = await fetch(
@@ -170,7 +194,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
     const dataPostDelete = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -228,6 +252,21 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const dataPostDeleteBody = await dataPostDelete.json();
     // the deleted course was the first one, so the rest should remain the same
     expect(dataPostDeleteBody.result.items).toEqual(preItems.slice(1));
+    const auditLogs = await findCourseAuditLogs(
+      adminAccessToken,
+      String(courseToDelete.id),
+      'delete'
+    );
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0].dataBefore).toEqual({
+      count: 1,
+      items: [
+        expect.objectContaining({
+          id: courseToDelete.id,
+          name: courseToDelete.name
+        })
+      ]
+    });
   });
   it('should throw an error when trying to delete courses in the DB without filters', async () => {
     const dataPreDelete = await fetch(
@@ -861,14 +900,14 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const dataPostDeleteBody = await dataPostDelete.json();
     expect(dataPostDeleteBody.result.items).toEqual([]);
   });
-  it('should write an audit log entry for each course delete request, with the deleted items count and the filters', async () => {
+  it('should write an audit log entry for each course delete request, with the deleted courses, their count and the filters', async () => {
     const auditLogs = await findCourseAuditLogs(
       adminAccessToken,
       '999999',
       'delete'
     );
     expect(auditLogs).toHaveLength(1);
-    expect(auditLogs[0].dataBefore).toEqual({ count: 0 });
+    expect(auditLogs[0].dataBefore).toEqual({ count: 0, items: [] });
     expect(auditLogs[0].entityPrimaryKeysAdditionalData).toEqual({
       filters: { id: 999999 }
     });
@@ -1019,93 +1058,67 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       'originalItems'
     );
   });
-  it('should throw an error when deleting a bookmark from a stored value without an array at the nested object container path', async () => {
-    const storedValue = {
-      library: { bookmarks: { courseId: 1, userId: nonArrayUserId } }
-    };
-    await setStoredCourseBookmarks(client, nonArrayUserId, storedValue);
-    const { body, status } = await requestCourseBookmarks<{ error: string }>(
+  it('should return the original items of every service when deleting a course without overrides per service', async () => {
+    const { body: createBody, status: createStatus } =
+      await requestCoursesWithBody<{ result: TestCourse }>(
+        BASE_URL_COURSE_PLATFORM_DELEGATED,
+        adminAccessToken,
+        {
+          body: {
+            data: { courseTypeId: 2, name: 'Test original items course' }
+          },
+          method: HttpMethod.POST,
+          path: ''
+        }
+      );
+    expect(createStatus).toEqual(HttpStatus.CREATED);
+    const { courseTypeId, id, name } = createBody.result;
+    const { status: createInCacheStatus } = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
       adminAccessToken,
       {
-        body: { filters: { courseId: 1, userId: nonArrayUserId } },
-        method: HttpMethod.DELETE,
+        body: { data: { courseTypeId, id, name }, dataServices: ['cache'] },
+        method: HttpMethod.POST,
         path: ''
       }
     );
-    expect(status).toEqual(HttpStatus.BAD_REQUEST);
-    expect(body.error).toEqual(
-      "[RedisEntityRepositoryServicecourseBookmark][Delete Error]: The value at library.bookmarks isn't an array."
-    );
-    expect(await getStoredCourseBookmarks(client, nonArrayUserId)).toEqual(
-      storedValue
-    );
-  });
-  it('should reset, clean up and drop the libraries of the users in one transaction when deleting courses with operator filters', async () => {
-    const courseIds: number[] = [];
-    const courseNames = ['Library course A', 'Library course B', 'Kept course'];
-    for (const name of courseNames) {
-      const { body, status } = await requestCoursesWithBody<{
-        result: TestCourse;
-      }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
-        body: { data: { courseTypeId: 1, name } },
-        method: HttpMethod.POST,
-        path: ''
-      });
-      expect(status).toEqual(HttpStatus.CREATED);
-      courseIds.push(body.result.id);
-    }
-    const [deletedCourseIdA, deletedCourseIdB, keptCourseId] = courseIds;
-    await setStoredCourseBookmarks(client, resetLibraryUserId, {
-      library: {
-        bookmarks: [
-          { courseId: keptCourseId, userId: resetLibraryUserId },
-          { courseId: deletedCourseIdA, userId: resetLibraryUserId }
-        ],
-        lastOpenedCourseId: deletedCourseIdA
-      },
-      userId: resetLibraryUserId
-    });
-    await setStoredCourseBookmarks(client, emptiedLibraryUserId, {
-      library: {
-        bookmarks: [
-          { courseId: deletedCourseIdA, userId: emptiedLibraryUserId },
-          { courseId: deletedCourseIdB, userId: emptiedLibraryUserId }
-        ]
-      },
-      userId: emptiedLibraryUserId
-    });
-    await setStoredCourseBookmarks(client, keptLibraryUserId, {
-      library: {
-        bookmarks: [
-          { courseId: deletedCourseIdB, userId: keptLibraryUserId },
-          { courseId: keptCourseId, userId: keptLibraryUserId }
-        ],
-        lastOpenedCourseId: keptCourseId
-      },
-      userId: keptLibraryUserId
-    });
+    expect(createInCacheStatus).toEqual(HttpStatus.CREATED);
     const { body, status } = await requestCoursesWithBody<{
-      result: { count: number };
+      result: { originalItems: TestCourse[] };
+      resultsByService: { cache: { originalItems: TestCourse[] } };
     }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
-      body: { filters: { name: { $like: 'Library course %' } } },
+      body: {
+        dataServices: ['main', 'cache'],
+        filters: { id },
+        returnOriginalItems: true
+      },
       method: HttpMethod.DELETE,
       path: ''
     });
     expect(status).toEqual(HttpStatus.OK);
-    expect(body.result.count).toEqual(2);
-    expect(
-      await getStoredCourseBookmarks(client, resetLibraryUserId)
-    ).toBeNull();
-    expect(
-      await getStoredCourseBookmarks(client, emptiedLibraryUserId)
-    ).toBeNull();
-    expect(await getStoredCourseBookmarks(client, keptLibraryUserId)).toEqual({
-      library: {
-        bookmarks: [{ courseId: keptCourseId, userId: keptLibraryUserId }],
-        lastOpenedCourseId: keptCourseId
-      },
-      userId: keptLibraryUserId
+    expect(body.result.originalItems[0].id).toEqual(id);
+    expect(body.resultsByService.cache.originalItems[0].id).toEqual(id);
+  });
+  it('should throw an error when a user leaves a tournament and the stored value has no array at the nested object container path', async () => {
+    // a value that no route writes, such as one that another app version could leave behind
+    const storedValue = {
+      tournaments: { data: { tournamentId: 1, userId: nonArrayUserId } }
+    };
+    await setStoredUserTournamentsProgress(client, nonArrayUserId, storedValue);
+    const { body, status } = await requestUserTournamentsProgress<{
+      error: string;
+    }>(adminAccessToken, {
+      body: { filters: { tournamentId: 1, userId: nonArrayUserId } },
+      method: HttpMethod.DELETE,
+      path: ''
     });
+    expect(status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(body.error).toEqual(
+      "[RedisEntityRepositoryServiceuserTournamentsProgress][Delete Error]: The value at tournaments.data isn't an array."
+    );
+    expect(
+      await getStoredUserTournamentsProgress(client, nonArrayUserId)
+    ).toEqual(storedValue);
   });
   it('should reject a delete through the replica', async () => {
     const primaryIdsBefore = await findAllCourseIds(
@@ -1231,23 +1244,24 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       ).toMatchObject({ name: 'Failover course' });
     }
   }, 60_000);
-  it('should soft delete a course tag in the Postgres DB, so that it is no longer found', async () => {
-    const advancedCourseTagId = await findCourseTagId(
+  it('should soft delete a tournament in the Postgres DB, so that it is no longer found and its name can be used again', async () => {
+    const chessBlitzTournamentId = await findTournamentId(
       adminAccessToken,
-      'advanced'
+      'Chess Blitz'
     );
-    const beginnerCourseTagId = await findCourseTagId(
+    const chessOpenTournamentId = await findTournamentId(
       adminAccessToken,
-      'beginner'
+      'Chess Open'
     );
+    const headers = {
+      authorization: `Bearer ${adminAccessToken}`,
+      'content-type': 'application/json'
+    };
     const deleteResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
       {
-        body: JSON.stringify({ filters: { id: beginnerCourseTagId } }),
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
+        body: JSON.stringify({ filters: { id: chessBlitzTournamentId } }),
+        headers,
         method: HttpMethod.DELETE.toUpperCase()
       }
     );
@@ -1255,13 +1269,32 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const deleteBody = await deleteResponse.json();
     expect(deleteBody.result.count).toEqual(1);
     const findResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?findAll=true`,
-      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments?findAll=true&` +
+        `filters[id][]=${chessBlitzTournamentId}&filters[id][]=${chessOpenTournamentId}`,
+      { headers }
     );
     expect(findResponse.status).toEqual(HttpStatus.OK);
     const findBody = await findResponse.json();
     expect(findBody.result.items).toEqual([
-      expect.objectContaining({ id: advancedCourseTagId })
+      expect.objectContaining({ id: chessOpenTournamentId })
     ]);
+    const createResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
+      {
+        body: JSON.stringify({
+          data: {
+            categories: ['chess'],
+            name: 'chess blitz',
+            rules: { rounds: 9, win: 1 },
+            startsAt: '2027-06-01T10:00:00.000Z'
+          }
+        }),
+        headers,
+        method: HttpMethod.POST
+      }
+    );
+    expect(createResponse.status).toEqual(HttpStatus.CREATED);
+    const createBody = await createResponse.json();
+    expect(createBody.result.id).not.toEqual(chessBlitzTournamentId);
   });
 });

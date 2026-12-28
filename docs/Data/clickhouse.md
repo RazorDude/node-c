@@ -15,6 +15,7 @@
 - Parameter names are validated against a safe pattern.
 - `orderBy` fields are checked against the entity's schema columns.
 - `skip`/`take` (from `page`/`perPage`) must be non-negative integers.
+- The find options have no aggregate functions. A data service runs such a query with the `query(query, params)` method of its repository, and the values go in `params`. The `getStatistics` method of the reference app's `userLoginLogs` data service does this.
 
 > [!WARNING]
 > There are no updates or deletes. A default `DELETE` route on ClickHouse-backed data always fails - leave it out of the controller's DTOs or `defaultRouteMethods`.

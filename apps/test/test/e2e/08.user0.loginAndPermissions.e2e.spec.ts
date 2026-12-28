@@ -6,19 +6,31 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/cacheHashmap/entities/userTournamentsProgress/userTournamentsProgress.definitions.js';
+
 import {
   TestCourse,
   TestCourseWithCourseType,
+  TestEntityAuditLog,
+  TestTokenType,
   TestUserLoginLog,
+  TestUserLoginStatistics,
+  TestUserTournamentProgress,
   TestUserWithAssignedCourses
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   BASE_URL_SSO,
+  connectToCacheAuth,
+  decodeTokenPayload,
+  findTournamentId,
   findUserByEmail,
   findUserLoginLogs,
   loginUser,
-  requestCourses
+  readEndToEndTestsEnv,
+  requestCourses,
+  requestUserTournamentsProgress,
+  signStoredTestToken
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full range of permissions tests', () => {
@@ -51,6 +63,45 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     user0AccessToken = responseBody.accessToken;
     user0Id = (await findUserByEmail(adminAccessToken, 'user0@node-c.com')).id;
   });
+  it("should load user 0 again in the delegated API when their stored id token is gone, and return an error with status 401 in the SSO API, which doesn't load users", async () => {
+    const responseWithIdToken = await requestCourses(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      user0AccessToken,
+      ''
+    );
+    const storeKey = `store-cache-auth:token:${user0Id}:${TestTokenType.Id}`;
+    const client = await connectToCacheAuth();
+    const storedIdTokens = await client.getdel(storeKey);
+    const response = await requestCourses(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      user0AccessToken,
+      ''
+    );
+    const ssoResponse = await fetch(`${BASE_URL_SSO}/users/item/${user0Id}`, {
+      headers: { authorization: `Bearer ${user0AccessToken}` }
+    });
+    await client.set(storeKey, String(storedIdTokens), 'EX', 600);
+    await client.quit();
+    expect(storedIdTokens).toEqual(expect.any(String));
+    expect(responseWithIdToken.status).toEqual(HttpStatus.OK);
+    expect(response).toEqual(responseWithIdToken);
+    expect(ssoResponse.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should return an error with status 401 in the delegated API when the user of a stored access token does not exist', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { aud, iss } = decodeTokenPayload(user0AccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const accessToken = await signStoredTestToken(
+      { data: { userId: 999947 }, exp: now + 60, iat: now, aud, iss },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET,
+      TestTokenType.Access
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
   // the authorization point adds the userId filter
   it('should find only the login logs of user 0 when no userId filter is provided', async () => {
     const items = await findUserLoginLogs(user0AccessToken);
@@ -63,7 +114,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
   });
   it('should find the login logs of user 0 when their own userId is provided as a filter', async () => {
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&filters[userId]=${user0Id}`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&filters[userId]=${user0Id}`,
       {
         headers: {
           authorization: `Bearer ${user0AccessToken}`,
@@ -80,7 +131,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
   it("should find only the login logs of user 0 when an array of userIds, including another user's, is provided as a filter", async () => {
     // the authorization point narrows the array down to the userId of the current user
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&` +
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
         `filters[userId][]=${user0Id}&filters[userId][]=${adminUserId}`,
       {
         headers: {
@@ -110,6 +161,150 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     expect(response.status).toEqual(HttpStatus.FORBIDDEN);
     const responseBody = await response.json();
     expect(responseBody).not.toHaveProperty('result');
+  });
+  it('should find only the changes and the login statistics of user 0 when they provide no userId filter or their own userId, and let the admin find them too', async () => {
+    const changesUrl = `${BASE_URL_COURSE_PLATFORM_DELEGATED}/entityAuditLogs?findAll=true`;
+    const statisticsUrl = `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs/statistics`;
+    const user0Headers = { authorization: `Bearer ${user0AccessToken}` };
+    const changesResponse = await fetch(changesUrl, { headers: user0Headers });
+    expect(changesResponse.status).toEqual(HttpStatus.OK);
+    const changes: TestEntityAuditLog[] = (await changesResponse.json()).result
+      .items;
+    for (const change of changes) {
+      expect(Number(change.userId)).toEqual(user0Id);
+    }
+    const statisticsResponse = await fetch(statisticsUrl, {
+      headers: user0Headers
+    });
+    expect(statisticsResponse.status).toEqual(HttpStatus.OK);
+    const statistics: TestUserLoginStatistics = await statisticsResponse.json();
+    expect(statistics.loginCount).toEqual(user0LoginLogs.length);
+    const accessTokens = [user0AccessToken, adminAccessToken];
+    for (const accessToken of accessTokens) {
+      const headers = { authorization: `Bearer ${accessToken}` };
+      const changesWithUserIdResponse = await fetch(
+        `${changesUrl}&filters[userId]=${user0Id}`,
+        { headers }
+      );
+      expect(changesWithUserIdResponse.status).toEqual(HttpStatus.OK);
+      expect((await changesWithUserIdResponse.json()).result.items).toEqual(
+        changes
+      );
+      const statisticsWithUserIdResponse = await fetch(
+        `${statisticsUrl}?filters[userId]=${user0Id}`,
+        { headers }
+      );
+      expect(statisticsWithUserIdResponse.status).toEqual(HttpStatus.OK);
+      expect(await statisticsWithUserIdResponse.json()).toEqual(statistics);
+    }
+  });
+  it('should throw a forbidden error when user 0 tries to find the changes or the login statistics of another user, or the list of users', async () => {
+    const paths = [
+      `/entityAuditLogs?filters[userId]=${adminUserId}`,
+      `/userLoginLogs/statistics?filters[userId]=${adminUserId}`,
+      '/users'
+    ];
+    for (const path of paths) {
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}${path}`,
+        { headers: { authorization: `Bearer ${user0AccessToken}` } }
+      );
+      expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+      const responseBody = await response.json();
+      expect(responseBody).not.toHaveProperty('loginCount');
+      expect(responseBody).not.toHaveProperty('result');
+    }
+  });
+  it('should let user 0 join tournaments, change their progress, count the ones in progress with or without their own userId and leave them, and throw a forbidden error for the count of another user', async () => {
+    const chessOpenTournamentId = await findTournamentId(
+      user0AccessToken,
+      'Chess Open'
+    );
+    const goMastersTournamentId = await findTournamentId(
+      user0AccessToken,
+      'Go Masters'
+    );
+    const createResponse = await requestUserTournamentsProgress<{
+      result: TestUserTournamentProgress;
+    }>(user0AccessToken, {
+      body: { data: { progress: 0, tournamentId: chessOpenTournamentId } },
+      method: HttpMethod.POST,
+      path: ''
+    });
+    const bulkCreateResponse = await requestUserTournamentsProgress<{
+      result: TestUserTournamentProgress[];
+    }>(user0AccessToken, {
+      body: { data: [{ progress: 0, tournamentId: goMastersTournamentId }] },
+      method: HttpMethod.POST,
+      path: '/bulk'
+    });
+    const updateResponse = await requestUserTournamentsProgress<{
+      result: { count: number };
+    }>(user0AccessToken, {
+      body: {
+        data: { progress: 100 },
+        filters: { tournamentId: goMastersTournamentId }
+      },
+      method: HttpMethod.PATCH,
+      path: ''
+    });
+    const countResponse = await requestUserTournamentsProgress<{
+      result: number;
+    }>(user0AccessToken, {
+      method: HttpMethod.GET,
+      path: `/count?filters[status]=${DataCacheHashmapUserTournamentsProgressStatus.InProgress}`
+    });
+    const ownCountResponse = await requestUserTournamentsProgress<{
+      result: number;
+    }>(user0AccessToken, {
+      method: HttpMethod.GET,
+      path: `/count?filters[status]=${DataCacheHashmapUserTournamentsProgressStatus.InProgress}&filters[userId]=${user0Id}`
+    });
+    const otherUserCountResponse = await requestUserTournamentsProgress(
+      user0AccessToken,
+      {
+        method: HttpMethod.GET,
+        path: `/count?filters[userId]=${adminUserId}`
+      }
+    );
+    const joinedTournamentIds = [chessOpenTournamentId, goMastersTournamentId];
+    const leaveStatuses: number[] = [];
+    for (const tournamentId of joinedTournamentIds) {
+      const { status } = await requestUserTournamentsProgress(
+        user0AccessToken,
+        {
+          body: { filters: { tournamentId } },
+          method: HttpMethod.DELETE,
+          path: ''
+        }
+      );
+      leaveStatuses.push(status);
+    }
+    expect(createResponse.status).toEqual(HttpStatus.CREATED);
+    expect(createResponse.body.result).toEqual({
+      progress: 0,
+      status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+      tournamentId: chessOpenTournamentId,
+      userId: user0Id
+    });
+    expect(bulkCreateResponse.status).toEqual(HttpStatus.CREATED);
+    expect(bulkCreateResponse.body.result).toEqual([
+      {
+        progress: 0,
+        status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+        tournamentId: goMastersTournamentId,
+        userId: user0Id
+      }
+    ]);
+    expect(updateResponse.status).toEqual(HttpStatus.OK);
+    expect(updateResponse.body.result.count).toEqual(1);
+    expect(countResponse.status).toEqual(HttpStatus.OK);
+    expect(countResponse.body).toEqual({ result: 1 });
+    expect(ownCountResponse.status).toEqual(HttpStatus.OK);
+    expect(ownCountResponse.body).toEqual({ result: 1 });
+    expect(otherUserCountResponse.status).toEqual(HttpStatus.FORBIDDEN);
+    expect(otherUserCountResponse.body).not.toHaveProperty('result');
+    expect(leaveStatuses).toEqual([HttpStatus.OK, HttpStatus.OK]);
   });
   it('should pass the authorization check when user 0 tries to delete their own login logs with a numeric userId filter', async () => {
     // the JSON body keeps the userId as a number, which the authorization point used to reject even when it matched;

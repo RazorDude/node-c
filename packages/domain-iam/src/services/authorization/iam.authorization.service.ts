@@ -248,12 +248,6 @@ export class IAMAuthorizationService<
     return returnData;
   }
 
-  async checkAccessWithStorage(): Promise<void> {
-    throw new ApplicationError(
-      '[IAMAuthorizationService.checkAccessWithStorage]: Method not implemented.'
-    );
-  }
-
   protected static evaluatePermissionFGA(
     inputData: unknown,
     permission: IAMPermission<unknown>,

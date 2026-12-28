@@ -97,7 +97,7 @@ Each auth service has a default config for its two steps (`getUserAuthentication
 | `cache.required` | complete | Fail the step when there's no cache entry to restore |
 | `createUser` | complete | Create the user from the external token payloads if it don't exist |
 | `findUser`, `findUserBeforeAuth` | both (initiate and complete) | Look the user up (by the request's `filters`), before or after the auth step |
-| `findUserInAuthResultBy` | complete | Find the user by a field of the auth result, e.g. `{ userFieldName: 'email', resultFieldName: 'idTokenPayload.email' }` |
+| `findUserInAuthResultBy` | complete | Find the user by a field of the auth result, e.g. `{ userFieldName: 'email', resultFieldName: 'userData.data.user.email' }` |
 | `findUserInExternalTokenPayloads` | complete | Take the user from the external token payloads instead of the database |
 | `skipCompleteStepAllowedOnNoMFA` | initiate | Issue the tokens right after initiate when no MFA was used, without running complete |
 | `stepResultPublicFields` | both | Fields of the step result that should be returned to the client when more steps are needed (e.g. `authorizationCodeRequestURL`) |
@@ -109,7 +109,7 @@ The step data is stored by the data service passed to the authentication manager
 
 ### OAuth2 and Okta
 
-`IAMAuthenticationOAuth2Service` implements the Oauth2 authorization code flow with PKCE. `IAMAuthenticationOktaService` (`@node-c/domain-iam-okta`) extends it for Okta OIDC: it always uses PKCE and a nonce, finds the user by `idTokenPayload.email` or creates them from the id token payload (`email`, `firstName`, `lastName`) if needed.
+`IAMAuthenticationOAuth2Service` implements the Oauth2 authorization code flow with PKCE. `IAMAuthenticationOktaService` (`@node-c/domain-iam-okta`) extends it for Okta OIDC: it always uses PKCE and a nonce, finds the user by `userData.data.user.email` or creates them from the user data (`email`, `firstName`, `lastName`) if needed. The user data in `userData.data.user` is the payload of the id token, merged with the reply of the userinfo endpoint when `userInfoUrl` is set. When the user data has neither an `email` nor a `name`, `getUserDataFromExternalTokenPayloads` returns `null`, and the login fails.
 
 ```mermaid
 sequenceDiagram
@@ -143,6 +143,7 @@ The settings go in `authServiceSettings.<authType>.oauth2` of the IAM domain mod
 | `codeChallengeMethod` | The PKCE challenge method. Set it to `'S256'`, since NodeC always hashes the PKCE verifier with SHA-256. |
 | `issuerUri` | The provider's issuer, e.g. `https://<your-org>.okta.com`. The access token's `iss` claim has to match it. |
 | `accessTokenAudiences` | The audiences that the access token can be issued for. The token's `aud` claim has to match one of them. |
+| `userInfoUrl` | The provider's userinfo endpoint. If it's set, the complete step calls it with the access token, and merges the reply into the `userData.data.user` that `getUserDataFromExternalTokenPayloads` receives. Without it, `userData.data.user` holds only the payload of the id token. When the provider returns no id token, `userData.data.user` holds only the reply. The login fails when the call returns an error. |
 | `verifyTokensLocally` | Has to be `true` - NodeC then checks the access token's expiry, issuer and audience itself. Checking it through the provider isn't implemented. |
 | `clientId`, `clientSecret` | Your app's credentials in the provider. They come from environment variables, mapped with `envKeys`. |
 

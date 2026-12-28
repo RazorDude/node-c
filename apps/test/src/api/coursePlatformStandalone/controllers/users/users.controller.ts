@@ -33,6 +33,7 @@ import { DomainCoursePlatformStandaloneUsersService } from '../../../../domain/c
 
 import { APICoursePlatformStandaloneUsersAuthenticateDto } from './dto/authenticate.dto.js';
 import { APICoursePlatformStandaloneUsersAuthenticateOAuth2CallbackDto } from './dto/authenticateOAuth2Callback.dto.js';
+import { APICoursePlatformStandaloneUsersBulkCreateDto } from './dto/bulkCreate.dto.js';
 
 @AccessControlContext('CoursePlatformUsersEntityController')
 @Injectable()
@@ -54,9 +55,13 @@ export class APICoursePlatformStandaloneUsersEntityController extends RESTAPIEnt
   ) {
     super(
       domainEntityService,
-      RESTAPIEntityController.getDefaultDtos<DataDBUser>(),
+      {
+        ...RESTAPIEntityController.getDefaultDtos<DataDBUser>(),
+        bulkCreate: APICoursePlatformStandaloneUsersBulkCreateDto
+      },
       reflector,
       [
+        APIEntityMethod.BulkCreate,
         APIEntityMethod.Create,
         APIEntityMethod.Find,
         APIEntityMethod.FindOne,

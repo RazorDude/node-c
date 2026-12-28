@@ -113,7 +113,7 @@ async publish(
 Successful responses return the domain result, e.g. `{ result: { items, page, perPage, more }, resultsByService? }` for find.
 
 Errors are mapped by `HTTPErrorInterceptor` to `{ error, statusCode }`:
-- `ApplicationError` / `ServerError` → the error's `data.errorCode`, else `data.statusCode`, else 400, with the error's message
+- `ApplicationError` / `ServerError` (exported by `@node-c/api-http`) → the error's `data.errorCode`, else `data.statusCode`, else 400, with the error's message
 - an error with a `response` (e.g. `HttpException`) → the response's `statusCode` and `message`. If the response is a string, neither exists, so you get a 500 with `An error has occurred.`
 - any other `Error` → 500 with the error's message
 

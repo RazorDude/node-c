@@ -34,7 +34,8 @@ export class DomainIAMAuthenticationOktaService extends IAMAuthenticationOktaSer
       assignedRoles: [{ id: 2 }],
       initialPassword: this.generateUrlEncodedString(
         DomainIAMAuthenticationOktaService.INITIAL_PASSWORD_LENGTH
-      )
+      ),
+      phoneNumber: data.userData?.data?.user?.phone_number
     };
   }
 }

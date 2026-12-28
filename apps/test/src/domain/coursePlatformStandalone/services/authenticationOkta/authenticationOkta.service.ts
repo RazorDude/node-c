@@ -37,7 +37,8 @@ export class DomainCoursePlatformStandaloneAuthenticationOktaService extends IAM
       assignedRoles: [{ id: 2 }],
       initialPassword: this.generateUrlEncodedString(
         DomainCoursePlatformStandaloneAuthenticationOktaService.INITIAL_PASSWORD_LENGTH
-      )
+      ),
+      phoneNumber: data.userData?.data?.user?.phone_number
     };
   }
 }

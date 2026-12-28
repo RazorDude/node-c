@@ -9,33 +9,37 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { Constants } from '../../src/common/definitions/common.constants.js';
 
+import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/cacheHashmap/entities/userTournamentsProgress/userTournamentsProgress.definitions.js';
+
 import {
   TestCourse,
-  TestCourseBookmark,
   TestCourseListResponseBody,
   TestCourseWithLessons,
-  TestRouteRequest
+  TestRouteRequest,
+  TestTournament,
+  TestUserTournamentProgress
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   REDIS_TOPOLOGY_COURSE_IDS,
   REDIS_TOPOLOGY_MODULE_CASES,
+  USER_TOURNAMENTS_PROGRESS_TTL_IN_SECONDS,
   connectToCacheHashmap,
   connectToRedisSentinel,
-  deleteStoredCourseBookmarks,
+  deleteStoredUserTournamentsProgress,
   findAllCourseIds,
   findCourse,
   findCourseAuditLogs,
   findCoursesPage,
   findDBLessonIds,
-  getCourseBookmarksTTL,
   getCourseIds,
-  getStoredCourseBookmarks,
+  getStoredUserTournamentsProgress,
+  getUserTournamentsProgressTTL,
   loginUser,
-  requestCourseBookmarks,
   requestCourses,
   requestCoursesWithBody,
-  setStoredCourseBookmarks
+  requestUserTournamentsProgress,
+  setStoredUserTournamentsProgress
 } from './common/e2e.common.js';
 
 const PAGINATION_COURSE_IDS = [101, 102, 103, 104, 105];
@@ -163,50 +167,67 @@ function definePaginationTests(dataServiceName: string): void {
 }
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-service find', () => {
+  // values that no route writes, such as the ones that another app version could leave behind
   const invalidContainerCases = [
     {
       error:
-        "[RedisEntityRepositoryServicecourseBookmark][Save Error]: The item can't be created, since the nested object container path matches 2 arrays.",
-      storedValue: { library: [{ bookmarks: [] }, { bookmarks: [] }] },
+        "[RedisEntityRepositoryServiceuserTournamentsProgress][Save Error]: The item can't be created, since the nested object container path matches 2 arrays.",
+      storedValue: { tournaments: [{ data: [] }, { data: [] }] },
       userId: 999924
     },
     {
       error:
-        "[RedisEntityRepositoryServicecourseBookmark][Save Error]: The value at library.bookmarks isn't an array.",
-      storedValue: { library: { bookmarks: 'none' } },
+        "[RedisEntityRepositoryServiceuserTournamentsProgress][Save Error]: The value at tournaments.data isn't an array.",
+      storedValue: { tournaments: { data: 'none' } },
       userId: 999925
     },
     {
       error:
-        "[RedisEntityRepositoryServicecourseBookmark][Save Error]: The inner item array at library.bookmarks can't be created.",
-      storedValue: { library: [] },
+        "[RedisEntityRepositoryServiceuserTournamentsProgress][Save Error]: The inner item array at tournaments.data can't be created.",
+      storedValue: { tournaments: [] },
       userId: 999926
     }
   ];
   const newUserId = 999922;
+  const primitiveProgressUserId = 999942;
+  const tournaments = [
+    {
+      categories: ['chess', 'online'],
+      name: 'Chess Open',
+      rules: { rounds: 7, draw: 1, win: 3 },
+      startsAt: '2027-03-01T10:00:00.000Z'
+    },
+    {
+      categories: ['go'],
+      name: 'Go Masters',
+      rules: { rounds: 5, win: 1 },
+      startsAt: '2027-04-01T10:00:00.000Z'
+    },
+    {
+      categories: ['chess'],
+      name: 'Chess Blitz',
+      rules: { rounds: 9, win: 1 },
+      startsAt: '2027-05-01T10:00:00.000Z'
+    }
+  ];
   const userId = 999921;
   let adminAccessToken = '';
-  let advancedCourseTagId = 0;
-  let beginnerCourseTagId = 0;
+  let chessBlitzTournamentId = 0;
+  let chessOpenTournamentId = 0;
   let client: Redis;
+  let goMastersTournamentId = 0;
   let sentinelClient: Redis;
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
     client = await connectToCacheHashmap();
     sentinelClient = await connectToRedisSentinel();
-    await setStoredCourseBookmarks(client, userId, {
-      library: {
-        bookmarks: [{ courseId: 1, label: 'Basics', userId }],
-        lastOpenedCourseId: 1
-      }
-    });
   });
   afterAll(async () => {
     const invalidContainerUserIds: number[] = [];
     for (const invalidContainerCase of invalidContainerCases) {
       invalidContainerUserIds.push(invalidContainerCase.userId);
     }
-    await deleteStoredCourseBookmarks(client, invalidContainerUserIds);
+    await deleteStoredUserTournamentsProgress(client, invalidContainerUserIds);
     client.disconnect();
     sentinelClient.disconnect();
   });
@@ -259,6 +280,18 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(dataPostCreateBody.result.items.length).toEqual(
       dataPreCreateBody.result.items.length
     );
+  });
+  it('should return an error with status 400 when the body of a course creation is an array', async () => {
+    const { status } = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: [{ data: { courseTypeId: 1, name: 'Array body course' } }],
+        method: HttpMethod.POST,
+        path: ''
+      }
+    );
+    expect(status).toEqual(HttpStatus.BAD_REQUEST);
   });
   it('should throw an error when attempting to create a course with a relation field for a relation value that does not exist', async () => {
     const dataPreCreate = await fetch(
@@ -1423,91 +1456,260 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     );
     expect(findResult.items).toEqual([]);
   });
-  it('should create a bookmark in the library of the user, keeping the other bookmarks, the other data and the TTL, and add the user id to the library', async () => {
-    const { body, status } = await requestCourseBookmarks<{
-      result: TestCourseBookmark;
-    }>(adminAccessToken, {
-      body: { data: { courseId: 2, label: 'Advanced', userId } },
-      method: HttpMethod.POST,
-      path: ''
-    });
-    expect(status).toEqual(HttpStatus.CREATED);
-    expect(body.result).toEqual({ courseId: 2, label: 'Advanced', userId });
-    expect(await getStoredCourseBookmarks(client, userId)).toEqual({
-      library: {
-        bookmarks: [
-          { courseId: 1, label: 'Basics', userId },
-          { courseId: 2, label: 'Advanced', userId }
-        ],
-        lastOpenedCourseId: 1
-      },
-      userId
-    });
-    expect(await getCourseBookmarksTTL(client, userId)).toBeGreaterThan(3500);
+  it('should create tournaments with json rules and jsonb categories in the Postgres DB, and return the rules in the key order that they were sent in', async () => {
+    const createdIds: number[] = [];
+    for (const tournament of tournaments) {
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
+        {
+          body: JSON.stringify({ data: tournament }),
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          method: HttpMethod.POST
+        }
+      );
+      expect(response.status).toEqual(HttpStatus.CREATED);
+      const { result } = await response.json();
+      expect(result).toMatchObject(tournament);
+      createdIds.push(result.id);
+    }
+    [chessOpenTournamentId, goMastersTournamentId, chessBlitzTournamentId] =
+      createdIds;
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments/item/${chessOpenTournamentId}`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const { result }: { result: TestTournament } = await response.json();
+    expect(result).toMatchObject(tournaments[0]);
+    expect(Object.keys(result.rules)).toEqual(['rounds', 'draw', 'win']);
   });
-  it('should throw an error when creating a bookmark with the inner primary key of an existing one', async () => {
-    const { body, status } = await requestCourseBookmarks<{ error: string }>(
-      adminAccessToken,
+  it('should throw a unique error when creating a tournament whose name differs from an existing one only in case', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
       {
-        body: { data: { courseId: 2, label: 'Duplicate', userId } },
-        method: HttpMethod.POST,
-        path: ''
+        body: JSON.stringify({
+          data: { ...tournaments[0], name: 'chess open' }
+        }),
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.POST
       }
     );
-    expect(status).toEqual(HttpStatus.BAD_REQUEST);
-    expect(body.error).toEqual(
-      '[RedisEntityRepositoryServicecourseBookmark][Unique Error]: An inner item with the same inner primary keys already exists at library.bookmarks.'
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      'tournaments: lower(name::text) needs to be unique.'
     );
   });
-  it('should create the library and the nested container of a user without a stored value', async () => {
-    const { status } = await requestCourseBookmarks(adminAccessToken, {
-      body: { data: { courseId: 3, userId: newUserId } },
+  it('should find the online tournaments and the ones that are not online through their jsonb categories', async () => {
+    const containsResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments?filters[categories][$contains]=online&findAll=true`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(containsResponse.status).toEqual(HttpStatus.OK);
+    const containsBody = await containsResponse.json();
+    expect(containsBody.result.items).toEqual([
+      expect.objectContaining({ id: chessOpenTournamentId })
+    ]);
+    const notContainsResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments?filters[categories][$not][$contains]=online&findAll=true&orderBy[id]=asc`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(notContainsResponse.status).toEqual(HttpStatus.OK);
+    const notContainsBody = await notContainsResponse.json();
+    expect(notContainsBody.result.items).toEqual([
+      expect.objectContaining({ id: goMastersTournamentId }),
+      expect.objectContaining({ id: chessBlitzTournamentId })
+    ]);
+  });
+  it('should find the tournaments whose name contains a text in any letter case with ilike', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments?filters[name][$ilike]=${encodeURIComponent('%CHESS%')}&findAll=true&orderBy[id]=asc`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toEqual([
+      expect.objectContaining({ id: chessOpenTournamentId }),
+      expect.objectContaining({ id: chessBlitzTournamentId })
+    ]);
+  });
+  it('should throw an error when filtering the json rules of the tournaments with contains, which Postgres supports only for jsonb', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments?filters[rules][$contains]=win&findAll=true`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.INTERNAL_SERVER_ERROR);
+  });
+  it('should create the nested container of a user with the first tournament that the user joins', async () => {
+    const { body, status } = await requestUserTournamentsProgress<{
+      result: TestUserTournamentProgress;
+    }>(adminAccessToken, {
+      body: {
+        data: { progress: 0, tournamentId: chessOpenTournamentId, userId }
+      },
+      method: HttpMethod.POST,
+      path: ''
+    });
+    const chessOpenProgress = {
+      progress: 0,
+      status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+      tournamentId: chessOpenTournamentId,
+      userId
+    };
+    expect(status).toEqual(HttpStatus.CREATED);
+    expect(body.result).toEqual(chessOpenProgress);
+    expect(await getStoredUserTournamentsProgress(client, userId)).toEqual({
+      tournaments: { data: [chessOpenProgress] }
+    });
+  });
+  it('should add a tournament that a user joins next to the other tournaments of the user, with the TTL of the entity', async () => {
+    const { status } = await requestUserTournamentsProgress(adminAccessToken, {
+      body: {
+        data: { progress: 40, tournamentId: goMastersTournamentId, userId }
+      },
       method: HttpMethod.POST,
       path: ''
     });
     expect(status).toEqual(HttpStatus.CREATED);
-    expect(await getStoredCourseBookmarks(client, newUserId)).toEqual({
-      library: { bookmarks: [{ courseId: 3, userId: newUserId }] },
-      userId: newUserId
+    expect(await getStoredUserTournamentsProgress(client, userId)).toEqual({
+      tournaments: {
+        data: [
+          {
+            progress: 0,
+            status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+            tournamentId: chessOpenTournamentId,
+            userId
+          },
+          {
+            progress: 40,
+            status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+            tournamentId: goMastersTournamentId,
+            userId
+          }
+        ]
+      }
     });
+    expect(await getUserTournamentsProgressTTL(client, userId)).toBeGreaterThan(
+      USER_TOURNAMENTS_PROGRESS_TTL_IN_SECONDS - 100
+    );
   });
-  it('should throw an error when the nested object container path of the stored value has no single array to create the bookmark in', async () => {
+  it('should throw a unique error when a user joins a tournament that the user already joined', async () => {
+    const { body, status } = await requestUserTournamentsProgress<{
+      error: string;
+    }>(adminAccessToken, {
+      body: {
+        data: { progress: 10, tournamentId: chessOpenTournamentId, userId }
+      },
+      method: HttpMethod.POST,
+      path: ''
+    });
+    expect(status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(body.error).toEqual(
+      '[RedisEntityRepositoryServiceuserTournamentsProgress][Unique Error]: An inner item with the same inner primary keys already exists at tournaments.data.'
+    );
+  });
+  it('should throw an error when a user joins a tournament that does not exist', async () => {
+    const { body, status } = await requestUserTournamentsProgress<{
+      error: string;
+    }>(adminAccessToken, {
+      body: { data: { progress: 0, tournamentId: 999999, userId: newUserId } },
+      method: HttpMethod.POST,
+      path: ''
+    });
+    expect(status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(body.error).toEqual("The tournament 999999 doesn't exist.");
+    expect(await getStoredUserTournamentsProgress(client, newUserId)).toEqual(
+      null
+    );
+  });
+  it('should throw a validation error when a user joins without a tournament', async () => {
+    const { body, status } = await requestUserTournamentsProgress<{
+      error: string;
+    }>(adminAccessToken, {
+      body: { data: { progress: 0, userId: newUserId } },
+      method: HttpMethod.POST,
+      path: ''
+    });
+    expect(status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(body.error).toContain(
+      '[RedisEntityRepositoryServiceuserTournamentsProgress][Validation Error]: '
+    );
+    expect(body.error).toContain('The tournament of the progress is required.');
+    expect(await getStoredUserTournamentsProgress(client, newUserId)).toEqual(
+      null
+    );
+  });
+  it('should throw an error when the nested object container path of a stored value has no single array to add the progress to', async () => {
     for (const invalidContainerCase of invalidContainerCases) {
       const { error, storedValue } = invalidContainerCase;
       const caseUserId = invalidContainerCase.userId;
-      await setStoredCourseBookmarks(client, caseUserId, storedValue);
-      const { body, status } = await requestCourseBookmarks<{ error: string }>(
-        adminAccessToken,
-        {
-          body: { data: { courseId: 1, userId: caseUserId } },
-          method: HttpMethod.POST,
-          path: ''
-        }
-      );
+      await setStoredUserTournamentsProgress(client, caseUserId, storedValue);
+      const { body, status } = await requestUserTournamentsProgress<{
+        error: string;
+      }>(adminAccessToken, {
+        body: {
+          data: {
+            progress: 0,
+            tournamentId: chessOpenTournamentId,
+            userId: caseUserId
+          }
+        },
+        method: HttpMethod.POST,
+        path: ''
+      });
       expect(status).toEqual(HttpStatus.BAD_REQUEST);
       expect(body.error).toEqual(error);
-      expect(await getStoredCourseBookmarks(client, caseUserId)).toEqual(
-        storedValue
-      );
+      expect(
+        await getStoredUserTournamentsProgress(client, caseUserId)
+      ).toEqual(storedValue);
     }
   });
-  it('should throw an error on an attempt to create a bookmark without the value of its non-generated primary key', async () => {
-    const { body, status } = await requestCourseBookmarks<{ error: string }>(
-      adminAccessToken,
-      { body: { data: { courseId: 1 } }, method: HttpMethod.POST, path: '' }
+  it('should return a stored value that has no nested object container as it is when finding the progress of its user', async () => {
+    await setStoredUserTournamentsProgress(
+      client,
+      primitiveProgressUserId,
+      'none'
     );
+    const { body, status } = await requestUserTournamentsProgress<{
+      result: { items: unknown[] };
+    }>(adminAccessToken, {
+      method: HttpMethod.GET,
+      path: `?filters[userId]=${primitiveProgressUserId}`
+    });
+    await deleteStoredUserTournamentsProgress(client, [
+      primitiveProgressUserId
+    ]);
+    expect(status).toEqual(HttpStatus.OK);
+    expect(body.result.items).toEqual(['none']);
+  });
+  it('should throw an error when an administrator creates a progress without the user id', async () => {
+    const { body, status } = await requestUserTournamentsProgress<{
+      error: string;
+    }>(adminAccessToken, {
+      body: { data: { progress: 0, tournamentId: chessOpenTournamentId } },
+      method: HttpMethod.POST,
+      path: ''
+    });
     expect(status).toEqual(HttpStatus.BAD_REQUEST);
     expect(body.error).toEqual(
-      '[RedisEntityRepositoryServicecourseLibrary][Validation Error]: A value is required for non-generated PK column userId'
+      '[RedisEntityRepositoryServiceuserTournamentsProgress][Validation Error]: A value is required for non-generated PK column userId'
     );
   });
-  it('should throw an error when the hashmap store rejects the write of a bookmark', async () => {
+  it('should throw an error when the hashmap store rejects the write of a progress', async () => {
     const backupKey = `${Constants.DATA_CACHE_HASHMAP_STORE_KEY}-backup`;
     // the rename keeps the TTLs of the hash fields, which the later cases check
     await client.rename(Constants.DATA_CACHE_HASHMAP_STORE_KEY, backupKey);
     await client.set(Constants.DATA_CACHE_HASHMAP_STORE_KEY, 'notAHashmap');
-    const { status } = await requestCourseBookmarks(adminAccessToken, {
-      body: { data: { courseId: 1, userId } },
+    const { status } = await requestUserTournamentsProgress(adminAccessToken, {
+      body: {
+        data: { progress: 0, tournamentId: chessBlitzTournamentId, userId }
+      },
       method: HttpMethod.POST,
       path: ''
     });
@@ -1643,66 +1845,5 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(await findAllCourseIds(adminAccessToken, 'cacheSentinel')).toEqual(
       primaryIdsBefore
     );
-  });
-  it('should create course tags with jsonb metadata in the Postgres DB', async () => {
-    const tags = [
-      { metadata: { intro: true, level: 1 }, name: 'beginner' },
-      { metadata: { level: 3 }, name: 'advanced' }
-    ];
-    const createdIds: number[] = [];
-    for (const tag of tags) {
-      const response = await fetch(
-        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags`,
-        {
-          body: JSON.stringify({ data: tag }),
-          headers: {
-            authorization: `Bearer ${adminAccessToken}`,
-            'content-type': 'application/json'
-          },
-          method: HttpMethod.POST
-        }
-      );
-      expect(response.status).toEqual(HttpStatus.CREATED);
-      const { result } = await response.json();
-      expect(result).toMatchObject(tag);
-      createdIds.push(result.id);
-    }
-    [beginnerCourseTagId, advancedCourseTagId] = createdIds;
-  });
-  it('should throw a unique error when creating a course tag with a name that already exists in the Postgres DB', async () => {
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags`,
-      {
-        body: JSON.stringify({ data: { metadata: {}, name: 'beginner' } }),
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        method: HttpMethod.POST
-      }
-    );
-    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
-    const responseBody = await response.json();
-    expect(responseBody.error).toEqual('courseTags: name needs to be unique.');
-  });
-  it('should find the course tags whose jsonb metadata contains a key, and the ones whose metadata does not, in the Postgres DB', async () => {
-    const containsResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?filters[metadata][$contains]=intro&findAll=true`,
-      { headers: { authorization: `Bearer ${adminAccessToken}` } }
-    );
-    expect(containsResponse.status).toEqual(HttpStatus.OK);
-    const containsBody = await containsResponse.json();
-    expect(containsBody.result.items).toEqual([
-      expect.objectContaining({ id: beginnerCourseTagId })
-    ]);
-    const notContainsResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?filters[metadata][$not][$contains]=intro&findAll=true`,
-      { headers: { authorization: `Bearer ${adminAccessToken}` } }
-    );
-    expect(notContainsResponse.status).toEqual(HttpStatus.OK);
-    const notContainsBody = await notContainsResponse.json();
-    expect(notContainsBody.result.items).toEqual([
-      expect.objectContaining({ id: advancedCourseTagId })
-    ]);
   });
 });

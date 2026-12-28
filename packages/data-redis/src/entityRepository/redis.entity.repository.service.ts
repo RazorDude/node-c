@@ -549,25 +549,6 @@ export class RedisEntityRepositoryService<Entity> {
     };
   }
 
-  protected async generatePrimaryKeyValue(
-    columnName: string,
-    type?: EntitySchemaColumnType
-  ): Promise<number | string> {
-    const { schema, storeDelimiter } = this;
-    if (type === EntitySchemaColumnType.Integer) {
-      return await this.getNextIncrementValue(columnName);
-    }
-    const generateUUID = type && this.uuidGenerators[type];
-    if (generateUUID) {
-      const newValue = generateUUID();
-      return storeDelimiter === '-' ? newValue.replace(/-/gu, '_') : newValue;
-    }
-    throw new ApplicationError(
-      `[RedisEntityRepositoryService${schema.name}][Validation Error]: ` +
-        `Unrecognized type "${type}" for PK column ${columnName}`
-    );
-  }
-
   // a string, since an invalid value can come from the options
   protected getConflictMethod(
     onConflict: string = DataSaveOnConflict.ThrowError
@@ -585,18 +566,6 @@ export class RedisEntityRepositoryService<Entity> {
   protected getIncrementKey(columnName: string): string {
     const { schema, storeDelimiter } = this;
     return `increment${storeDelimiter}${schema.storeKey}${storeDelimiter}${columnName}`;
-  }
-
-  protected async getNextIncrementValue(columnName: string): Promise<number> {
-    const { store } = this;
-    const incrementKey = this.getIncrementKey(columnName);
-    const currentMaxValue =
-      (await store.get<number>(incrementKey, {
-        parseToJSON: true
-      })) || 0;
-    const nextValue = currentMaxValue + 1;
-    await store.set(incrementKey, nextValue);
-    return nextValue;
   }
 
   protected static getValidationDecorator(
@@ -776,7 +745,7 @@ export class RedisEntityRepositoryService<Entity> {
     generatedValues: GenericObject;
     storeEntityKey: string;
   }> {
-    const { primaryKeys, schema, storeDelimiter } = this;
+    const { primaryKeys, schema, store, storeDelimiter } = this;
     const { columns, isArray, name: entityName } = schema;
     const generatedValues: GenericObject = {};
     const storeEntityKeyParts: string[] = [];
@@ -811,7 +780,20 @@ export class RedisEntityRepositoryService<Entity> {
             'or isArray is set to true.'
         );
       }
-      const newValue = await this.generatePrimaryKeyValue(columnName, type);
+      let newValue: number | string;
+      if (type === EntitySchemaColumnType.Integer) {
+        newValue = await store.increment(this.getIncrementKey(columnName));
+      } else {
+        const generateUUID = type && this.uuidGenerators[type];
+        if (!generateUUID) {
+          throw new ApplicationError(
+            `[RedisEntityRepositoryService${entityName}][Validation Error]: ` +
+              `Unrecognized type "${type}" for PK column ${columnName}`
+          );
+        }
+        const uuid = generateUUID();
+        newValue = storeDelimiter === '-' ? uuid.replace(/-/gu, '_') : uuid;
+      }
       generatedValues[columnName] = newValue;
       storeEntityKeyParts.push(`${newValue}`);
     }
@@ -863,7 +845,7 @@ export class RedisEntityRepositoryService<Entity> {
     const {
       delete: optDelete,
       generatePrimaryKeys,
-      onConflict,
+      onConflict = DataSaveOnConflict.ThrowError,
       transactionId,
       ttl,
       validate: performValidation
@@ -914,18 +896,25 @@ export class RedisEntityRepositoryService<Entity> {
         data: validatedEntity,
         storeEntityKey
       } = await this.prepare(item, prepareOptions);
-      results.push(validatedEntity);
       if (!changed) {
         continue;
       }
-      await store.set(
-        `${entityStoreKey}${storeDelimiter}${storeEntityKey}`,
-        validatedEntity,
-        {
-          transactionId,
-          ttl: ttl || defaultTTL
-        }
-      );
+      const handle = `${entityStoreKey}${storeDelimiter}${storeEntityKey}`;
+      const isSet = await store.set(handle, validatedEntity, {
+        onConflict,
+        transactionId,
+        ttl: ttl || defaultTTL
+      });
+      if (isSet) {
+        results.push(validatedEntity);
+        continue;
+      }
+      // another save stored the entry after the conflict check
+      if (onConflict === DataSaveOnConflict.ThrowError) {
+        throw new ApplicationError(
+          `[RedisEntityRepositoryService${schema.name}][Unique Error]: An entry already exists for key ${storeEntityKey}.`
+        );
+      }
     }
     return results as ResultItem[];
   }
@@ -972,14 +961,15 @@ export class RedisEntityRepositoryService<Entity> {
           item,
           storedItem: innerItem
         });
-        if (changed) {
-          setNested(
-            storedValue,
-            `${pathPrefix}${j}`,
-            resolvedItem,
-            nestedFieldOptions
-          );
+        if (!changed) {
+          return undefined;
         }
+        setNested(
+          storedValue,
+          `${pathPrefix}${j}`,
+          resolvedItem,
+          nestedFieldOptions
+        );
         return resolvedItem;
       }
       newItemPaths.push(`${pathPrefix}${innerItems.length}`);
@@ -1041,7 +1031,10 @@ export class RedisEntityRepositoryService<Entity> {
       });
       const valueToSave = storedValue || (nestedObjectContainerPath ? {} : []);
       for (const item of handleItems) {
-        savedItems.push(this.saveInnerItem(valueToSave, item, onConflict));
+        const savedItem = this.saveInnerItem(valueToSave, item, onConflict);
+        if (typeof savedItem !== 'undefined') {
+          savedItems.push(savedItem);
+        }
       }
       await store.set(handle, valueToSave, {
         transactionId,

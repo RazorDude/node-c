@@ -1,10 +1,12 @@
 /* oxlint-disable eslint/no-magic-numbers -- Test file. */
 
 import * as crypto from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 import { HttpStatus } from '@nestjs/common';
 
-import { HttpMethod } from '@node-c/core';
+import { type GenericObject, HttpMethod } from '@node-c/core';
 
 import { Redis } from 'ioredis';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -12,8 +14,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   TestCourseItemResponseBody,
   TestCourseListResponseBody,
+  TestProfileImageUpload,
+  TestRequest,
   TestStoredToken,
   TestTokenType,
+  TestUser,
   TestUserWithRoles
 } from './common/e2e.common.definitions.js';
 import {
@@ -22,6 +27,7 @@ import {
   BASE_URL_SSO,
   authorizeWithAuthMock,
   connectToCacheAuth,
+  connectToCacheRedisStandalone,
   connectToCacheStandalone,
   decodeTokenPayload,
   findUserByEmail,
@@ -62,6 +68,25 @@ async function removeStoredTokens(
     return;
   }
   await client.del(storeKey);
+}
+
+async function requestStandaloneAPI<ResponseBody = GenericObject>(
+  accessToken: string,
+  request: TestRequest
+): Promise<{ body: ResponseBody; status: number }> {
+  const { body, method, path } = request;
+  const response = await fetch(
+    `${BASE_URL_COURSE_PLATFORM_STANDALONE}${path}`,
+    {
+      body: JSON.stringify(body),
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        'content-type': 'application/json'
+      },
+      method: method.toUpperCase()
+    }
+  );
+  return { body: await response.json(), status: response.status };
 }
 
 // The standalone API logs users in itself, against the same users as the SSO app, and signs its own tokens with its
@@ -257,9 +282,9 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
   });
-  it("should fail to complete an Okta login through the standalone API, since its config has no audiences for Okta's access token", async () => {
+  it('should create and log in a user who exists only in Okta through the standalone API', async () => {
     const callbackUrl = await authorizeWithAuthMock(
-      'user0@node-c.com',
+      'oktaonlystandalone@node-c.com',
       'okta',
       BASE_URL_COURSE_PLATFORM_STANDALONE
     );
@@ -267,10 +292,116 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}/users/auth/okta`
     );
     const response = await fetch(callbackUrl);
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody).toHaveProperty('accessToken');
+    const user = await findUserByEmail(
+      adminAccessToken,
+      'oktaonlystandalone@node-c.com'
+    );
+    expect(decodeTokenPayload(responseBody.accessToken).data.userId).toEqual(
+      user.id
+    );
+    expect(user.phoneNumber).toEqual('+359000000002');
+  });
+  it("should fail to complete an Okta login through the standalone API when Okta doesn't return an access token", async () => {
+    const callbackUrl = await authorizeWithAuthMock(
+      'oktanoaccesstoken@node-c.com',
+      'okta',
+      BASE_URL_COURSE_PLATFORM_STANDALONE
+    );
+    const response = await fetch(callbackUrl);
     expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
     const responseBody = await response.json();
-    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  it("should fail to complete an Okta login through the standalone API when Okta doesn't return an id token", async () => {
+    const callbackUrl = await authorizeWithAuthMock(
+      'oktanoidtoken@node-c.com',
+      'okta',
+      BASE_URL_COURSE_PLATFORM_STANDALONE
+    );
+    const response = await fetch(callbackUrl);
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  it("should fail to complete an Okta login through the standalone API when Okta's userinfo endpoint is unavailable, and log the failure without the user's token", async () => {
+    const callbackUrl = await authorizeWithAuthMock(
+      'oktauserinfounavailable@node-c.com',
+      'okta',
+      BASE_URL_COURSE_PLATFORM_STANDALONE
+    );
+    const response = await fetch(callbackUrl);
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      '[coursePlatformStandalone][okta]: Error getting the user info.'
+    );
+    expect(responseBody).not.toHaveProperty('accessToken');
+    const appLog = await fs.readFile(
+      resolve(
+        import.meta.dirname,
+        '../../../../logs/app_logs_endToEndTests.txt'
+      ),
+      'utf8'
+    );
+    const logLines: string[] = [];
+    for (const line of appLog.split('\n')) {
+      if (line.indexOf('failed to get the user info with status 503') !== -1) {
+        logLines.push(line);
+      }
+    }
+    expect(logLines).toHaveLength(1);
+    expect(logLines[0]).not.toContain('Bearer');
+  });
+  it("should load the user again in the standalone API when the user's stored id token is gone, without the permissions that only the id token has", async () => {
+    const { userId } = decodeTokenPayload(user0StandaloneAccessToken).data;
+    const storeKey = `store-cache-standalone-token-${userId}-id`;
+    const client = await connectToCacheStandalone();
+    const storedIdTokens = await client.getdel(storeKey);
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`,
+      { headers: { authorization: `Bearer ${user0StandaloneAccessToken}` } }
+    );
+    await client.set(storeKey, String(storedIdTokens), 'EX', 600);
+    await client.quit();
+    expect(storedIdTokens).toEqual(expect.any(String));
+    expect(response.status).toEqual(HttpStatus.FORBIDDEN);
+  });
+  it('should return an error with status 401 when the user of a valid access token of the standalone API does not exist', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { aud, iss } = decodeTokenPayload(adminStandaloneAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const userId = 999943;
+    const accessToken = signTestToken(
+      { data: { userId }, exp: now + 60, iat: now, aud, iss },
+      envVars.DOMAIN_COURSE_PLATFORM_STANDALONE_JWT_ACCESS_SECRET
+    );
+    const storeKey = `store-cache-standalone-token-${userId}-${TestTokenType.Access}`;
+    const client = await connectToCacheStandalone();
+    await client.set(
+      storeKey,
+      JSON.stringify([
+        {
+          createdAt: new Date().toISOString(),
+          token: accessToken,
+          type: TestTokenType.Access,
+          userId: String(userId)
+        }
+      ]),
+      'EX',
+      60
+    );
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_STANDALONE}/courses`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    );
+    await client.del(storeKey);
+    await client.quit();
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
   });
   // the standalone API's passthrough consumer calls the SSO app with an API key - the cases below check how the SSO
   // app rejects API keys that are missing, wrong or used for routes that aren't allowed for API keys
@@ -377,6 +508,36 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     const refreshTokenPayload = decodeTokenPayload(refreshToken);
     expect(accessTokenPayload.exp - accessTokenPayload.iat).toEqual(120);
     expect(refreshTokenPayload.exp - refreshTokenPayload.iat).toEqual(7200);
+  });
+  it("should fail to renew tokens through the SSO app while the access token hasn't expired", async () => {
+    const loginResponse = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
+      body: JSON.stringify({
+        auth: { password: 'User3Password' },
+        filters: { email: 'user3@node-c.com' }
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: HttpMethod.POST
+    });
+    expect(loginResponse.status).toEqual(HttpStatus.CREATED);
+    const { accessToken, refreshToken } = await loginResponse.json();
+    const envVars = await readEndToEndTestsEnv();
+    const body = JSON.stringify({ accessToken, refreshToken });
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update(body)
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/users/tokens`, {
+      body,
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`,
+        'content-type': 'application/json'
+      },
+      method: HttpMethod.PUT
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('newAccessToken');
   });
   it('should fail to log a user in through the passthrough completion step of the SSO app without filters, since it has no user to search for', async () => {
     const envVars = await readEndToEndTestsEnv();
@@ -646,7 +807,8 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(delegatedResponse.status).toEqual(HttpStatus.FORBIDDEN);
   });
   it('should find only the login logs of user 0, the same as the delegated API', async () => {
-    const path = '/userLoginLogs?findAll=true&orderBy[datetime]=asc';
+    const path =
+      '/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc';
     const standaloneResponse = await fetch(
       `${BASE_URL_COURSE_PLATFORM_STANDALONE}${path}`,
       {
@@ -850,6 +1012,357 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     );
     expect(newPasswordLoginResponse.status).toEqual(HttpStatus.CREATED);
     expect(await newPasswordLoginResponse.json()).toHaveProperty('accessToken');
+  });
+  it('should import several students with the student role, even when a column is mapped to the roles, and return them without their secret fields', async () => {
+    const { body, status } = await requestStandaloneAPI<{
+      result: TestUser[];
+    }>(adminStandaloneAccessToken, {
+      body: {
+        columnMapping: {
+          'E-mail': 'email',
+          'First name': 'firstName',
+          'Last name': 'lastName',
+          Password: 'plainTextPassword',
+          Roles: 'assignedRoles'
+        },
+        data: [
+          {
+            'E-mail': 'importedstudent0@node-c.com',
+            'First name': 'Imported',
+            'Last name': 'Student 0',
+            Notes: 'Moved from another class',
+            Password: 'ImportedStudent0',
+            Roles: [{ id: 1 }]
+          },
+          {
+            'E-mail': 'importedstudent1@node-c.com',
+            'First name': 'Imported',
+            'Last name': 'Student 1',
+            Password: 'ImportedStudent1'
+          }
+        ]
+      },
+      method: HttpMethod.POST,
+      path: '/users/bulk'
+    });
+    expect(status).toEqual(HttpStatus.CREATED);
+    expect(body.result).toHaveLength(2);
+    for (const i in body.result) {
+      const importedStudent = body.result[i];
+      expect(importedStudent.email).toEqual(`importedstudent${i}@node-c.com`);
+      expect(importedStudent).not.toHaveProperty('Notes');
+      expect(importedStudent).not.toHaveProperty('password');
+      expect(importedStudent).not.toHaveProperty('plainTextPassword');
+    }
+    const [{ id: firstStudentId }, { id: secondStudentId }] = body.result;
+    const usersResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id][]=${firstStudentId}&filters[id][]=${secondStudentId}&include[]=assignedRoles`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(usersResponse.status).toEqual(HttpStatus.OK);
+    const importedStudents: TestUserWithRoles[] = (await usersResponse.json())
+      .result.items;
+    expect(importedStudents).toHaveLength(2);
+    for (const importedStudent of importedStudents) {
+      expect(importedStudent.assignedRoles).toHaveLength(1);
+      expect(importedStudent.assignedRoles[0].id).toEqual(2);
+    }
+    const loginResponse = await logInThroughStandaloneAPI(
+      'importedstudent1@node-c.com',
+      'ImportedStudent1'
+    );
+    expect(loginResponse.status).toEqual(HttpStatus.CREATED);
+  });
+  it('should return an error with status 400 when a student import has an unknown option, or a column mapping that is an array or null', async () => {
+    const columnMapping = { 'E-mail': 'email' };
+    const data = [{ 'E-mail': 'rejectedstudent@node-c.com' }];
+    const bodies: GenericObject[] = [
+      { columnMapping, data, dryRun: true },
+      { columnMapping: ['email'], data },
+      { columnMapping: null, data }
+    ];
+    for (const body of bodies) {
+      const { status } = await requestStandaloneAPI(
+        adminStandaloneAccessToken,
+        { body, method: HttpMethod.POST, path: '/users/bulk' }
+      );
+      expect(status).toEqual(HttpStatus.BAD_REQUEST);
+    }
+    expect(
+      await findUserByEmail(adminAccessToken, 'rejectedstudent@node-c.com')
+    ).toBeUndefined();
+  });
+  it('should reject a student import while another one of the same administrator is running, or while too many are running', async () => {
+    const { userId } = decodeTokenPayload(adminStandaloneAccessToken).data;
+    const lockKeyPrefix = 'store-cache-redis-standalone-importLock-user';
+    const importRequest = {
+      body: {
+        columnMapping: { 'E-mail': 'email' },
+        data: [{ 'E-mail': 'rejectedstudent@node-c.com' }]
+      },
+      method: HttpMethod.POST,
+      path: '/users/bulk'
+    };
+    const client = await connectToCacheRedisStandalone();
+    // the successful import of the earlier case has released its lock
+    expect(await client.exists(`${lockKeyPrefix}-${userId}`)).toEqual(0);
+    await client.set(
+      `${lockKeyPrefix}-${userId}`,
+      JSON.stringify({ entityName: 'user', userId }),
+      'EX',
+      60
+    );
+    const ownImportRunningResponse = await requestStandaloneAPI<{
+      error: string;
+    }>(adminStandaloneAccessToken, importRequest);
+    // the refused import must not release the lock of the running one
+    const removedLocksCount = await client.del(`${lockKeyPrefix}-${userId}`);
+    const otherUserIds = [999945, 999946];
+    for (const otherUserId of otherUserIds) {
+      await client.set(
+        `${lockKeyPrefix}-${otherUserId}`,
+        JSON.stringify({ entityName: 'user', userId: otherUserId }),
+        'EX',
+        60
+      );
+    }
+    const tooManyImportsResponse = await requestStandaloneAPI<{
+      error: string;
+    }>(adminStandaloneAccessToken, importRequest);
+    const remainingLockKeys = await client.keys(`${lockKeyPrefix}-*`);
+    await client.del(`${lockKeyPrefix}-999945`, `${lockKeyPrefix}-999946`);
+    await client.quit();
+    expect(removedLocksCount).toEqual(1);
+    expect(remainingLockKeys.sort()).toEqual([
+      `${lockKeyPrefix}-999945`,
+      `${lockKeyPrefix}-999946`
+    ]);
+    expect(ownImportRunningResponse.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(ownImportRunningResponse.body.error).toEqual(
+      `[RedisEntityRepositoryServiceimportLock][Unique Error]: An entry already exists for key user-${userId}.`
+    );
+    expect(tooManyImportsResponse.status).toEqual(HttpStatus.TOO_MANY_REQUESTS);
+    expect(tooManyImportsResponse.body.error).toEqual(
+      'Too many imports are running.'
+    );
+  });
+  it('should run only one of several student imports that the same administrator starts at the same moment', async () => {
+    const columnMapping = {
+      'E-mail': 'email',
+      'First name': 'firstName',
+      'Last name': 'lastName',
+      Password: 'plainTextPassword'
+    };
+    const data: GenericObject<string>[] = [];
+    for (let i = 0; i < 100; i++) {
+      data.push({
+        'E-mail': `simultaneousstudent${i}@node-c.com`,
+        'First name': 'Simultaneous',
+        'Last name': `Student ${i}`,
+        Password: `SimultaneousStudent${i}`
+      });
+    }
+    const importPromises: Promise<{ status: number }>[] = [];
+    for (let i = 0; i < 5; i++) {
+      importPromises.push(
+        requestStandaloneAPI(adminStandaloneAccessToken, {
+          body: { columnMapping, data },
+          method: HttpMethod.POST,
+          path: '/users/bulk'
+        })
+      );
+    }
+    const importResponses = await Promise.all(importPromises);
+    const countsByStatus: Record<number, number> = {};
+    for (const importResponse of importResponses) {
+      const { status } = importResponse;
+      countsByStatus[status] = (countsByStatus[status] || 0) + 1;
+    }
+    expect(countsByStatus).toEqual({
+      [HttpStatus.BAD_REQUEST]: 4,
+      [HttpStatus.CREATED]: 1
+    });
+  });
+  it('should create pending profile image uploads, mark one of them as uploaded and delete the other one', async () => {
+    const { userId } = decodeTokenPayload(adminStandaloneAccessToken).data;
+    const { body, status } = await requestStandaloneAPI<{
+      result: TestProfileImageUpload[];
+    }>(adminStandaloneAccessToken, {
+      body: {
+        data: [
+          { contentType: 'image/png', name: 'original.png' },
+          { contentType: 'image/webp', name: 'thumbnail.webp' }
+        ]
+      },
+      method: HttpMethod.POST,
+      path: '/profileImageUploads/bulk'
+    });
+    expect(status).toEqual(HttpStatus.CREATED);
+    expect(body.result).toHaveLength(2);
+    const [originalUpload, thumbnailUpload] = body.result;
+    expect(originalUpload).toMatchObject({
+      contentType: 'image/png',
+      id: expect.any(String),
+      name: 'original.png',
+      status: 'pending',
+      userId
+    });
+    expect(thumbnailUpload).toMatchObject({ status: 'pending', userId });
+    expect(thumbnailUpload.id).not.toEqual(originalUpload.id);
+    const updateResponse = await requestStandaloneAPI<{
+      result: { count: number };
+    }>(adminStandaloneAccessToken, {
+      body: {
+        data: { status: 'uploaded' },
+        filters: { id: originalUpload.id }
+      },
+      method: HttpMethod.PATCH,
+      path: '/profileImageUploads'
+    });
+    expect(updateResponse.status).toEqual(HttpStatus.OK);
+    expect(updateResponse.body.result.count).toEqual(1);
+    const deleteResponse = await requestStandaloneAPI<{
+      result: { count: number };
+    }>(adminStandaloneAccessToken, {
+      body: { filters: { id: thumbnailUpload.id } },
+      method: HttpMethod.DELETE,
+      path: '/profileImageUploads'
+    });
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect(deleteResponse.body.result.count).toEqual(1);
+    const client = await connectToCacheStandalone();
+    const storeKeyPrefix = 'store-cache-standalone-profileImageUpload';
+    const storedOriginalUpload = await client.get(
+      `${storeKeyPrefix}-${originalUpload.id}`
+    );
+    const storedThumbnailUpload = await client.get(
+      `${storeKeyPrefix}-${thumbnailUpload.id}`
+    );
+    await client.quit();
+    expect(JSON.parse(String(storedOriginalUpload))).toMatchObject({
+      name: 'original.png',
+      status: 'uploaded'
+    });
+    expect(storedThumbnailUpload).toBeNull();
+    const adminUser = await findUserByEmail(
+      adminAccessToken,
+      'admin@node-c.com'
+    );
+    expect(adminUser.profileImageKey).toEqual(
+      `profileImages/${userId}/${originalUpload.id}`
+    );
+  });
+  it('should not allow a user to create, update or delete the profile image uploads of another user', async () => {
+    const { userId } = decodeTokenPayload(adminStandaloneAccessToken).data;
+    const { body } = await requestStandaloneAPI<{
+      result: TestProfileImageUpload[];
+    }>(adminStandaloneAccessToken, {
+      body: { data: [{ contentType: 'image/png', name: 'admin.png' }] },
+      method: HttpMethod.POST,
+      path: '/profileImageUploads/bulk'
+    });
+    const [{ id }] = body.result;
+    const data = { status: 'uploaded' };
+    const requests: (TestRequest & { expectedStatus: number })[] = [
+      {
+        body: {
+          data: [{ contentType: 'image/png', name: 'user0.png', userId }]
+        },
+        expectedStatus: HttpStatus.FORBIDDEN,
+        method: HttpMethod.POST,
+        path: '/profileImageUploads/bulk'
+      },
+      {
+        body: { data, filters: { id, userId } },
+        expectedStatus: HttpStatus.FORBIDDEN,
+        method: HttpMethod.PATCH,
+        path: '/profileImageUploads'
+      },
+      {
+        body: { data, filters: { id } },
+        expectedStatus: HttpStatus.NOT_FOUND,
+        method: HttpMethod.PATCH,
+        path: '/profileImageUploads'
+      },
+      {
+        body: { filters: { id, userId } },
+        expectedStatus: HttpStatus.FORBIDDEN,
+        method: HttpMethod.DELETE,
+        path: '/profileImageUploads'
+      }
+    ];
+    for (const request of requests) {
+      const { status } = await requestStandaloneAPI(
+        user0StandaloneAccessToken,
+        request
+      );
+      expect(status).toEqual(request.expectedStatus);
+    }
+    const deleteResponse = await requestStandaloneAPI<{
+      result: { count: number };
+    }>(user0StandaloneAccessToken, {
+      body: { filters: { id } },
+      method: HttpMethod.DELETE,
+      path: '/profileImageUploads'
+    });
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect(deleteResponse.body.result.count).toEqual(0);
+    const client = await connectToCacheStandalone();
+    const storedUpload = await client.get(
+      `store-cache-standalone-profileImageUpload-${id}`
+    );
+    await client.quit();
+    expect(JSON.parse(String(storedUpload))).toMatchObject({
+      status: 'pending',
+      userId
+    });
+  });
+  it("should reject a profile image upload whose file isn't an image or has no extension, an unknown status, and the update of an upload that doesn't exist", async () => {
+    const notImageResponse = await requestStandaloneAPI<{ error: string }>(
+      adminStandaloneAccessToken,
+      {
+        body: { data: [{ contentType: 'text/plain', name: 'image.txt' }] },
+        method: HttpMethod.POST,
+        path: '/profileImageUploads/bulk'
+      }
+    );
+    expect(notImageResponse.status).toEqual(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    expect(notImageResponse.body.error).toEqual(
+      'The file "image.txt" isn\'t an image.'
+    );
+    const noExtensionResponse = await requestStandaloneAPI<{ error: string }>(
+      adminStandaloneAccessToken,
+      {
+        body: { data: [{ contentType: 'image/png', name: 'image' }] },
+        method: HttpMethod.POST,
+        path: '/profileImageUploads/bulk'
+      }
+    );
+    expect(noExtensionResponse.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(noExtensionResponse.body.error).toEqual(
+      'The file name "image" has no extension.'
+    );
+    const unknownStatusResponse = await requestStandaloneAPI(
+      adminStandaloneAccessToken,
+      {
+        body: { data: { status: 'published' }, filters: { id: 'missing' } },
+        method: HttpMethod.PATCH,
+        path: '/profileImageUploads'
+      }
+    );
+    expect(unknownStatusResponse.status).toEqual(HttpStatus.BAD_REQUEST);
+    const missingUploadResponse = await requestStandaloneAPI<{ error: string }>(
+      adminStandaloneAccessToken,
+      {
+        body: { data: { status: 'uploaded' }, filters: { id: 'missing' } },
+        method: HttpMethod.PATCH,
+        path: '/profileImageUploads'
+      }
+    );
+    expect(missingUploadResponse.status).toEqual(HttpStatus.NOT_FOUND);
+    expect(missingUploadResponse.body.error).toEqual(
+      "The profile image upload doesn't exist."
+    );
   });
   it('should update a course through the standalone API, visible in the delegated API', async () => {
     const response = await fetch(

@@ -327,11 +327,16 @@ class RedisSchemaVariantScript {
       onConflict: DataSaveOnConflict.DoNothing
     };
     await repository.save({ id: 1, name: 'first' }, saveOptions);
-    const [keptItem] = await repository.save(
+    const secondSaveResult = await repository.save(
       { id: 1, name: 'second' },
       saveOptions
     );
-    process.stdout.write(`Kept item: ${JSON.stringify(keptItem)}\n`);
+    const { items: storedItems } = await repository.find({
+      filters: { id: 1 }
+    });
+    process.stdout.write(
+      `Second save result: ${JSON.stringify(secondSaveResult)}, stored items: ${JSON.stringify(storedItems)}\n`
+    );
     await repository.save(
       { id: 1 },
       { delete: true, generatePrimaryKeys: false }

@@ -54,7 +54,9 @@ export const appConfigProfileLocal: AppConfigProfile = {
             authorizationUrl:
               'https://integrator-4933645.okta.com/oauth2/v1/authorize',
             issuerUri: 'https://integrator-4933645.okta.com',
-            redirectUri: 'http://localhost:2050/users/auth/okta'
+            redirectUri: 'http://localhost:2050/users/auth/okta',
+            userInfoUrl:
+              'https://integrator-4933645.okta.com/oauth2/v1/userinfo'
           }
         },
         passthrough: {
@@ -78,7 +80,9 @@ export const appConfigProfileLocal: AppConfigProfile = {
             authorizationUrl:
               'https://integrator-4933645.okta.com/oauth2/v1/authorize',
             issuerUri: 'https://integrator-4933645.okta.com',
-            redirectUri: 'http://localhost:2080/users/auth/okta'
+            redirectUri: 'http://localhost:2080/users/auth/okta',
+            userInfoUrl:
+              'https://integrator-4933645.okta.com/oauth2/v1/userinfo'
           }
         },
         userLocal: {

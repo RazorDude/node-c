@@ -22,7 +22,8 @@ okta: {
     accessTokenGrantUrl: 'https://<your-org>.okta.com/oauth2/v1/token',
     authorizationUrl: 'https://<your-org>.okta.com/oauth2/v1/authorize',
     issuerUri: 'https://<your-org>.okta.com',
-    redirectUri: 'http://localhost:2080/users/auth/okta'
+    redirectUri: 'http://localhost:2080/users/auth/okta',
+    userInfoUrl: 'https://<your-org>.okta.com/oauth2/v1/userinfo'
   }
 }
 ```
@@ -47,10 +48,12 @@ export class DomainIAMAuthenticationOktaService extends IAMAuthenticationOktaSer
   // the fields a new local user is created with
   async getUserDataFromExternalTokenPayloads(data: PayloadsData): Promise<UserCreateData | null> {
     const userData = await super.getUserDataFromExternalTokenPayloads(data); // email, firstName, lastName
-    return userData ? { ...userData, accountStatusId: 1 } : null;
+    return userData ? { ...userData, accountStatusId: 1, phoneNumber: data.userData?.data?.user?.phone_number } : null;
   }
 }
 ```
+
+`data.userData.data.user` holds the payload of the id token, in the same place as the user in the id tokens of NodeC apps. When `userInfoUrl` is configured, the reply of the provider's userinfo endpoint is merged into it, so fields such as `phone_number` are there too. The parent method returns `null` when the data has neither an `email` nor a `name`, and the login then fails.
 
 Then pass it to the authentication manager under the key `okta` - the `:authType` of the login routes:
 

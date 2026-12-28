@@ -125,11 +125,11 @@ export class IAMAuthenticationConsumerService<
   async getUserDataFromExternalTokenPayloads(
     data: IAMAuthenticationConsumerGetUserDataFromExternalTokenPayloadsData
   ): Promise<IAMAuthenticationConsumerGetUserDataFromExternalTokenPayloadsResult | null> {
-    const { idTokenPayload } = data;
-    if (!idTokenPayload?.data?.user) {
+    const { userData } = data;
+    if (!userData?.data?.user) {
       return null;
     }
-    return idTokenPayload.data
+    return userData.data
       .user as unknown as IAMAuthenticationConsumerGetUserDataFromExternalTokenPayloadsResult;
   }
 

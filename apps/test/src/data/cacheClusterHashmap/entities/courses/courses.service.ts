@@ -1,6 +1,15 @@
 import { Injectable } from '@nestjs/common';
 
-import { BaseCacheCoursesEntityService } from '../../../cacheBase/entities/courses/base.courses.service.js';
+import {
+  RedisEntityRepositoryService,
+  RedisEntityService
+} from '@node-c/data-redis';
+
+import { DataCacheCourse } from '../../../cache/entities/courses/courses.entity.js';
 
 @Injectable()
-export class DataCacheClusterHashmapCoursesEntityService extends BaseCacheCoursesEntityService {}
+export class DataCacheClusterHashmapCoursesEntityService extends RedisEntityService<DataCacheCourse> {
+  constructor(repository: RedisEntityRepositoryService<DataCacheCourse>) {
+    super(repository);
+  }
+}

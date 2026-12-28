@@ -1,6 +1,6 @@
 # End-to-end Tests
 
-The e2e suite runs real HTTP requests against the reference app (`apps/test`) with all of its storages: MySQL (main and configs databases), Postgres (the course tags of the `dbPostgres` data module), ClickHouse (audit: the user login logs and the course audit log) and Redis/Valkey (the caches, including the `cacheHashmap` module, which stores its entries in a Redis hashmap, and the `cacheCluster*` and `cacheSentinel*` modules, which run against a Valkey cluster and a Valkey Sentinel setup).
+The e2e suite runs real HTTP requests against the reference app (`apps/test`) with all of its storages: MySQL (main and configs databases), Postgres (the tournaments of the `dbPostgres` data module), ClickHouse (audit: the user login logs and the course audit log) and Redis/Valkey (the caches, including the `cacheHashmap` module, which stores its entries in a Redis hashmap, the `cacheCluster*` and `cacheSentinel*` modules, which run against a Valkey cluster and a Valkey Sentinel setup, and the `cacheRedisStandalone` module, which runs against a Redis server).
 
 ## Running
 
@@ -10,7 +10,7 @@ npm run test
 npm run test:report-coverage # deletes the previous report, then writes a text + HTML report to coverage/report
 ```
 
-`npm run test:report-coverage` exits with an error when statements are below 98%, branches below 94%, functions below 96% or lines below 98%.
+`npm run test:report-coverage` exits with an error when statements are below 99%, branches below 95.66%, functions below 98.66% or lines below 99%.
 
 The config is [test/vitest.config.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.config.ts) and the setup is [test/vitest.globalSetup.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.globalSetup.ts).
 
@@ -23,7 +23,7 @@ flowchart LR
   C --> P[Recreate the Postgres DB<br/>+ migrations]
   P --> O[Recreate the auth mock's<br/>SQLite DB + seeds]
   O --> D[Recreate ClickHouse<br/>audit DB]
-  D --> E[Flush Valkey]
+  D --> E[Flush Valkey<br/>and Redis]
   E --> F[Start apps with<br/>NODE_V8_COVERAGE]
   F --> G[Run spec files 00, 01, ...<br/>sequentially]
 ```
@@ -33,7 +33,7 @@ flowchart LR
 3. Drops and recreates the Postgres database of the `dbPostgres` data module, through the server's default `postgres` database, because Postgres can't drop the database of its open connection. It then regenerates the module's datasource file and runs its migrations. The `DATA_DB_POSTGRES_*` environment variables point at the server.
 4. Deletes the auth mock's SQLite database (`apps/test/auth-mock.sqlite`), regenerates its datasource file and runs its migrations and seeds.
 5. Drops and recreates the ClickHouse audit database and its tables: `userLoginLogs`, `entityAuditLogs`, and `dataModuleVariantLoginLogs`, which only the `clickHouseDatetimes` startup variant writes to, so that its rows don't show up in the login logs of the running apps.
-6. Flushes both Valkey instances, every master of the Valkey cluster and the Sentinel primary.
+6. Flushes both Valkey instances, the Redis instance of the `cacheRedisStandalone` data module, every master of the Valkey cluster and the Sentinel primary. The `DATA_CACHE_REDIS_STANDALONE_*` environment variables point at the Redis instance, and the apps don't start without it.
 7. Deletes the old log file and starts the apps (`npm run start:apps-test:direct`) with `NODE_V8_COVERAGE=coverage/results-data`.
 
 App logs go to `logs/app_logs_<NODE_ENV>.txt` - the first place to look when a request returns an unexpected 400/403/500.

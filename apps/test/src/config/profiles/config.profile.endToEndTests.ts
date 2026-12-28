@@ -87,9 +87,15 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
       authServiceSettings: {
         okta: {
           oauth2: {
+            accessTokenAudiences: ['http://localhost:2091'],
             accessTokenGrantUrl: 'http://localhost:2091/oauth2/token',
+            allowedIncomingRedirectUris: [
+              'http://localhost:2051/users/auth/okta'
+            ],
             authorizationUrl: 'http://localhost:2091/oauth2/authorize',
-            redirectUri: 'http://localhost:2051/users/auth/okta'
+            issuerUri: 'http://localhost:2091',
+            redirectUri: 'http://localhost:2051/users/auth/okta',
+            userInfoUrl: 'http://localhost:2091/oauth2/userinfo'
           }
         },
         passthrough: {
@@ -137,7 +143,8 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
             ],
             authorizationUrl: 'http://localhost:2091/oauth2/authorize',
             issuerUri: 'http://localhost:2091',
-            redirectUri: 'http://localhost:2081/users/auth/okta'
+            redirectUri: 'http://localhost:2081/users/auth/okta',
+            userInfoUrl: 'http://localhost:2091/oauth2/userinfo'
           }
         },
         userLocal: {

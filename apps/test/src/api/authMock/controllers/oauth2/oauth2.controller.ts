@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Injectable,
@@ -64,5 +65,23 @@ export class APIAuthMockOAuth2Controller {
       redirectUri: body.redirect_uri,
       refreshToken: body.refresh_token
     });
+  }
+
+  @Get('userinfo')
+  getUserInfo(
+    @Headers('authorization') authorization: string | undefined,
+    @Res() res: Response
+  ): void {
+    const userInfo = this.domainOAuth2Service.getUserInfo({
+      accessToken: authorization?.split(' ')[1]
+    });
+    if (!userInfo) {
+      // end sets no content type, the same as a proxy whose upstream is down
+      res
+        .status(HttpStatus.SERVICE_UNAVAILABLE)
+        .end('The userinfo endpoint is unavailable.');
+      return;
+    }
+    res.json(userInfo);
   }
 }

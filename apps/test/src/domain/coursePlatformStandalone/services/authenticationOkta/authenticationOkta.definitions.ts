@@ -13,6 +13,7 @@ export type DomainCoursePlatformStandaloneAuthenticationOktaGetUserDataFromExter
     accountStatusId: number;
     assignedRoles: { id: number }[];
     initialPassword: string;
+    phoneNumber?: string;
   };
 
 export type DomainCoursePlatformStandaloneAuthenticationOktaUserFields =

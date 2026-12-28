@@ -1,3 +1,8 @@
+export interface DomainAuthMockOAuth2AccessTokenPayload {
+  cid: string;
+  sub: string;
+}
+
 export interface DomainAuthMockOAuth2AuthorizeData {
   clientId: string;
   codeChallenge?: string;
@@ -85,4 +90,18 @@ export interface DomainAuthMockOAuth2TokenSubject {
 
 export enum DomainAuthMockOAuth2TokenType {
   Bearer = 'Bearer'
+}
+
+export interface DomainAuthMockOAuth2UserInfo {
+  phone_number?: string;
+  sub: string;
+}
+
+export interface DomainAuthMockOAuth2UserInfoData {
+  accessToken?: string;
+}
+
+export interface DomainAuthMockOAuth2UserInfoOverrides {
+  isUnavailable?: boolean;
+  phoneNumber?: string;
 }

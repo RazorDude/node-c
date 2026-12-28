@@ -1,3 +1,7 @@
+export * from './profileImageUploads/profileImageUploads.definitions.js';
+export * from './profileImageUploads/profileImageUploads.entity.js';
+export * from './profileImageUploads/profileImageUploads.module.js';
+export * from './profileImageUploads/profileImageUploads.service.js';
 export * from './tokens/tokens.entity.js';
 export * from './tokens/tokens.module.js';
 export * from './tokens/tokens.service.js';

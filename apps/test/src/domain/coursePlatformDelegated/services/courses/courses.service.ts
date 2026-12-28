@@ -7,7 +7,6 @@ import {
   DomainCreateOptions,
   DomainCreatePrivateOptions,
   DomainCreateResult,
-  DomainDataEntityServiceType,
   DomainDeleteOptions,
   DomainDeletePrivateOptions,
   DomainDeleteResult,
@@ -15,7 +14,8 @@ import {
   DomainEntityServiceDefaultData,
   DomainUpdateOptions,
   DomainUpdatePrivateOptions,
-  DomainUpdateResult
+  DomainUpdateResult,
+  getNested
 } from '@node-c/core';
 import { CreateOptions } from '@node-c/data-rdb';
 
@@ -32,7 +32,6 @@ import { DataDBCourse } from '../../../../data/db/entities/courses/courses.entit
 import { DataDBCoursesService } from '../../../../data/db/entities/courses/courses.service.js';
 import { DataDBLessonsService } from '../../../../data/db/entities/lessons/lessons.service.js';
 import { DBEntity } from '../../../../data/dbBase/entity/base.db.entity.js';
-import { DomainCoursePlatformDelegatedCourseBookmarksService } from '../courseBookmarks/courseBookmarks.service.js';
 
 @Injectable()
 export class DomainCoursePlatformDelegatedCoursesService extends DomainEntityService<
@@ -58,7 +57,6 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
     protected cacheSentinel: DataCacheSentinelCoursesEntityService,
     protected cacheSentinelHashmap: DataCacheSentinelHashmapCoursesEntityService,
     protected cacheSentinelReplica: DataCacheSentinelReplicaCoursesEntityService,
-    protected courseBookmarksService: DomainCoursePlatformDelegatedCourseBookmarksService,
     dataEntityService: DataDBCoursesService,
     protected entityAuditLogsService: DataAuditEntityAuditLogsService,
     protected lessonsService: DataDBLessonsService
@@ -76,8 +74,8 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
 
   async bulkCreate(
     data: Partial<DataDBCourse>[],
-    options?: DomainBulkCreateOptions,
-    privateOptions?: DomainBulkCreatePrivateOptions
+    options: DomainBulkCreateOptions,
+    privateOptions: DomainBulkCreatePrivateOptions
   ): Promise<DomainBulkCreateResult<DataDBCourse>> {
     const bulkCreateResult = await super.bulkCreate(
       data,
@@ -86,29 +84,30 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
     );
     const auditLogs: Partial<DataAuditEntityAuditLog>[] = [];
     const { result: createdItems } = bulkCreateResult;
+    const { requestId, source, userId } = privateOptions;
     for (const i in createdItems) {
       const createdItem = createdItems[i];
       auditLogs.push({
         action: 'create',
         dataAfter: createdItem,
         entityName: 'course',
-        entityPrimaryKeyValue: String(createdItem.id)
+        entityPrimaryKeyValue: this.getAuditPrimaryKeyValue(createdItem),
+        requestId,
+        source,
+        userId
       });
     }
-    await this.entityAuditLogsService.bulkCreate(auditLogs, {
-      forceTransaction: true
-    });
+    await this.entityAuditLogsService.bulkCreate(auditLogs);
     return bulkCreateResult;
   }
 
   async create(
     data: Partial<DataDBCourse>,
-    options?: DomainCreateOptions,
-    privateOptions?: DomainCreatePrivateOptions
+    options: DomainCreateOptions | undefined,
+    privateOptions: DomainCreatePrivateOptions
   ): Promise<DomainCreateResult<DataDBCourse>> {
     const { dataEntityService, lessonsService } = this;
     const { lessons } = data;
-    // lessons without an id are created in the course's transaction, so a failed course create removes them
     const createResult = Array.isArray(lessons)
       ? await dataEntityService.transaction(async (transactionManager) => {
           const courseLessons: Partial<DBEntity>[] = [];
@@ -140,12 +139,18 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
           );
         })
       : await super.create(data, options, privateOptions);
+    const { requestId, source, userId } = privateOptions;
     await this.entityAuditLogsService.create(
       {
         action: 'create',
         dataAfter: createResult.result,
         entityName: 'course',
-        entityPrimaryKeyValue: String(createResult.result.id)
+        entityPrimaryKeyValue: this.getAuditPrimaryKeyValue(
+          createResult.result
+        ),
+        requestId,
+        source,
+        userId
       },
       { forceTransaction: true }
     );
@@ -154,60 +159,60 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
 
   async delete(
     options: DomainDeleteOptions,
-    privateOptions?: DomainDeletePrivateOptions
+    privateOptions: DomainDeletePrivateOptions
   ): Promise<DomainDeleteResult<DataDBCourse>> {
-    const { dataServices, filters } = options;
-    const [firstServiceName] = dataServices || [
-      DomainDataEntityServiceType.Main
-    ];
-    const deletesFromMainService =
-      firstServiceName === DomainDataEntityServiceType.Main;
-    // the main service finds the courses to delete in its transaction, so its original items are the deleted courses
-    const deleteOptions: DomainDeleteOptions = deletesFromMainService
-      ? { ...options, returnOriginalItems: true }
-      : options;
-    const deleteResult = await super.delete(deleteOptions, privateOptions);
-    const { count, originalItems: deletedCourses } = deleteResult.result;
+    const { filters } = options;
+    const deleteResult = await super.delete(
+      { ...options, returnOriginalItems: true },
+      privateOptions
+    );
+    const { count, originalItems } = deleteResult.result;
+    const { requestId, source, userId } = privateOptions;
     await this.entityAuditLogsService.create(
       {
         action: 'delete',
         dataAfter: {},
-        dataBefore: { count },
+        dataBefore: { count, items: originalItems },
         entityName: 'course',
         entityPrimaryKeyValue: JSON.stringify(filters.id ?? ''),
-        entityPrimaryKeysAdditionalData: { filters }
+        entityPrimaryKeysAdditionalData: { filters },
+        requestId,
+        source,
+        userId
       },
       { forceTransaction: true }
     );
-    if (!deletesFromMainService) {
-      return deleteResult;
-    }
-    if (deletedCourses && deletedCourses.length > 0) {
-      const deletedCourseIds: number[] = [];
-      for (const course of deletedCourses) {
-        deletedCourseIds.push(course.id);
-      }
-      await this.courseBookmarksService.removeBookmarksOfCourses(
-        deletedCourseIds
-      );
-    }
     return this.omitUnrequestedOriginalItems(deleteResult, options);
+  }
+
+  // This is only being done this way in order to use the getPrimaryKeys method for test coverage.
+  protected getAuditPrimaryKeyValue(course: DataDBCourse): string {
+    const primaryKeys = this.dataEntityService.getPrimaryKeys();
+    const primaryKeyValues: string[] = [];
+    for (const primaryKey of primaryKeys) {
+      primaryKeyValues.push(String(getNested(course, primaryKey).unifiedValue));
+    }
+    return primaryKeyValues.join('-');
   }
 
   async update(
     data: Partial<DataDBCourse>,
     options: DomainUpdateOptions,
-    privateOptions?: DomainUpdatePrivateOptions
+    privateOptions: DomainUpdatePrivateOptions
   ): Promise<DomainUpdateResult<DataDBCourse>> {
     const updateResult = await super.update(data, options, privateOptions);
     const { filters } = options;
+    const { requestId, source, userId } = privateOptions;
     await this.entityAuditLogsService.create(
       {
         action: 'update',
         dataAfter: data,
         entityName: 'course',
         entityPrimaryKeyValue: JSON.stringify(filters.id ?? ''),
-        entityPrimaryKeysAdditionalData: { filters }
+        entityPrimaryKeysAdditionalData: { filters },
+        requestId,
+        source,
+        userId
       },
       { forceTransaction: true }
     );

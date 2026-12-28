@@ -2,15 +2,15 @@ import { Injectable } from '@nestjs/common';
 
 import { DomainEntityService } from '@node-c/core';
 
-import { DataDBPostgresCourseTag } from '../../../../data/dbPostgres/entities/courseTags/courseTags.entity.js';
-import { DataDBPostgresCourseTagsService } from '../../../../data/dbPostgres/entities/courseTags/courseTags.service.js';
+import { DataDBCourseTag } from '../../../../data/db/entities/courseTags/courseTags.entity.js';
+import { DataDBCourseTagsService } from '../../../../data/db/entities/courseTags/courseTags.service.js';
 
 @Injectable()
 export class DomainCoursePlatformDelegatedCourseTagsService extends DomainEntityService<
-  DataDBPostgresCourseTag,
-  DataDBPostgresCourseTagsService
+  DataDBCourseTag,
+  DataDBCourseTagsService
 > {
-  constructor(dataEntityService: DataDBPostgresCourseTagsService) {
+  constructor(dataEntityService: DataDBCourseTagsService) {
     super(dataEntityService);
   }
 }

@@ -20,13 +20,14 @@ export const appConfigCommon: AppConfigCommon = {
         '/oauth2/:endpoint': [],
         '/oauth2/authorize': [HttpMethod.GET],
         '/oauth2/token': [HttpMethod.POST],
+        '/oauth2/userinfo': [HttpMethod.GET],
         '/totp/codes': [HttpMethod.POST],
         '/totp/enrollments': [HttpMethod.POST]
       }
     },
     coursePlatformDelegated: {
       endpointSecurityMode: EndpointSecurityMode.Strict,
-      localSearchForUsersEnabledOnAuthorization: false
+      localSearchForUsersEnabledOnAuthorization: true
     },
     coursePlatformFederated: {
       localSearchForUsersEnabledOnAuthorization: true,
@@ -56,7 +57,8 @@ export const appConfigCommon: AppConfigCommon = {
           HttpMethod.POST
         ],
         '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.POST]
-      }
+      },
+      localSearchForUsersEnabledOnAuthorization: true
     },
     sso: {
       allowedApiKeyRoutes: {
@@ -143,7 +145,6 @@ export const appConfigCommon: AppConfigCommon = {
         },
         userLocalGet: {
           nodeC: {
-            apiSecretHashingAlgorithm: 'sha256',
             initiateEndpoint: '/users/auth/okta',
             initiateEndpointMethod: HttpMethod.GET
           }
@@ -364,7 +365,6 @@ export const appConfigCommon: AppConfigCommon = {
         course: { defaultIndividualSearchEnabled: false, ttl: 3600 }
       },
       storeKey: Constants.DATA_CACHE_STORE_KEY,
-      ttlPerEntity: { users: 60_000 },
       type: NoSQLType.Redis,
       useHashmap: false
     },
@@ -401,7 +401,6 @@ export const appConfigCommon: AppConfigCommon = {
       defaultTTL: 3600,
       defaultIndividualSearchEnabled: true,
       storeKey: Constants.DATA_CACHE_FEDERATED_STORE_KEY,
-      ttlPerEntity: { users: 60_000 },
       type: NoSQLType.Valkey,
       useHashmap: false
     },
@@ -415,10 +414,26 @@ export const appConfigCommon: AppConfigCommon = {
             isEnabled: true,
             throwErrorOnExtraProperies: true
           }
+        },
+        userTournamentsProgress: {
+          ttl: 2_592_000,
+          validationSettings: {
+            forbidUnknownValues: false,
+            isEnabled: true,
+            throwErrorOnExtraProperies: true
+          }
         }
       },
       storeKey: Constants.DATA_CACHE_HASHMAP_STORE_KEY,
       type: NoSQLType.Redis
+    },
+    cacheRedisStandalone: {
+      defaultTTL: 3600,
+      defaultIndividualSearchEnabled: true,
+      settingsPerEntity: { importLock: { ttl: 300 } },
+      storeKey: Constants.DATA_CACHE_REDIS_STANDALONE_STORE_KEY,
+      type: NoSQLType.Redis,
+      useHashmap: false
     },
     cacheSentinel: {
       defaultTTL: 3600,
@@ -452,9 +467,9 @@ export const appConfigCommon: AppConfigCommon = {
       defaultTTL: 3600,
       defaultIndividualSearchEnabled: true,
       storeKey: Constants.DATA_CACHE_STANDALONE_STORE_KEY,
-      ttlPerEntity: { users: 60_000 },
       type: NoSQLType.Valkey,
-      useHashmap: false
+      useHashmap: false,
+      validationSettings: { whitelistProperties: true }
     },
     db: {
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,

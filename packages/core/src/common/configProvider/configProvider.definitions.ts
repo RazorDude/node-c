@@ -102,6 +102,7 @@ export interface AppConfigCommonDomainIAM {
       defaultScope?: string;
       issuerUri?: string;
       redirectUri?: string; // redirect_uri
+      userInfoUrl?: string;
       verifyTokensLocally?: boolean;
     };
     secretKey?: {
@@ -387,6 +388,7 @@ export interface AppConfigProfileDomainIAM {
       defaultScope?: string;
       issuerUri?: string;
       redirectUri?: string; // redirect_uri
+      userInfoUrl?: string;
       verifyTokensLocally?: boolean;
     };
     processExternalTokensOnVerify?: boolean;

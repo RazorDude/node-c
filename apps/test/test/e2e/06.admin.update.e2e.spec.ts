@@ -7,26 +7,38 @@ import { HttpMethod } from '@node-c/core';
 import { type Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/cacheHashmap/entities/userTournamentsProgress/userTournamentsProgress.definitions.js';
+
 import {
   TestCourse,
-  TestCourseBookmark,
   TestCourseWithLessons,
   TestEntityAuditLog,
+  TestTokenType,
+  TestTournament,
+  TestUserLoginLog,
+  TestUserLoginStatistics,
+  TestUserTournamentProgress,
   TestUserWithRoles
 } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   REDIS_TOPOLOGY_MODULE_CASES,
+  connectToCacheAuth,
   connectToCacheHashmap,
+  decodeTokenPayload,
+  deleteStoredUserTournamentsProgress,
   findCourse,
   findCourseAuditLogs,
-  findCourseTagId,
+  findTournamentId,
   findUserByEmail,
-  getStoredCourseBookmarks,
+  getStoredUserTournamentsProgress,
   loginUser,
-  requestCourseBookmarks,
+  readEndToEndTestsEnv,
   requestCourses,
-  requestCoursesWithBody
+  requestCoursesWithBody,
+  requestUserTournamentsProgress,
+  signStoredTestToken,
+  wait
 } from './common/e2e.common.js';
 
 async function findAssignedRoleIds(
@@ -78,7 +90,12 @@ async function findCoursesWithLessons(
   return { courses, lessonIds };
 }
 
+function formatClickHouseDatetime(date: Date): string {
+  return date.toISOString().slice(0, 19).replace('T', ' ');
+}
+
 describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
+  const moveUserId = 999928;
   const userId = 999921;
   let adminAccessToken = '';
   let client: Redis;
@@ -86,7 +103,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
     client = await connectToCacheHashmap();
   });
-  afterAll(() => {
+  afterAll(async () => {
+    await deleteStoredUserTournamentsProgress(client, [moveUserId]);
     client.disconnect();
   });
   it('should update courses in the DB - filter by id only, 1 item - and return count only by default', async () => {
@@ -2363,13 +2381,27 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       (await findCoursesWithLessons(adminAccessToken, coursesQuery)).lessonIds
     ).toEqual(preUpdate.lessonIds);
   });
-  it('should update a bookmark in place, keeping the other bookmarks and the other data', async () => {
-    const { body, status } = await requestCourseBookmarks<{
-      result: { count: number; items: TestCourseBookmark[] };
+  it('should complete the progress of one tournament of a user in place, keeping the other tournaments of the user', async () => {
+    const chessOpenTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Chess Open'
+    );
+    const goMastersTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Go Masters'
+    );
+    const completedProgress = {
+      progress: 100,
+      status: DataCacheHashmapUserTournamentsProgressStatus.Completed,
+      tournamentId: chessOpenTournamentId,
+      userId
+    };
+    const { body, status } = await requestUserTournamentsProgress<{
+      result: { count: number; items: TestUserTournamentProgress[] };
     }>(adminAccessToken, {
       body: {
-        data: { label: 'Advanced topics' },
-        filters: { courseId: 2, userId },
+        data: { progress: 100 },
+        filters: { tournamentId: chessOpenTournamentId, userId },
         returnData: true
       },
       method: HttpMethod.PATCH,
@@ -2377,19 +2409,188 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     });
     expect(status).toEqual(HttpStatus.OK);
     expect(body.result.count).toEqual(1);
-    expect(body.result.items).toEqual([
-      { courseId: 2, label: 'Advanced topics', userId }
-    ]);
-    expect(await getStoredCourseBookmarks(client, userId)).toEqual({
-      library: {
-        bookmarks: [
-          { courseId: 1, label: 'Basics', userId },
-          { courseId: 2, label: 'Advanced topics', userId }
-        ],
-        lastOpenedCourseId: 1
-      },
-      userId
+    expect(body.result.items).toEqual([completedProgress]);
+    expect(await getStoredUserTournamentsProgress(client, userId)).toEqual({
+      tournaments: {
+        data: [
+          completedProgress,
+          {
+            progress: 40,
+            status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+            tournamentId: goMastersTournamentId,
+            userId
+          }
+        ]
+      }
     });
+  });
+  it('should ignore the status that a progress update sends, and set the status from the progress', async () => {
+    const goMastersTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Go Masters'
+    );
+    const storedProgressBefore = await getStoredUserTournamentsProgress(
+      client,
+      userId
+    );
+    const { body, status } = await requestUserTournamentsProgress<{
+      result: { count: number; items: TestUserTournamentProgress[] };
+    }>(adminAccessToken, {
+      body: {
+        data: {
+          progress: 40,
+          status: DataCacheHashmapUserTournamentsProgressStatus.Completed
+        },
+        filters: { tournamentId: goMastersTournamentId, userId },
+        returnData: true
+      },
+      method: HttpMethod.PATCH,
+      path: ''
+    });
+    expect(status).toEqual(HttpStatus.OK);
+    expect(body.result.items).toEqual([
+      {
+        progress: 40,
+        status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+        tournamentId: goMastersTournamentId,
+        userId
+      }
+    ]);
+    expect(await getStoredUserTournamentsProgress(client, userId)).toEqual(
+      storedProgressBefore
+    );
+  });
+  it('should move the progress of a user to another tournament with an update, keeping the progress and the other tournaments of the user', async () => {
+    const chessBlitzTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Chess Blitz'
+    );
+    const chessOpenTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Chess Open'
+    );
+    const goMastersTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Go Masters'
+    );
+    const joinResponse = await requestUserTournamentsProgress(
+      adminAccessToken,
+      {
+        body: {
+          data: [
+            {
+              progress: 10,
+              tournamentId: chessOpenTournamentId,
+              userId: moveUserId
+            },
+            {
+              progress: 60,
+              tournamentId: goMastersTournamentId,
+              userId: moveUserId
+            }
+          ]
+        },
+        method: HttpMethod.POST,
+        path: '/bulk'
+      }
+    );
+    expect(joinResponse.status).toEqual(HttpStatus.CREATED);
+    const chessBlitzProgress = {
+      progress: 60,
+      status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+      tournamentId: chessBlitzTournamentId,
+      userId: moveUserId
+    };
+    const { body, status } = await requestUserTournamentsProgress<{
+      result: { count: number; items: TestUserTournamentProgress[] };
+    }>(adminAccessToken, {
+      body: {
+        data: { tournamentId: chessBlitzTournamentId },
+        filters: { tournamentId: goMastersTournamentId, userId: moveUserId },
+        returnData: true
+      },
+      method: HttpMethod.PATCH,
+      path: ''
+    });
+    expect(status).toEqual(HttpStatus.OK);
+    expect(body.result).toEqual({ count: 1, items: [chessBlitzProgress] });
+    expect(await getStoredUserTournamentsProgress(client, moveUserId)).toEqual({
+      tournaments: {
+        data: [
+          {
+            progress: 10,
+            status: DataCacheHashmapUserTournamentsProgressStatus.InProgress,
+            tournamentId: chessOpenTournamentId,
+            userId: moveUserId
+          },
+          chessBlitzProgress
+        ]
+      }
+    });
+  });
+  it('should keep the progress of a user unchanged when an update moves it to a tournament that the user already joined or that does not exist, or when the user has not joined the tournament of the filters', async () => {
+    const chessBlitzTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Chess Blitz'
+    );
+    const chessOpenTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Chess Open'
+    );
+    const goMastersTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Go Masters'
+    );
+    const storedProgressBefore = await getStoredUserTournamentsProgress(
+      client,
+      moveUserId
+    );
+    const failedMoveCases = [
+      {
+        error:
+          '[RedisEntityRepositoryServiceuserTournamentsProgress][Unique Error]: An inner item with the same inner primary keys already exists at tournaments.data.',
+        fromTournamentId: chessBlitzTournamentId,
+        toTournamentId: chessOpenTournamentId
+      },
+      {
+        error: "The tournament 999999 doesn't exist.",
+        fromTournamentId: chessBlitzTournamentId,
+        toTournamentId: 999999
+      }
+    ];
+    for (const failedMoveCase of failedMoveCases) {
+      const { error, fromTournamentId, toTournamentId } = failedMoveCase;
+      const { body, status } = await requestUserTournamentsProgress<{
+        error: string;
+      }>(adminAccessToken, {
+        body: {
+          data: { tournamentId: toTournamentId },
+          filters: { tournamentId: fromTournamentId, userId: moveUserId }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      });
+      expect(status).toEqual(HttpStatus.BAD_REQUEST);
+      expect(body.error).toEqual(error);
+      expect(
+        await getStoredUserTournamentsProgress(client, moveUserId)
+      ).toEqual(storedProgressBefore);
+    }
+    const { body, status } = await requestUserTournamentsProgress<{
+      result: { count: number };
+    }>(adminAccessToken, {
+      body: {
+        data: { tournamentId: chessOpenTournamentId },
+        filters: { tournamentId: goMastersTournamentId, userId: moveUserId }
+      },
+      method: HttpMethod.PATCH,
+      path: ''
+    });
+    expect(status).toEqual(HttpStatus.OK);
+    expect(body.result).toEqual({ count: 0 });
+    expect(await getStoredUserTournamentsProgress(client, moveUserId)).toEqual(
+      storedProgressBefore
+    );
   });
   it('should update a course and leave the others unchanged in the Redis cluster and sentinel modules', async () => {
     for (const moduleCase of REDIS_TOPOLOGY_MODULE_CASES) {
@@ -2434,17 +2635,203 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
       await findCourse(adminAccessToken, 'cacheSentinel', 1005)
     ).toMatchObject({ name: 'Course 1005' });
   });
-  it('should update the jsonb metadata of a course tag in the Postgres DB', async () => {
-    const advancedCourseTagId = await findCourseTagId(
+  it('should return the changes and the logins of a user between two dates, newest first, and the login statistics of the user', async () => {
+    const adminUser = await findUserByEmail(
       adminAccessToken,
-      'advanced'
+      'admin@node-c.com'
     );
-    const updateResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags`,
+    // the stored dates have no milliseconds, so the previous cases' changes must not share the second of this one
+    await wait(1100);
+    const from = formatClickHouseDatetime(new Date());
+    await loginUser('admin@node-c.com', 'AdminPassword');
+    const createResponse = await requestCoursesWithBody<{
+      result: TestCourse;
+    }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+      body: { data: { courseTypeId: 1, name: 'Activity course' } },
+      method: HttpMethod.POST,
+      path: ''
+    });
+    expect(createResponse.status).toEqual(HttpStatus.CREATED);
+    const courseId = createResponse.body.result.id;
+    await wait(1100);
+    const updateResponse = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: { name: 'Activity course (updated)' },
+          filters: { id: courseId }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
+    expect(updateResponse.status).toEqual(HttpStatus.OK);
+    const to = formatClickHouseDatetime(new Date());
+    const filtersQuery =
+      `findAll=true&filters[userId]=${adminUser.id}` +
+      `&filters[datetime][$gte]=${encodeURIComponent(from)}&filters[datetime][$lte]=${encodeURIComponent(to)}`;
+    const changesUrl = `${BASE_URL_COURSE_PLATFORM_DELEGATED}/entityAuditLogs?${filtersQuery}`;
+    const loginsUrl = `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?${filtersQuery}`;
+    const headers = { authorization: `Bearer ${adminAccessToken}` };
+    const changesResponse = await fetch(
+      `${changesUrl}&filters[entityName]=course&orderBy[datetime]=DESC`,
+      { headers }
+    );
+    expect(changesResponse.status).toEqual(HttpStatus.OK);
+    const changes: TestEntityAuditLog[] = (await changesResponse.json()).result
+      .items;
+    const loginsResponse = await fetch(loginsUrl, { headers });
+    expect(loginsResponse.status).toEqual(HttpStatus.OK);
+    const logins: TestUserLoginLog[] = (await loginsResponse.json()).result
+      .items;
+    const statisticsResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs/statistics?filters[userId]=${adminUser.id}`,
+      { headers }
+    );
+    expect(statisticsResponse.status).toEqual(HttpStatus.OK);
+    const loginStatistics: TestUserLoginStatistics =
+      await statisticsResponse.json();
+    expect(changes).toHaveLength(2);
+    expect(changes[0]).toMatchObject({
+      action: 'update',
+      entityPrimaryKeyValue: `${courseId}`,
+      requestId: expect.any(String),
+      source: 'user',
+      userId: adminUser.id
+    });
+    expect(changes[1]).toMatchObject({
+      action: 'create',
+      entityPrimaryKeyValue: `${courseId}`,
+      requestId: expect.any(String),
+      source: 'user',
+      userId: adminUser.id
+    });
+    expect(changes[0].requestId).not.toEqual(changes[1].requestId);
+    expect(logins).toHaveLength(1);
+    expect(logins[0]).toMatchObject({
+      durationInSeconds: expect.any(Number),
+      mfaUsed: false,
+      requestId: expect.any(String),
+      userId: adminUser.id
+    });
+    expect(loginStatistics.averageDurationInSeconds).toBeGreaterThan(0);
+    expect(loginStatistics.loginCount).toBeGreaterThan(1);
+    expect(loginStatistics.mfaLoginCount).toEqual(0);
+    const allChangesResponse = await fetch(
+      `${changesUrl}&orderBy[datetime]=ASC`,
+      { headers }
+    );
+    expect(allChangesResponse.status).toEqual(HttpStatus.OK);
+    const allChanges: TestEntityAuditLog[] = (await allChangesResponse.json())
+      .result.items;
+    expect(allChanges).toHaveLength(2);
+    expect(allChanges[1].action).toEqual('update');
+    const passwordLoginsResponse = await fetch(
+      `${loginsUrl}&filters[mfaUsed]=false&filters[durationInSeconds][$gte]=0.0000001`,
+      { headers }
+    );
+    expect(passwordLoginsResponse.status).toEqual(HttpStatus.OK);
+    expect((await passwordLoginsResponse.json()).result.items).toEqual(logins);
+    const mfaLoginsResponse = await fetch(
+      `${loginsUrl}&filters[mfaUsed]=true`,
+      { headers }
+    );
+    expect(mfaLoginsResponse.status).toEqual(HttpStatus.OK);
+    expect((await mfaLoginsResponse.json()).result.items).toEqual([]);
+  });
+  it('should return an error with status 400 when an admin asks for the login statistics without a valid user', async () => {
+    const queries = ['', '?filters[userId]=notANumber'];
+    for (const query of queries) {
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs/statistics${query}`,
+        { headers: { authorization: `Bearer ${adminAccessToken}` } }
+      );
+      expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    }
+  });
+  it('should throw an error when trying to update a login log (not implemented for ClickHouse)', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
       {
         body: JSON.stringify({
-          data: { metadata: { intro: false, level: 4 } },
-          filters: { id: advancedCourseTagId }
+          data: { mfaUsed: true },
+          filters: { userId: 1 }
+        }),
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      'Method ClickHouseSelectQueryBuilder.update not implemented.'
+    );
+  });
+  it("should return an error with status 500 when the audit log entry of a change can't be stored", async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { aud, iss } = decodeTokenPayload(adminAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const nonNumericUserId = 'notANumber';
+    const accessToken = await signStoredTestToken(
+      {
+        aud,
+        data: {
+          user: {
+            currentPermissions: {
+              1: {
+                id: 1,
+                moduleName: 'coursePlatform',
+                name: 'TestUpdateCourses',
+                resourceContext: 'CoursePlatformCoursesEntityController',
+                resources: ['update']
+              }
+            },
+            id: nonNumericUserId
+          },
+          userId: nonNumericUserId
+        },
+        exp: now + 60,
+        iat: now,
+        iss
+      },
+      envVars.DOMAIN_IAM_JWT_ACCESS_SECRET,
+      TestTokenType.Access
+    );
+    const { body, status } = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      accessToken,
+      {
+        body: {
+          data: { name: 'Course that does not exist' },
+          filters: { id: 999999 }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
+    const cacheAuthClient = await connectToCacheAuth();
+    await cacheAuthClient.del(
+      `store-cache-auth:token:${nonNumericUserId}:${TestTokenType.Access}`
+    );
+    await cacheAuthClient.quit();
+    expect(status).toEqual(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(body).not.toHaveProperty('result');
+  });
+  it('should update the jsonb categories of a tournament in the Postgres DB', async () => {
+    const goMastersTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Go Masters'
+    );
+    const updateResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
+      {
+        body: JSON.stringify({
+          data: { categories: ['go', 'online'] },
+          filters: { id: goMastersTournamentId }
         }),
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -2455,11 +2842,12 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     );
     expect(updateResponse.status).toEqual(HttpStatus.OK);
     const findOneResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags/item/${advancedCourseTagId}`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments/item/${goMastersTournamentId}`,
       { headers: { authorization: `Bearer ${adminAccessToken}` } }
     );
     expect(findOneResponse.status).toEqual(HttpStatus.OK);
-    const findOneBody = await findOneResponse.json();
-    expect(findOneBody.result.metadata).toEqual({ intro: false, level: 4 });
+    const findOneBody: { result: TestTournament } =
+      await findOneResponse.json();
+    expect(findOneBody.result.categories).toEqual(['go', 'online']);
   });
 });

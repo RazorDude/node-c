@@ -241,6 +241,33 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
       'invalid_grant: The authorization code is invalid or has expired.'
     );
   });
+  it('should fail to renew tokens at the auth mock without a refresh token, or with an access token in its place', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const clientData = {
+      client_id: envVars.DOMAIN_IAM_OAUTH2_OKTA_CLIENT_ID,
+      client_secret: envVars.DOMAIN_IAM_OAUTH2_OKTA_CLIENT_SECRET,
+      grant_type: 'refresh_token'
+    };
+    const accessToken = signTestToken(
+      { sub: 'user0@node-c.com' },
+      envVars.DOMAIN_IAM_OAUTH2_OKTA_CLIENT_SECRET
+    );
+    const requestBodies = [
+      clientData,
+      { ...clientData, refresh_token: accessToken }
+    ];
+    for (const requestBody of requestBodies) {
+      const response = await fetch(`${BASE_URL_AUTH_MOCK}/oauth2/token`, {
+        body: new URLSearchParams(requestBody),
+        method: HttpMethod.POST
+      });
+      expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+      const responseBody = await response.json();
+      expect(responseBody.error).toEqual(
+        'invalid_grant: The refresh token is invalid or has expired.'
+      );
+    }
+  });
   it('should log a user who exists only in Okta in with Okta, creating the user in the main DB', async () => {
     const adminAccessToken = await loginUser(
       'admin@node-c.com',
@@ -287,6 +314,24 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     ).result.items;
     expect(createdUserWithRoles.assignedRoles).toHaveLength(1);
     expect(createdUserWithRoles.assignedRoles[0].id).toEqual(2);
+    expect(createdUserWithRoles.phoneNumber).toEqual('+359000000001');
+  });
+  it("should fail to complete an Okta login when Okta's userinfo endpoint is unavailable", async () => {
+    const callbackWithoutUserInfoUrl = await authorizeWithAuthMock(
+      'oktauserinfounavailable@node-c.com'
+    );
+    const response = await fetch(callbackWithoutUserInfoUrl);
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      '[iam][okta]: Error getting the user info.'
+    );
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
+  it("should return an error with status 401 when calling the auth mock's userinfo endpoint without an access token", async () => {
+    const response = await fetch(`${BASE_URL_AUTH_MOCK}/oauth2/userinfo`);
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    expect((await response.json()).error).toContain('invalid_token');
   });
   it('should fail to log the user created by the Okta login in with a password, since the user has no password', async () => {
     const response = await fetch(`${BASE_URL_SSO}/users/auth/userLocal`, {
@@ -664,6 +709,66 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     for (const i in paths) {
       const response = await fetch(`${BASE_URL_AUTH_MOCK}${paths[i]}`);
       expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+    }
+  });
+  it('should return an error with status 401 when calling the auth mock with an API key, since it has no authorization service', async () => {
+    const response = await fetch(`${BASE_URL_AUTH_MOCK}/openid/keys`, {
+      headers: { authorization: 'ApiKey key signature' }
+    });
+    expect(response.status).toEqual(HttpStatus.UNAUTHORIZED);
+  });
+  it('should check the permissions of a forged access token that are missing their resources, have an empty field name or are null', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const { aud, iss } = decodeTokenPayload(user0OktaAccessToken);
+    const now = Math.floor(Date.now() / 1000);
+    const userId = 999941;
+    const permission = {
+      id: 1,
+      moduleName: 'coursePlatform',
+      name: 'TestFindCourses',
+      resourceContext: 'CoursePlatformCoursesEntityController'
+    };
+    const permissionCases = [
+      { expectedStatus: HttpStatus.FORBIDDEN, permission },
+      {
+        expectedStatus: HttpStatus.OK,
+        permission: {
+          ...permission,
+          forbiddenInputData: { '': 'value' },
+          resources: ['find']
+        }
+      },
+      { expectedStatus: HttpStatus.INTERNAL_SERVER_ERROR, permission: null }
+    ];
+    for (const permissionCase of permissionCases) {
+      const accessToken = await signStoredTestToken(
+        {
+          aud,
+          data: {
+            user: {
+              currentPermissions: { 1: permissionCase.permission },
+              id: userId
+            },
+            userId
+          },
+          exp: now + 60,
+          iat: now,
+          iss
+        },
+        envVars.DOMAIN_IAM_JWT_ACCESS_SECRET,
+        TestTokenType.Access
+      );
+      storedTestTokens.push({
+        token: accessToken,
+        type: TestTokenType.Access,
+        userId: String(userId)
+      });
+      const { status } = await requestCourses(
+        BASE_URL_COURSE_PLATFORM_DELEGATED,
+        accessToken,
+        ''
+      );
+      expect(status).toEqual(permissionCase.expectedStatus);
     }
   });
 });

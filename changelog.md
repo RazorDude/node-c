@@ -1,116 +1,91 @@
 # 1.0.0-beta10
 - Common
   - Vulnerability fixes, based on npm audit.
-  - BREAKING: All packages and apps require Node.js 26.1.0 or later, because they generate their UUIDs with `node:crypto` (including `randomUUIDv7`) instead of the `uuid` package.
-  - BREAKING: The base classes inject the `ConfigProviderService`, the `LoggerService` and the module name as `@Inject` properties, so the subclass constructors no longer take them. Provide these classes with `useClass`, because Nest doesn't inject properties into instances made with `new` or in a `useFactory`. The new constructors are:
+  - BREAKING: Node.js 26.1.0 or later is required, because the UUIDs come from `node:crypto` instead of the `uuid` package.
+  - BREAKING: The base classes inject `ConfigProviderService`, `LoggerService` and the module name as `@Inject` properties, so the subclass constructors no longer take them. Provide these classes with `useClass`. The new constructors are:
     - `@node-c/core`: `DataEntityService(entityName)` and `DomainEntityService(dataEntityService, defaultMethods?, additionalDataEntityServices?, defaultAdditionalDataEntityServicesOptions?)`.
     - `@node-c/data-rdb`, `@node-c/data-typeorm` and `@node-c/data-clickhouse`: the entity services take `(repository, schema)`, and `SQLQueryBuilderService` takes `(dbConfigPath)`.
     - `@node-c/data-redis`: `RedisEntityService(repository)`, `RedisEntityRepositoryService(schema, store)` and `RedisStoreService(client)`.
     - `@node-c/api-rest`: `RESTAPIEntityController(domainEntityService, dtos, reflector, defaultRouteMethods?)`.
-    - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services take `(serviceName, mfaServices?)`, `IAMAuthorizationService` takes `(tokenManager?)`, `IAMTokenManagerService` takes `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` takes `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
-  - The coverage thresholds are 98% (statements), 94% (branches), 96% (functions) and 98% (lines), and the exclude of `generateDatasourceFiles.ts` works again.
-  - Removed the TODO comments from the code. The future work they described is in `tmp/todo.md`.
+    - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
+  - The coverage thresholds are 99% (statements), 95.66% (branches), 98.66% (functions) and 99% (lines).
+  - Moved the TODO comments to `tmp/todo.md`.
 - `apps/first-steps`
-  - The app uses Express 5, and its entity schema is now `DataDBTaskEntitySchema`.
+  - Uses Express 5, and the entity schema is now `DataDBTaskEntitySchema`.
 - `apps/test`
-  - BREAKING: The consumer auth services use the auth type of the provider's service (`okta`, `passthrough`), so that API clients never see "consumer". Their classes and folders keep the `Consumer` names.
-  - BREAKING: Renamed the environment variables of the consumers, which no longer contain `CONSUMER`:
-    - `DOMAIN_COURSE_PLATFORM_FEDERATED_OKTA_CONSUMER_API_*` is now `DOMAIN_COURSE_PLATFORM_FEDERATED_OKTA_API_*`.
-    - `DOMAIN_COURSE_PLATFORM_FEDERATED_USER_LOCAL_CONSUMER_API_*` is now `DOMAIN_COURSE_PLATFORM_FEDERATED_USER_LOCAL_API_*`.
-    - `DOMAIN_COURSE_PLATFORM_FEDERATED_USER_LOCAL_GET_CONSUMER_API_*` is now `DOMAIN_COURSE_PLATFORM_FEDERATED_USER_LOCAL_GET_API_*`.
-    - `DOMAIN_COURSE_PLATFORM_STANDALONE_PASSTHROUGH_CONSUMER_*` is now `DOMAIN_COURSE_PLATFORM_STANDALONE_PASSTHROUGH_*`.
-  - The auth service name constants name their domain (`DOMAIN_COURSE_PLATFORM_FEDERATED_AUTH_*` and `DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_*`).
-  - New environment variables: `DOMAIN_IAM_JWT_ID_SECRET`, `DOMAIN_COURSE_PLATFORM_{FEDERATED,STANDALONE}_JWT_ID_SECRET`, `DOMAIN_COURSE_PLATFORM_STANDALONE_PASSTHROUGH_PROVIDER_JWT_{ACCESS,ID}_SECRET`, `DATA_CACHE_CLUSTER*`, `DATA_CACHE_SENTINEL*`, `DATA_CACHE_AUTH_MOCK_*` and `DATA_DB_POSTGRES_*`.
-  - Added the `cacheCluster`, `cacheClusterHashmap`, `cacheSentinel`, `cacheSentinelHashmap` and `cacheSentinelReplica` data modules, which run the courses cache on a Valkey cluster and a Valkey Sentinel setup.
-  - Added the `dbPostgres` data module, with the new `pg` dependency. The delegated API serves its course tags at `/courseTags`.
-  - Added the `cacheAuthMock` data module, so that the auth mock keeps no state in memory. The auth mock's token endpoint accepts the `refresh_token` grant.
-  - The auth mock has a new route, `PUT /nodeC/users/tokens`, which answers a renewal without new tokens. The federated token manager has a `userLocalRenewalWithoutTokens` consumer that renews through it.
-  - Added the `courseBookmarks` and `courseLibrary` Redis entities to the `cacheHashmap` data module.
-  - Creating a course through the delegated domain also creates its new lessons, in the same transaction.
-  - `DataDBUserSubscriber` hashes `plainTextPassword` with the HMAC settings of the new `passwordHashing` config of the `db` data module.
-  - The SSO app has a new API key route, `PUT /users/tokens`, which renews the SSO app's own tokens together with the external tokens inside them (such as Okta's). Its body is `{ accessToken, refreshToken }`.
-  - The federated consumers renew their tokens through `PUT /users/tokens` and use the SSO app's renewed tokens as their own, so both apps store the same tokens. This covers both the Okta and the password logins, and the end-to-end env file now has the API key of the federated `userLocal` consumer. The federated Okta consumer verifies Okta's token on each request. The standalone passthrough consumer renews an expired SSO token through the same route.
-  - The federated domain accepts the tokens with the SSO app's audience (`jwtAcceptedAudiences`).
-  - The Postgres entities extend the new `DBPostgresEntitySchema` base columns, which use `timestamptz` dates.
+  - Uses Express 5, and the entity schema constants end with `EntitySchema`.
+  - BREAKING: The consumer auth services use the provider's auth type (`okta`, `passthrough`), and the consumer environment variables no longer contain `CONSUMER` (for example `DOMAIN_COURSE_PLATFORM_FEDERATED_OKTA_API_*`).
   - BREAKING: The Redis entities of `cacheBase` no longer have a `deletedAt` column.
-  - The entity schema constants end with `EntitySchema` (for example `DataDBLessonEntitySchema`).
-  - The app uses Express 5.
-  - Added many e2e tests and startup variants, which bring the coverage close to 100%. Each spec has one `describe` block, the specs clean up the values that they write to the stores, and the teardown stops the apps on ports 2061 and 2051 again.
+  - New environment variables: `DOMAIN_IAM_JWT_ID_SECRET`, `DOMAIN_COURSE_PLATFORM_{FEDERATED,STANDALONE}_JWT_ID_SECRET`, `DOMAIN_COURSE_PLATFORM_STANDALONE_PASSTHROUGH_PROVIDER_JWT_{ACCESS,ID}_SECRET`, `DATA_CACHE_CLUSTER*`, `DATA_CACHE_SENTINEL*`, `DATA_CACHE_AUTH_MOCK_*`, `DATA_CACHE_REDIS_STANDALONE_*` and `DATA_DB_POSTGRES_*`.
+  - New data modules: `cacheCluster`, `cacheClusterHashmap`, `cacheSentinel`, `cacheSentinelHashmap` and `cacheSentinelReplica` (Valkey cluster and Sentinel), `dbPostgres` (with the new `pg` dependency), `cacheRedisStandalone` (Redis) and `cacheAuthMock`.
+  - The delegated API serves `/tournaments` (Postgres, with `json` and `jsonb` columns), `/courseTags` (MySQL), `/userTournamentsProgress` (Redis, with a count route) and `GET /userLoginLogs/statistics`.
+  - The standalone API imports students at `POST /users/bulk`, with import locks in Redis, and serves `/profileImageUploads`.
+  - The SSO app renews its own and the external tokens at `PUT /users/tokens`, and the federated and passthrough consumers renew through it.
+  - The Okta logins read the phone number from the userinfo endpoint, and the standalone Okta login creates missing users.
+  - The APIs load the user from the database when the stored id token is gone.
+  - Creating a course also creates its new lessons, and `DataDBUserSubscriber` hashes passwords with the new `passwordHashing` config.
+  - The audit logs store the request id and the deleted courses, and the login logs store the duration and the MFA use.
+  - Removed the unused `ttlPerEntity` setting.
+  - Fixed `DataDBUsersService`, which ignored private options such as `withDeleted`.
+  - More e2e tests and startup variants, which bring the coverage close to 100%.
 - `packages/api-common`
-  - New package with the API code that the HTTP and REST packages share: the DTOs and their types, `UpdatableValidationPipe`, `@RewriteValidationOptions`, the DTO transformers, `APIEntityBase`, the access control decorators and `APIAccessControlBase`.
-  - Added `APIAuthorizationService`, which checks the bearer tokens, loads the user and returns the renewed tokens. The HTTP authorization middleware uses it.
-  - Fixed `UpdatableValidationPipe`, which changed the options of the shared pipe, so that concurrent requests could validate with each other's options. Its options default to `{ whitelist: true }`.
-  - BREAKING: The values of `APIEntityDtos` are DTO classes, instead of instance types.
-  - BREAKING: `dtoTransformBoolean` returns `undefined` for a missing value, instead of `false`, so that the domain and data layers apply their own defaults.
-  - BREAKING: `DeleteDto` and `UpdateDto` require `filters`.
+  - New package with the API code that the HTTP and REST packages share: the DTOs, `UpdatableValidationPipe`, the DTO transformers, `APIEntityBase`, the access control and the new `APIAuthorizationService`.
+  - Fixed `UpdatableValidationPipe`, which let concurrent requests share their options. Its options default to `{ whitelist: true }`.
+  - BREAKING: The values of `APIEntityDtos` are DTO classes, `dtoTransformBoolean` returns `undefined` for a missing value, and `DeleteDto` and `UpdateDto` require `filters`.
 - `packages/api-http`
-  - BREAKING: The package uses Express 5. Its body parsers leave `req.body` undefined for a request without a body, instead of setting it to `{}`.
-  - BREAKING: `HTTPAPIModule` no longer registers a global `ValidationPipe`. A controller that doesn't extend `RESTAPIEntityController` must add `@UsePipes(UpdatableValidationPipe)` itself.
-  - BREAKING: `HTTPAuthorizationMiddleware` authorizes bearer tokens through `APIAuthorizationService` and has no constructor parameters. Removed its `getUser` and `setRefreshedTokens` methods and its `User` type parameter.
-  - BREAKING: The access control decorators and the `API_MODULE_AUTHORIZATION_SERVICE` token moved to `@node-c/api-common`, where `AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE` is now `API_MODULE_AUTHENTICATION_MANAGER_SERVICE`. Removed the unused `AUTHORIZATION_INTERCEPTOR`, `ERROR_INTERCEPTOR` and `HTTP_EXCEPTION_FILTER` constants.
-  - `HTTPAPIModule` sets up Express (the extended query parser, the new `HTTPQueryMiddleware` and the new `HTTPClientErrorListener`), instead of `NodeCApp`.
-  - The authorization middleware stores the user's id in `req.locals.userId`, and the access control interceptor filters a copy of the response data.
+  - BREAKING: Uses Express 5, which leaves `req.body` undefined for a request without a body.
+  - BREAKING: `HTTPAPIModule` no longer registers a global `ValidationPipe`, so a controller that doesn't extend `RESTAPIEntityController` needs `@UsePipes(UpdatableValidationPipe)`.
+  - BREAKING: `HTTPAuthorizationMiddleware` uses `APIAuthorizationService`, and has no constructor parameters, `getUser`, `setRefreshedTokens` or `User` type parameter.
+  - BREAKING: The access control decorators and `API_MODULE_AUTHORIZATION_SERVICE` moved to `@node-c/api-common`, where `AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE` is now `API_MODULE_AUTHENTICATION_MANAGER_SERVICE`. Removed the unused `AUTHORIZATION_INTERCEPTOR`, `ERROR_INTERCEPTOR` and `HTTP_EXCEPTION_FILTER` constants.
+  - `HTTPAPIModule` sets up Express instead of `NodeCApp`, the middleware stores the user's id in `req.locals.userId`, and the package exports `ServerError` and `ErrorCodes`.
 - `packages/api-rest`
-  - BREAKING: Removed `RESTAPIEntityControllerWithoutDto`, so `RESTAPIEntityController` is the only controller. A disabled route now returns 404 before it validates the input.
-  - BREAKING: The routes take the request after the body or the query, and pass the private options (`requestId`, `userId` and `source`) to the domain service. A route override must pass `req` on to `super`.
-  - BREAKING: The DTOs and the validation moved to `@node-c/api-common`. `checkRoute`, `inUseDefaultRoutes` and `allDefaultRoutes` are now `checkMethod`, `inUseDefaultMethods` and `allDefaultMethods`. Removed `refreshDefaultRoutes` and `DefaultDomainEntityService`.
+  - BREAKING: Removed `RESTAPIEntityControllerWithoutDto`. A disabled route returns 404 before it validates the input.
+  - BREAKING: The routes take the request after the body or the query and pass the private options to the domain service, so a route override must pass `req` to `super`.
+  - BREAKING: The DTOs moved to `@node-c/api-common`. `checkRoute`, `inUseDefaultRoutes` and `allDefaultRoutes` are now `checkMethod`, `inUseDefaultMethods` and `allDefaultMethods`, and `refreshDefaultRoutes` and `DefaultDomainEntityService` are removed.
 - `packages/core`
-  - BREAKING: `httpRequest` uses `fetch` instead of axios. The `requestInit` option replaces `axiosConfig`, headers are strings only, JSON bodies need `isJSON`, and non-JSON responses come back as text.
-  - The config provider parses the env files with `parseEnv` of `node:util`, instead of `dotenv`.
-  - BREAKING: The CRUD methods of `DataEntityService` are abstract, and the class has the new abstract `transaction`, `getPrimaryKeys` and `getColumnNames` methods. `ProcessObjectAllowedFieldsOptions` no longer has `allowedFields`.
-  - BREAKING: The IAM domain config requires `jwtIdSecret` (`DOMAIN_<MODULE>_JWT_ID_SECRET`).
-  - BREAKING: `methodArgs` and `optionsArgIndex` of `DomainRunMethodInAdditionalServicesOptions` are required.
-  - Added the IAM config options `purgeOldFromData`, `jwtAudience`, `jwtAcceptedAudiences`, `providerJwtAccessSecret` and `providerJwtIdSecret`.
-  - Added `DomainActionSource`, `DomainBasePrivateOptions` (`userId`, `source` and `requestId`), `LoggerService.getRequestId`, `DomainEntityService.omitUnrequestedOriginalItems` and the `isGenericObject` util.
-  - `NodeCApp.start` takes dynamic modules too, and closes the apps that it has already started when the startup fails.
-  - DEPRECATED: `loadDynamicModules` still loads the exports whose names end with `Entity`, but it logs a warning. Rename them to `*EntitySchema`.
-  - The constants moved out of the definitions files, into `configProvider.constants.ts` and `domain.entity.service.constants.ts`, and keep their export names.
-  - `DomainEntityService` no longer deep-clones the arguments for its additional services, and `processObjectAllowedFields` returns an array for an array.
-  - The request ids are v7 UUIDs.
+  - BREAKING: `httpRequest` uses `fetch` instead of axios, with `requestInit` instead of `axiosConfig`.
+  - BREAKING: The CRUD methods of `DataEntityService` are abstract, with the new abstract `transaction`, `getPrimaryKeys` and `getColumnNames`. `ProcessObjectAllowedFieldsOptions` no longer has `allowedFields`.
+  - BREAKING: The IAM config requires `jwtIdSecret`, and `DomainRunMethodInAdditionalServicesOptions` requires `methodArgs` and `optionsArgIndex`.
+  - New IAM config options: `purgeOldFromData`, `jwtAudience`, `jwtAcceptedAudiences`, `providerJwtAccessSecret`, `providerJwtIdSecret` and `oauth2.userInfoUrl`.
+  - Added `DomainActionSource`, `DomainBasePrivateOptions`, `LoggerService.getRequestId`, `DomainEntityService.omitUnrequestedOriginalItems` and `isGenericObject`.
+  - DEPRECATED: `loadDynamicModules` warns about the exports that end with `Entity`. Rename them to `*EntitySchema`.
+  - The config provider uses `parseEnv` of `node:util` instead of `dotenv`, `NodeCApp.start` takes dynamic modules and closes the started apps when the startup fails, and the request ids are v7 UUIDs.
+  - The constants moved to `*.constants.ts` files with the same export names, and `DomainEntityService` no longer deep-clones the arguments of its additional services.
 - `packages/data-clickhouse`
   - BREAKING: `ClickHouseDBEntitySchemaColumnType.UUID` is replaced by `UUIDV4` and `UUIDV7`.
-  - Removed the `forwardRef` between the repository and the entity manager, with the new `ClickHouseConnectionService`. The repository module provides the `RDB_ENTITY_MANAGER` token.
-  - `save` returns the inserted rows, formats the `DateTime` values, sets the `isCreationDate` columns and generates the UUIDs of `generated` columns.
+  - The new `ClickHouseConnectionService` removes the `forwardRef` between the repository and the entity manager.
+  - `save` returns the inserted rows and fills the dates and the generated UUIDs. Added the `nullable` option, the `Double` type and `ClickHouseDBRepository.query`.
   - Fixed `getPrimaryKeys`, which returned `undefined`.
 - `packages/data-rdb`
-  - BREAKING: `RDBEntityService` is abstract, and its subclasses implement `processDBError`. Its `handledErrorCodes` moved to `TypeORMDBEntityService`.
-  - BREAKING: `RDBEntityService` injects the entity manager from the new `RDB_ENTITY_MANAGER` token, and `RDBRepository` no longer has `manager`.
-  - BREAKING: Removed the protected `buildUpdateQuery`, `getEmptyUpdateResult` and `getUnchangedItemsUpdateResult` methods. `executeUpdate` takes the data to update.
-  - Added `transaction`, `getPrimaryKeys` and `getColumnNames` to `RDBEntityService`.
-  - `update` with `returnData` reads the updated rows again by their primary keys, and `find` accepts `findAll` only as a boolean.
-  - Fixed `delete` with relation filters, which returned `originalItems` without `returnOriginalItems`.
+  - BREAKING: `RDBEntityService` is abstract, its subclasses implement `processDBError`, and its `handledErrorCodes` moved to `TypeORMDBEntityService`. It injects the entity manager from the new `RDB_ENTITY_MANAGER` token, and `RDBRepository` no longer has `manager`.
+  - BREAKING: Removed the protected `buildUpdateQuery`, `getEmptyUpdateResult` and `getUnchangedItemsUpdateResult`. `executeUpdate` takes the data to update.
+  - Added `transaction`, `getPrimaryKeys` and `getColumnNames`.
+  - `update` with `returnData` reads the updated rows again, and `find` accepts `findAll` only as a boolean.
+  - Fixed `delete` with relation filters, which returned `originalItems` unasked.
 - `packages/data-redis`
-  - BREAKING: The names follow the data layer naming. `RedisModule` is now `RedisEntityModule`, `RedisRepositoryModule` is `RedisEntityRepositoryModule`, `RedisRepositoryService` is `RedisEntityRepositoryService`, the `RepositoryFind*` types are `EntityRepositoryFind*` and `REDIS_REPOSITORY_SCHEMA` is `REDIS_ENTITY_REPOSITORY_SCHEMA`.
-  - BREAKING: `isArray` entities save and delete single inner items, which they match by their `isInnerPrimary` columns. These columns are now required, and the `experimentalDeletionEnabled` flag is removed.
-  - BREAKING: Removed `SaveOptionsOnConflict` (use `DataSaveOnConflict`), the `isDeletionDate` column flag and the `flattenArray` option of `getValuesFromResults`, and `validateItems` is now `validateItem`.
+  - BREAKING: Renamed to the data layer names: `RedisEntityModule`, `RedisEntityRepositoryModule`, `RedisEntityRepositoryService`, `EntityRepositoryFind*` and `REDIS_ENTITY_REPOSITORY_SCHEMA`.
+  - BREAKING: `isArray` entities save and delete single inner items, which they match by the now required `isInnerPrimary` columns. Removed `experimentalDeletionEnabled`.
+  - BREAKING: Removed `SaveOptionsOnConflict` (use `DataSaveOnConflict`), `isDeletionDate` and the `flattenArray` option, and `validateItems` is now `validateItem`.
+  - BREAKING: A save with `onConflict: doNothing` no longer returns an item that was already stored.
   - BREAKING: `RedisEntityService` no longer takes the store, and `RedisEntityRepositoryModule` no longer exports `RedisStoreService`.
-  - Added transactions to the store, the repository and the entity service. A transaction reads its own writes.
-  - Added the `uuidv7` column type, and support for the `isCreationDate` and `isUpdateDate` columns.
-  - In cluster mode, the scans run on all master nodes, and the transactions run one `MULTI` block per hash slot.
-  - With `useHashmap`, the TTLs apply to each field with `HEXPIRE` (Redis 7.4+, Valkey 9.0+).
-  - Fixed the pagination and the `totalCount` of `find`, `findAll` without filters, which also matched other store keys with the same prefix, the top-level `onConflict: doNothing`, which overwrote the entry, and the unchecked `EXEC` results.
-  - The store logs the errors of a sentinel client with their message and stack.
+  - Added transactions, the `uuidv7` column type and the `isCreationDate` and `isUpdateDate` columns. In cluster mode, the scans run on all masters and the transactions run per hash slot. With `useHashmap`, the TTLs apply per field (`HEXPIRE`).
+  - Fixed simultaneous creates, which could overwrite each other or get the same generated `integer` key. The store's `set` has a new `onConflict` option, and the store has a new `increment` method.
+  - Fixed the pagination and `totalCount` of `find`, `findAll` without filters, the top-level `onConflict: doNothing` and the unchecked `EXEC` results.
 - `packages/data-typeorm`
-  - `TypeORMDBEntityService` maps the MySQL, SQLite and Postgres errors to 400 errors, and the Postgres unique error names its column.
-  - The repository module provides the `RDB_ENTITY_MANAGER` token.
+  - Maps the MySQL, SQLite and Postgres errors to 400 errors, and provides the `RDB_ENTITY_MANAGER` token.
 - `packages/domain-iam`
-  - BREAKING: `IAMAuthenticationService`, `IAMMFAService`, `IAMUsersService` and `IAMAuthenticationPassthroughConsumerService` are abstract, instead of having methods that throw "not implemented" errors.
-  - BREAKING: The id tokens use the new `jwtIdSecret`. `getPayloadsFromExternalTokens` verifies the provider's tokens with `providerJwtAccessSecret` and `providerJwtIdSecret`, and throws for an invalid id token.
-  - BREAKING: `TokenEntity` has a `createdAt` date, so the token entities need a creation date column. The tokens domain service of an IAM module must enable `find`.
-  - BREAKING: Changed protected methods. `checkAccessTokenExistsLocally` is now `checkTokenExistsLocally`, and `decodeAccessToken`, `getUserFilterLogSuffix` and `getUserSecretFields` are removed. The protected methods read the module config and the auth service (`getAuthService(authType)`) themselves, instead of taking them as arguments, and `verify` takes only the token and the secret.
-  - BREAKING: `TokenManagerCreateData` requires `type`, the options of `verifyAccessToken` are required, and `checkAccess` no longer takes `logger`.
-  - Added the `purgeOldFromData` option, which allows several sessions per user when it is `false`. The default `true` keeps one session per user.
-  - Added the renewal of external tokens. `IAMAuthenticationOAuth2Service` implements `refreshExternalAccessToken`, provider apps serve their consumers with `IAMAuthenticationManagerService.renewTokens`, and consumers verify the provider's token with `IAMAuthenticationConsumerService.verifyExternalAccessToken`. A consumer that uses the provider's tokens as its own (`useReturnedTokensAsLocal`) sends them to the provider when either they or the external tokens inside them expire, and stores the renewed ones as they are. A passthrough consumer signs new tokens around the provider's renewed ones. A failed renewal deletes the stored tokens.
-  - BREAKING: The tokens have an `aud` claim, which is the module's `jwtAudience` (by default its name). `verify` accepts only that audience and the ones in `jwtAcceptedAudiences`, so tokens from before the update are refused.
-  - BREAKING: The access and refresh tokens carry the name of the auth service that issued them in `authService`, which replaces `externalTokenAuthService` and is set without an external token too. A consumer renews a provider's token through its auth service with the same name.
-  - Added `IAMAuthenticationManagerService.getAuthorizedUser` and `IAMAuthorizationService.filterOutputData`.
-  - Fixed the renewals. The new access token no longer grows with the id token's content, it carries the new refresh token, and an invalid refresh token stops an external renewal.
-  - Fixed a renewal in the same second as the login, which signed tokens identical to the replaced ones and then deleted them from the token store as replaced. Each token now has a unique `jti` claim (a v7 UUID).
-  - `IAMAuthorizationService.authorizeBearer` logs a failed token check, and `IAMTokenManagerService` a failed provider renewal, with the error's message and stack, which plain JavaScript errors used to lose.
-  - `IAMAuthenticationConsumerService.refreshExternalAccessToken` refuses a provider's reply without a new access token and a new refresh token. The renewal then fails and deletes the stored tokens, instead of signing the old external refresh token in as the consumer's own.
-  - Fixed the token store check, which accepted any stored token of the user, the lookup of the user's last id token, and `verifyToken` with a secret in ESM.
+  - BREAKING: `IAMAuthenticationService`, `IAMMFAService`, `IAMUsersService` and `IAMAuthenticationPassthroughConsumerService` are abstract.
+  - BREAKING: The id tokens use `jwtIdSecret`, and the provider's tokens are verified with `providerJwtAccessSecret` and `providerJwtIdSecret`.
+  - BREAKING: The tokens have an `aud` claim (`jwtAudience`, by default the module name) and an `authService` claim, which replaces `externalTokenAuthService`. Tokens from before the update are refused.
+  - BREAKING: `TokenEntity` has a `createdAt` date, and the tokens domain service must enable `find`.
+  - BREAKING: `getPayloadsFromExternalTokens` returns the id token payload as `userData`, and the OAuth2 service puts the provider's user in `userData.data.user`, so `idTokenPayload.email` becomes `userData.data.user.email`.
+  - BREAKING: `checkAccessTokenExistsLocally` is now `checkTokenExistsLocally`, and `decodeAccessToken`, `getUserFilterLogSuffix`, `getUserSecretFields` and `checkAccessWithStorage` are removed. The protected methods read the config and the auth service themselves.
+  - BREAKING: `TokenManagerCreateData` requires `type`, `verifyAccessToken` requires its options, and `checkAccess` no longer takes `logger`.
+  - Added the renewal of external tokens, the `purgeOldFromData` option, the userinfo call of `IAMAuthenticationOAuth2Service`, `IAMAuthenticationManagerService.getAuthorizedUser` and `IAMAuthorizationService.filterOutputData`.
+  - Fixed the renewals, the token store check, the lookup of the last id token and `verifyToken` in ESM. The failed token checks and renewals log the error's message and stack.
 - `packages/domain-iam-okta`
-  - `IAMAuthenticationOktaService.refreshExternalAccessToken` renews Okta's tokens, instead of throwing a "not implemented" error.
+  - `IAMAuthenticationOktaService.refreshExternalAccessToken` renews Okta's tokens.
+  - BREAKING: `getUserDataFromExternalTokenPayloads` reads `userData.data.user` and returns `null` only without an `email` and a `name`. The `email`, `firstName` and `lastName` result fields are optional.
 
 # 1.0.0-beta9
 - Common

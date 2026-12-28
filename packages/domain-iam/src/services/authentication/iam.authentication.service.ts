@@ -88,10 +88,9 @@ export abstract class IAMAuthenticationService<
       returnData.accessTokenPayload = accessTokenPayload;
     }
     if (idToken) {
-      const { content: idTokenPayload, error } = await this.verifyToken(
-        idToken,
-        { secret: nodeCSettings?.providerJwtIdSecret }
-      );
+      const { content: idTokenPayload, error } = await this.verifyToken<
+        IAMAuthenticationGetPayloadsFromExternalTokensResult['userData']
+      >(idToken, { secret: nodeCSettings?.providerJwtIdSecret });
       if (error) {
         logger.error(
           `[${moduleName}][${serviceName}]: Method "getPayloadsFromExternalTokens" has produced an error:`,
@@ -101,7 +100,7 @@ export abstract class IAMAuthenticationService<
           `[${moduleName}][${serviceName}]: Error getting data from external tokens.`
         );
       }
-      returnData.idTokenPayload = idTokenPayload;
+      returnData.userData = idTokenPayload;
     }
     return returnData;
   }

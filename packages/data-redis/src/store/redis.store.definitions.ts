@@ -1,6 +1,14 @@
-import { AppConfigDataNoSQL } from '@node-c/core';
+import { AppConfigDataNoSQL, DataSaveOnConflict } from '@node-c/core';
 
 import { ChainableCommander } from 'ioredis';
+
+export interface AddSetCommandsOptions {
+  handle: string;
+  keepTTL?: boolean;
+  overwrite: boolean;
+  ttl?: number;
+  value: string;
+}
 
 export interface GetOptions {
   parseToJSON?: boolean;
@@ -51,6 +59,7 @@ export interface ScanValue {
 
 export interface SetOptions {
   keepTTL?: boolean;
+  onConflict?: DataSaveOnConflict;
   transactionId?: string;
   ttl?: number;
 }

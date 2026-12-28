@@ -1,4 +1,5 @@
 import {
+  DomainBulkCreateOptions,
   DomainCreateData,
   DomainEntityServiceDefaultData,
   DomainUpdateData
@@ -12,6 +13,12 @@ import {
   DataDBUsersCreateUserData,
   DataDBUsersUpdateUserData
 } from '../../../../data/db/entities/users/users.definitions.js';
+
+export type DomainCoursePlatformStandaloneUsersBulkCreateOptions =
+  DomainBulkCreateOptions<{
+    // the names of the user fields, with the column headers of the imported file as the keys
+    columnMapping: Record<string, string>;
+  }>;
 
 export type DomainCoursePlatformStandaloneUsersServiceCreateData<User> =
   DomainCreateData<User> & DataDBUsersCreateUserData;

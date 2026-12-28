@@ -8,6 +8,7 @@ import {
   ApplicationError,
   ConfigProviderService,
   Constants as CoreConstants,
+  DataSaveOnConflict,
   GenericObject,
   LoggerService,
   NoSQLType
@@ -19,6 +20,7 @@ import Valkey from 'iovalkey';
 import { Constants } from '../common/definitions/common.constants.js';
 
 import {
+  AddSetCommandsOptions,
   GetOptions,
   RedisConnectionSettings,
   RedisHashFieldTTLCommand,
@@ -74,6 +76,59 @@ export class RedisStoreService {
     protected client: Redis.default | Cluster
   ) {
     this.transactions = {};
+  }
+
+  protected addSetCommands(
+    commander: ChainableCommander,
+    options: AddSetCommandsOptions
+  ): void {
+    const { storeKey, useHashmap } = this;
+    const { handle, keepTTL, overwrite, ttl, value } = options;
+    // iovalkey has no methods for the hash field TTL commands, so they're sent with call
+    if (useHashmap) {
+      if (keepTTL) {
+        commander.call(
+          RedisHashFieldTTLCommand.HSetEx,
+          storeKey,
+          'KEEPTTL',
+          'FIELDS',
+          1,
+          handle,
+          value
+        );
+        return;
+      }
+      if (overwrite) {
+        commander.hset(storeKey, handle, value);
+      } else {
+        commander.hsetnx(storeKey, handle, value);
+      }
+      if (ttl) {
+        commander.call(
+          RedisHashFieldTTLCommand.HExpire,
+          storeKey,
+          ttl,
+          'NX',
+          'FIELDS',
+          1,
+          handle
+        );
+      }
+      return;
+    }
+    const key = this.getFullKey(handle);
+    if (keepTTL) {
+      commander.set(key, value, 'KEEPTTL');
+      return;
+    }
+    if (overwrite) {
+      commander.set(key, value);
+    } else {
+      commander.set(key, value, 'NX');
+    }
+    if (ttl) {
+      commander.expire(key, ttl, 'NX');
+    }
   }
 
   protected static async connectClient(
@@ -489,6 +544,14 @@ export class RedisStoreService {
     return values;
   }
 
+  async increment(handle: string): Promise<number> {
+    const { client, storeKey, useHashmap } = this;
+    if (useHashmap) {
+      return await client.hincrby(storeKey, handle, 1);
+    }
+    return await client.incr(this.getFullKey(handle));
+  }
+
   protected parseScanValues(
     values: ScanValue[],
     parseToJSON?: boolean
@@ -619,63 +682,42 @@ export class RedisStoreService {
     };
   }
 
+  // returns false when onConflict forbids overwriting and the handle already has a value
   async set<Entry = unknown>(
     handle: string,
     entry: Entry,
     options?: SetOptions
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { client, configProvider, dataModuleName, storeKey, useHashmap } =
       this;
     const { defaultTTL } = configProvider.config.data[
       dataModuleName
     ] as AppConfigDataNoSQL;
-    const { keepTTL, transactionId, ttl } = options || ({} as SetOptions);
-    const actualTTL = keepTTL ? undefined : ttl || defaultTTL;
+    const {
+      keepTTL,
+      onConflict = DataSaveOnConflict.Update,
+      transactionId,
+      ttl
+    } = options || ({} as SetOptions);
     const key = useHashmap ? storeKey : this.getFullKey(handle);
+    // a transaction only queues its writes, so it can't tell whether a value was already there
+    const overwrite =
+      Boolean(transactionId) || onConflict === DataSaveOnConflict.Update;
     const valueToSet =
       typeof entry === 'string' ? entry : JSON.stringify(entry);
     const commander = transactionId
       ? this.getTransactionCommander(transactionId, key)
       : client.multi();
-    // iovalkey has no methods for the hash field TTL commands, so they're sent with call
-    if (useHashmap) {
-      if (keepTTL) {
-        commander.call(
-          RedisHashFieldTTLCommand.HSetEx,
-          key,
-          'KEEPTTL',
-          'FIELDS',
-          1,
-          handle,
-          valueToSet
-        );
-      } else {
-        commander.hset(key, handle, valueToSet);
-      }
-      if (actualTTL) {
-        commander.call(
-          RedisHashFieldTTLCommand.HExpire,
-          key,
-          actualTTL,
-          'NX',
-          'FIELDS',
-          1,
-          handle
-        );
-      }
-    } else {
-      if (keepTTL) {
-        commander.set(key, valueToSet, 'KEEPTTL');
-      } else {
-        commander.set(key, valueToSet);
-      }
-      if (actualTTL) {
-        commander.expire(key, actualTTL, 'NX');
-      }
-    }
+    this.addSetCommands(commander, {
+      handle,
+      keepTTL,
+      overwrite,
+      ttl: ttl || defaultTTL,
+      value: valueToSet
+    });
     if (transactionId) {
       this.getTransaction(transactionId).values.set(handle, valueToSet);
-      return;
+      return true;
     }
     // EXEC only returns null when a WATCHed key changed, and the store never uses WATCH
     const execResults = (await commander.exec())!;
@@ -687,6 +729,9 @@ export class RedisStoreService {
         );
       }
     }
+    // SET with NX returns null and HSETNX returns 0 when they write nothing
+    const [[, setResult]] = execResults;
+    return overwrite || Boolean(setResult);
   }
 
   async transaction<Result>(

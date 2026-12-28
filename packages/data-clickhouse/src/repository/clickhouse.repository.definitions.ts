@@ -19,6 +19,7 @@ export interface ClickHouseDBEntitySchemaColumnOptions {
   isCreationDate?: boolean;
   isDeletionDate?: boolean;
   isUpdateDate?: boolean;
+  nullable?: boolean;
   primary?: boolean;
   type?: ClickHouseDBEntitySchemaColumnType;
 }
@@ -27,6 +28,7 @@ export enum ClickHouseDBEntitySchemaColumnType {
   BigInteger = 'BIGINT',
   Boolean = 'BOOL',
   DateTime = 'DATETIME',
+  Double = 'DOUBLE',
   Enum = 'ENUM',
   Integer = 'INT',
   JSON = 'JSON',

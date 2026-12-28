@@ -1,11 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import {
   DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS,
+  DomainBulkCreatePrivateOptions,
+  DomainBulkCreateResult,
   DomainDataEntityServiceType,
   DomainEntityService,
   DomainUpdateOptions,
   DomainUpdatePrivateOptions,
-  DomainUpdateResult
+  DomainUpdateResult,
+  type GenericObject,
+  setNested
 } from '@node-c/core';
 
 import { DataCacheStandaloneUser } from '../../../../data/cacheStandalone/entities/users/users.entity.js';
@@ -13,8 +17,10 @@ import { DataCacheStandaloneUsersEntityService } from '../../../../data/cacheSta
 import { DataDBUsersDataEntityServiceData } from '../../../../data/db/entities/users/users.definitions.js';
 import { DataDBUser } from '../../../../data/db/entities/users/users.entity.js';
 import { DataDBUsersService } from '../../../../data/db/entities/users/users.service.js';
+import { DomainCoursePlatformStandaloneImportLocksService } from '../importLocks/importLocks.service.js';
 
 import {
+  DomainCoursePlatformStandaloneUsersBulkCreateOptions,
   DomainCoursePlatformStandaloneUsersGetUserWithPermissionsDataOptions,
   DomainCoursePlatformStandaloneUsersGetUserWithPermissionsDataPrivateOptions,
   DomainCoursePlatformStandaloneUsersServiceData,
@@ -29,13 +35,52 @@ export class DomainCoursePlatformStandaloneUsersService extends DomainEntityServ
   { cache: DataCacheStandaloneUsersEntityService },
   DataDBUsersDataEntityServiceData<DataDBUser>
 > {
+  protected static readonly STUDENT_ROLE_ID = 2;
+
   constructor(
     protected dataCacheUsersService: DataCacheStandaloneUsersEntityService,
-    dataEntityService: DataDBUsersService
+    dataEntityService: DataDBUsersService,
+    protected importLocksService: DomainCoursePlatformStandaloneImportLocksService
   ) {
     super(dataEntityService, DOMAIN_ENTITY_SERVICE_DEFAULT_METHODS, {
       cache: dataCacheUsersService
     });
+  }
+
+  // a bulk create imports students, so the items are the rows of the imported file
+  async bulkCreate(
+    data: Partial<DataDBUser>[],
+    options: DomainCoursePlatformStandaloneUsersBulkCreateOptions,
+    privateOptions: DomainBulkCreatePrivateOptions
+  ): Promise<DomainBulkCreateResult<DataDBUser>> {
+    const { dataEntityService, importLocksService } = this;
+    const { STUDENT_ROLE_ID } = DomainCoursePlatformStandaloneUsersService;
+    const { columnMapping, ...otherOptions } = options;
+    const { userId } = privateOptions;
+    const entityName = dataEntityService.getEntityName();
+    const { result: importLock } = await importLocksService.create({
+      entityName,
+      userId
+    });
+    try {
+      const users: Partial<DataDBUser>[] = [];
+      for (const item of data) {
+        const row: GenericObject = item;
+        const user: Partial<DataDBUser> = {};
+        for (const columnHeader in columnMapping) {
+          setNested(user, columnMapping[columnHeader], row[columnHeader]);
+        }
+        // these come last, so that no column of the file can change them
+        setNested(user, 'accountStatusId', 1);
+        setNested(user, 'assignedRoles', [{ id: STUDENT_ROLE_ID }]);
+        users.push(user);
+      }
+      return await super.bulkCreate(users, otherOptions, privateOptions);
+    } finally {
+      await importLocksService.delete({
+        filters: { entityName, id: importLock.id, userId }
+      });
+    }
   }
 
   async getUserWithPermissionsData(

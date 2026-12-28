@@ -9,6 +9,7 @@ import { DataDBCourseType } from '../courseTypes/courseTypes.entity.js';
 
 export interface DataDBCourse<
   Lesson extends DBEntity = DBEntity,
+  Tag extends DBEntity = DBEntity,
   User extends DBEntity = DBEntity
 > extends DBEntity {
   category?: DataDBCategory;
@@ -17,6 +18,7 @@ export interface DataDBCourse<
   courseTypeId: number;
   lessons?: Partial<Lesson>[];
   name: string;
+  tags?: Partial<Tag>[];
   users?: User[];
 }
 
@@ -55,6 +57,16 @@ export const DataDBCourseEntitySchema = new EntitySchema<DataDBCourse>({
         name: 'courseLessons',
         joinColumn: { name: 'courseId', referencedColumnName: 'id' },
         inverseJoinColumn: { name: 'lessonId', referencedColumnName: 'id' }
+      }
+    },
+    tags: {
+      type: 'many-to-many',
+      target: 'courseTag',
+      inverseSide: 'courses',
+      joinTable: {
+        name: 'courseTagAssignments',
+        joinColumn: { name: 'courseId', referencedColumnName: 'id' },
+        inverseJoinColumn: { name: 'tagId', referencedColumnName: 'id' }
       }
     },
     users: {

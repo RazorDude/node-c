@@ -13,8 +13,10 @@ import {
   BASE_URL_SSO,
   authorizeWithAuthMock,
   completeUserLocalLogin,
+  connectToCacheAuth,
   decodeTokenPayload,
   enrollWithAuthMock,
+  findUserByEmail,
   getTOTPCode,
   initiateTOTPLogin,
   loginUser,
@@ -350,6 +352,53 @@ describe('TOTP MFA - enrollment, login, recovery codes and the auth mock authent
     }
     expect(statuses).toEqual([HttpStatus.OK, HttpStatus.BAD_REQUEST]);
   });
+  it('should reject a TOTP login whose stored step data has no secret or no recovery codes, and accept one without the last used step', async () => {
+    const adminAccessToken = await loginUser(
+      'admin@node-c.com',
+      'AdminPassword'
+    );
+    const { id: userId } = await findUserByEmail(
+      adminAccessToken,
+      TOTP_USER_EMAIL
+    );
+    const storeKey = `store-cache-auth:userStepDataItem:${userId}`;
+    await waitForFreshTOTPStep();
+    const mfaCode = await getTOTPCode(TOTP_USER_EMAIL);
+    const stepDataCases = [
+      {
+        auth: { mfaCode },
+        expectedStatus: HttpStatus.BAD_REQUEST,
+        fieldName: 'mfaTOTPSecret'
+      },
+      {
+        auth: { mfaRecoveryCode: recoveryCodes[1] },
+        expectedStatus: HttpStatus.BAD_REQUEST,
+        fieldName: 'mfaTOTPRecoveryCodes'
+      },
+      {
+        auth: { mfaCode },
+        expectedStatus: HttpStatus.OK,
+        fieldName: 'mfaTOTPLastUsedStep'
+      }
+    ];
+    const client = await connectToCacheAuth();
+    for (const stepDataCase of stepDataCases) {
+      const { auth, expectedStatus, fieldName } = stepDataCase;
+      expect(
+        (await initiateTOTPLogin(TOTP_USER_EMAIL, TOTP_USER_PASSWORD)).status
+      ).toEqual(HttpStatus.CREATED);
+      const stepData = JSON.parse(String(await client.get(storeKey)));
+      // the cached context is merged over the user from the DB, so only a null replaces the user's value
+      stepData.options.context[fieldName] = null;
+      await client.set(storeKey, JSON.stringify(stepData), 'KEEPTTL');
+      const response = await completeUserLocalLogin(TOTP_USER_EMAIL, {
+        ...auth,
+        mfaType: 'totp'
+      });
+      expect(response.status).toEqual(expectedStatus);
+    }
+    await client.quit();
+  }, 15000);
   it('should log user 0 in with Okta and with the generic OAuth2 login without TOTP, since MFA is only part of the userLocal login', async () => {
     const authTypes = ['okta', 'oauth2'];
     for (const authType of authTypes) {

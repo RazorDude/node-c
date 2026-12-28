@@ -13,6 +13,7 @@ export type DomainIAMAuthenticationOktaGetUserDataFromExternalTokenPayloadsResul
     accountStatusId: number;
     assignedRoles: { id: number }[];
     initialPassword: string;
+    phoneNumber?: string;
   };
 
 export type DomainIAMAuthenticationOktaUserFields = DataCacheUser;

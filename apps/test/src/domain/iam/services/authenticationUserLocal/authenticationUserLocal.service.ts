@@ -34,8 +34,16 @@ export class DomainIAMAuthenticationUserLocalService extends BaseIAMAuthenticati
     data: DomainIAMAuthenticationUserLocalCompleteData,
     options: DomainIAMAuthenticationUserLocalCompleteOptions<DomainIAMAuthenticationUserLocalUserFields>
   ): Promise<DomainIAMAuthenticationUserLocalCompleteResult> {
+    const { logger, userLoginLogsService } = this;
+    const startTime = performance.now();
     const result = await super.complete(data, options);
-    await this.userLoginLogsService.create({ userId: options.context.id });
+    await userLoginLogsService.create({
+      durationInSeconds:
+        (performance.now() - startTime) / Constants.MILLISECONDS_IN_A_SECOND,
+      mfaUsed: result.mfaUsed,
+      requestId: logger.getRequestId(),
+      userId: options.context.id
+    });
     return result;
   }
 }

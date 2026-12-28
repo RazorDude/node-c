@@ -221,6 +221,7 @@ export class DataAuditUserLoginLogsService extends ClickHouseDBEntityService<Dat
 - The data module connects with `ClickHouseDBModule.register({ folderData, moduleClass, moduleName })`, with `type: 'clickhouse'` in its config.
 - There are no migrations for ClickHouse - create the tables yourself (the e2e global setup does it with plain SQL).
 - `orderBy` fields are checked against the schema's columns, so every column you sort by must be in the schema.
+- `nullable: true` marks the columns that are `Nullable` in the table. It only describes the table, because the package doesn't create or validate the columns.
 
 ## Using the entity
 
