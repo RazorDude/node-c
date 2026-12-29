@@ -13,7 +13,6 @@ import { Observable } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import { ServerError } from '../common/definitions/common.errors.js';
-import { cleanUpAxiosError } from '../common/utils/cleanUpAxiosError/cleanUpAxiosError.method.js';
 
 @Injectable()
 export class HTTPErrorInterceptor implements NestInterceptor {
@@ -23,8 +22,7 @@ export class HTTPErrorInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     return next.handle().pipe(
       catchError((error) => {
-        const loggableException = cleanUpAxiosError(error);
-        this.logger.error(loggableException);
+        this.logger.error(error);
         let message: string | string[] = 'An error has occurred.';
         let status = 500;
         if (error instanceof ApplicationError || error instanceof ServerError) {

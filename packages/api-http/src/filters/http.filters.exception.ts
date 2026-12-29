@@ -11,8 +11,6 @@ import { LoggerService } from '@node-c/core';
 
 import { Response } from 'express';
 
-import { cleanUpAxiosError } from '../common/utils/cleanUpAxiosError/cleanUpAxiosError.method.js';
-
 /* The purpose of the class is to handle HttpExceptions that are not caught by the HTTPErrorInterceptor. */
 // @Catch(HttpException)
 @Catch()
@@ -21,8 +19,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
   protected logger: LoggerService;
 
   catch(exception: HttpException, host: ArgumentsHost): void {
-    const loggableException = cleanUpAxiosError(exception);
-    this.logger.error(loggableException);
+    this.logger.error(exception);
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const status =

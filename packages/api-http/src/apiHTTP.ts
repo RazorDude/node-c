@@ -2,7 +2,6 @@ export * from './common/definitions/common.constants.js';
 export * from './common/definitions/common.definitions.js';
 export * from './common/definitions/common.errors.js';
 export * from './common/utils/checkRoutes/checkRoutes.method.js';
-export * from './common/utils/cleanUpAxiosError/cleanUpAxiosError.method.js';
 export * from './filters/http.filters.exception.js';
 export * from './interceptors/http.interceptors.accessControl.js';
 export * from './interceptors/http.interceptors.error.js';

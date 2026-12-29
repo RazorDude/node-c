@@ -20,7 +20,7 @@ Checklists for working on the e2e suite. See [End-to-end tests](./e2e.md) for th
 
 ## Coverage
 
-`npm run test` collects V8 coverage from the running apps and the startup variant scripts into `coverage/results-data`. `npm run test:report-coverage` prints the text report, writes the HTML one to `coverage/report` and exits with an error when statements are below 99%, branches below 95.66%, functions below 98.66% or lines below 99%. Migrations, seeds and a few generated or CLI files are excluded.
+`npm run test` collects V8 coverage from the running apps and the startup variant scripts into `coverage/results-data`. `npm run test:report-coverage` prints the text report, writes the HTML one to `coverage/report` and exits with an error when statements are below 99.03%, branches below 95.75%, functions below 98.65% or lines below 99.03%. Migrations, seeds and a few generated or CLI files are excluded.
 
 When adding code to the framework, add the e2e cases that reach it in the same change:
 

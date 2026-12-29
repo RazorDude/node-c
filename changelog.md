@@ -37,6 +37,7 @@
   - BREAKING: `HTTPAPIModule` no longer registers a global `ValidationPipe`, so a controller that doesn't extend `RESTAPIEntityController` needs `@UsePipes(UpdatableValidationPipe)`.
   - BREAKING: `HTTPAuthorizationMiddleware` uses `APIAuthorizationService`, and has no constructor parameters, `getUser`, `setRefreshedTokens` or `User` type parameter.
   - BREAKING: The access control decorators and `API_MODULE_AUTHORIZATION_SERVICE` moved to `@node-c/api-common`, where `AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE` is now `API_MODULE_AUTHENTICATION_MANAGER_SERVICE`. Removed the unused `AUTHORIZATION_INTERCEPTOR`, `ERROR_INTERCEPTOR` and `HTTP_EXCEPTION_FILTER` constants.
+  - BREAKING: Removed `cleanUpAxiosError`, because `httpRequest` uses `fetch`. `HTTPErrorInterceptor` and `HttpExceptionFilter` log the error as it is.
   - `HTTPAPIModule` sets up Express instead of `NodeCApp`, the middleware stores the user's id in `req.locals.userId`, and the package exports `ServerError` and `ErrorCodes`.
 - `packages/api-rest`
   - BREAKING: Removed `RESTAPIEntityControllerWithoutDto`. A disabled route returns 404 before it validates the input.
