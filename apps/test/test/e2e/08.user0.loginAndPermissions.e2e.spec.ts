@@ -327,6 +327,48 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     expect(otherUserCountResponse.body).not.toHaveProperty('result');
     expect(leaveStatuses).toEqual([HttpStatus.OK, HttpStatus.OK]);
   });
+  it('should count all tournaments of user 0 when the only filter of user 0 is misspelled, and throw a bad request error when the only filter of an administrator is misspelled', async () => {
+    const chessOpenTournamentId = await findTournamentId(
+      user0AccessToken,
+      'Chess Open'
+    );
+    const createResponse = await requestUserTournamentsProgress(
+      user0AccessToken,
+      {
+        body: { data: { progress: 0, tournamentId: chessOpenTournamentId } },
+        method: HttpMethod.POST,
+        path: ''
+      }
+    );
+    const misspelledFilterPath = `/count?filters[statuss]=${DataCacheHashmapUserTournamentsProgressStatus.InProgress}`;
+    const user0CountResponse = await requestUserTournamentsProgress<{
+      result: number;
+    }>(user0AccessToken, {
+      method: HttpMethod.GET,
+      path: misspelledFilterPath
+    });
+    const adminCountResponse = await requestUserTournamentsProgress(
+      adminAccessToken,
+      {
+        method: HttpMethod.GET,
+        path: misspelledFilterPath
+      }
+    );
+    const leaveResponse = await requestUserTournamentsProgress(
+      user0AccessToken,
+      {
+        body: { filters: { tournamentId: chessOpenTournamentId } },
+        method: HttpMethod.DELETE,
+        path: ''
+      }
+    );
+    expect(createResponse.status).toEqual(HttpStatus.CREATED);
+    expect(user0CountResponse.status).toEqual(HttpStatus.OK);
+    expect(user0CountResponse.body).toEqual({ result: 1 });
+    expect(adminCountResponse.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(adminCountResponse.body).not.toHaveProperty('result');
+    expect(leaveResponse.status).toEqual(HttpStatus.OK);
+  });
   it('should delete only the own login logs of user 0 at a given time when user 0 sends no userId filter, because the authorization point adds it', async () => {
     const { datetime } = user0LoginLogs[0];
     const adminHeaders = {

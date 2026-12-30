@@ -15,6 +15,12 @@ export interface BuildQueryOptions {
   withDeletedPerRelation?: GenericObject<boolean>;
 }
 
+export enum ColumnValueType {
+  Boolean = 'boolean',
+  Date = 'date',
+  Number = 'number'
+}
+
 export interface IncludeItems {
   [relationProperty: string]: string;
 }
@@ -40,6 +46,7 @@ export interface ParsedFilter {
 }
 
 export interface ParseFilterItemOptions {
+  columnValueTypes: Record<string, ColumnValueType | undefined>;
   currentDepth: number;
   entityName: string;
   fieldAliases: GenericObject<string>;
@@ -60,6 +67,7 @@ export interface ParseFilterItemResult {
 }
 
 export interface ParseFiltersOptions {
+  columnValueTypes?: Record<string, ColumnValueType | undefined>;
   currentDepth?: number;
   fieldAliases?: GenericObject<string>;
   fieldUniqueIteration?: number;
@@ -70,6 +78,7 @@ export interface ParseFiltersOptions {
 }
 
 export interface ParseInnerFiltersOptions {
+  columnValueTypes: Record<string, ColumnValueType | undefined>;
   currentDepth: number;
   entityName: string;
   fieldAlias: string;

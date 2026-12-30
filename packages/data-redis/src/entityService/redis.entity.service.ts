@@ -94,7 +94,8 @@ export class RedisEntityService<
       await repository.find({
         filters: parsedFilters,
         findAll,
-        individualSearch: false
+        individualSearch: false,
+        withValues: false
       })
     ).items.length;
   }

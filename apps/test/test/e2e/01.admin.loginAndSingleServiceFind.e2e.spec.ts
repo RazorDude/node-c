@@ -3214,6 +3214,70 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     // the range is inclusive and covers all of the items
     expect(responseBody.result.items).toEqual(adminLoginLogs);
   });
+  it('should find only the login logs that used MFA, and only the ones that did not, when an administrator filters the login history by MFA', async () => {
+    const expectedMfaItems: TestUserLoginLog[] = [];
+    const expectedNoMfaItems: TestUserLoginLog[] = [];
+    for (const item of adminLoginLogs) {
+      if (item.mfaUsed) {
+        expectedMfaItems.push(item);
+      } else {
+        expectedNoMfaItems.push(item);
+      }
+    }
+    const baseUrl = `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc`;
+    const headers = {
+      authorization: `Bearer ${adminAccessToken}`,
+      'content-type': 'application/json'
+    };
+    const mfaResponse = await fetch(`${baseUrl}&filters[mfaUsed]=true`, {
+      headers,
+      method: HttpMethod.GET
+    });
+    const noMfaResponse = await fetch(`${baseUrl}&filters[mfaUsed]=false`, {
+      headers,
+      method: HttpMethod.GET
+    });
+    expect(mfaResponse.status).toEqual(HttpStatus.OK);
+    expect((await mfaResponse.json()).result.items).toEqual(expectedMfaItems);
+    expect(noMfaResponse.status).toEqual(HttpStatus.OK);
+    expect((await noMfaResponse.json()).result.items).toEqual(
+      expectedNoMfaItems
+    );
+  });
+  it('should find only the login logs that took longer than a given number of seconds when an administrator filters the login history by duration', async () => {
+    let longestDurationInSeconds = adminLoginLogs[0].durationInSeconds;
+    let shortestDurationInSeconds = adminLoginLogs[0].durationInSeconds;
+    for (const item of adminLoginLogs) {
+      if (item.durationInSeconds > longestDurationInSeconds) {
+        longestDurationInSeconds = item.durationInSeconds;
+      }
+      if (item.durationInSeconds < shortestDurationInSeconds) {
+        shortestDurationInSeconds = item.durationInSeconds;
+      }
+    }
+    const minimumDurationInSeconds =
+      (longestDurationInSeconds + shortestDurationInSeconds) / 2;
+    const expectedItems: TestUserLoginLog[] = [];
+    for (const item of adminLoginLogs) {
+      if (item.durationInSeconds > minimumDurationInSeconds) {
+        expectedItems.push(item);
+      }
+    }
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
+        `filters[durationInSeconds][$gt]=${minimumDurationInSeconds}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(expectedItems.length).toBeGreaterThan(0);
+    expect((await response.json()).result.items).toEqual(expectedItems);
+  });
   it('should find login logs of the admin user (filters - $not operator inside a field, as a single value)', async () => {
     const excludedDatetime = adminLoginLogs[0].datetime;
     const expectedItems: TestUserLoginLog[] = [];

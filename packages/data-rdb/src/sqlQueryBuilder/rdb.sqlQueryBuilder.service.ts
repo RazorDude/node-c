@@ -22,6 +22,7 @@ import { RDBEntityManager } from '../repository/rdb.repository.js';
 
 import {
   BuildQueryOptions,
+  ColumnValueType,
   IncludeItems,
   InnerFiltersMode,
   ParseFilterItemOptions,
@@ -224,6 +225,37 @@ export class SQLQueryBuilderService {
     }
   }
 
+  // the requests send every value as a text, which not every database compares with its typed columns correctly
+  protected getColumnFilterValue(
+    value: unknown,
+    valueType: ColumnValueType | undefined
+  ): unknown {
+    if (!valueType) {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      const columnValues: unknown[] = [];
+      for (const item of value) {
+        columnValues.push(this.getColumnFilterValue(item, valueType));
+      }
+      return columnValues;
+    }
+    if (typeof value !== 'string') {
+      return value;
+    }
+    if (valueType === ColumnValueType.Boolean) {
+      return value === 'true' || value === 'false' ? value === 'true' : value;
+    }
+    if (valueType === ColumnValueType.Number) {
+      const numberValue = Number(value);
+      return value.trim() === '' || Number.isNaN(numberValue)
+        ? value
+        : numberValue;
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date;
+  }
+
   protected getContainsFilter(options: {
     entityName: string;
     fieldString: string;
@@ -308,7 +340,13 @@ export class SQLQueryBuilderService {
       options,
       parsedValueCount
     } = data;
-    const { currentDepth, fieldAlias, fieldAliases, maxDepth } = options;
+    const {
+      columnValueTypes,
+      currentDepth,
+      fieldAlias,
+      fieldAliases,
+      maxDepth
+    } = options;
     // relation keys keep their path, so that parseFilters resolves the relation and the column alias from it
     const actualFieldName =
       isGroup && !regExps.dot.test(key) ? fieldAliases[key] || key : key;
@@ -322,6 +360,7 @@ export class SQLQueryBuilderService {
     return {
       actualFieldName,
       parseOptions: {
+        columnValueTypes,
         currentDepth: currentDepth + 1,
         fieldAliases: isRelationKey
           ? fieldAliases
@@ -528,12 +567,13 @@ export class SQLQueryBuilderService {
   ): ParseFilterItemResult {
     const cqs = this.columnQuotesSymbol;
     const {
+      columnValueTypes,
       currentDepth,
       entityName,
       fieldAliases,
       fieldName,
       fieldUniqueIteration,
-      fieldValue,
+      fieldValue: optFieldValue,
       isNot,
       maxDepth,
       operator,
@@ -546,6 +586,10 @@ export class SQLQueryBuilderService {
     const fieldAlias = fieldAliases[fieldName] || fieldName;
     const actualFieldAlias =
       parameterNamesToFieldAliasesMap[fieldAlias] || fieldAlias;
+    const fieldValue = this.getColumnFilterValue(
+      optFieldValue,
+      columnValueTypes[actualFieldAlias]
+    );
     const noFilterResult = { fieldUniqueIteration, include: {} };
     // handle a direct new value
     if (fieldValue === null) {
@@ -582,6 +626,7 @@ export class SQLQueryBuilderService {
     // The parent operator is intentionally not passed here, since it's not relevant for the child query.
     if (typeof fieldValue === 'object' && !(fieldValue instanceof Date)) {
       const itemData = this.parseInnerFilters(fieldValue as GenericObject, {
+        columnValueTypes,
         currentDepth,
         entityName,
         fieldAlias: actualFieldAlias,
@@ -702,7 +747,13 @@ export class SQLQueryBuilderService {
     matchesNothing: boolean;
     where: { [fieldName: string]: ParsedFilter | undefined };
   } {
-    const { currentDepth = 0, isNot, maxDepth = 10, operator } = options;
+    const {
+      columnValueTypes = {},
+      currentDepth = 0,
+      isNot,
+      maxDepth = 10,
+      operator
+    } = options;
     const fieldAliases = options.fieldAliases || {};
     const parameterNamesToFieldAliasesMap =
       options.parameterNamesToFieldAliasesMap || {};
@@ -722,6 +773,7 @@ export class SQLQueryBuilderService {
         continue;
       }
       const itemData = this.parseFilterItem({
+        columnValueTypes,
         currentDepth,
         entityName,
         fieldAliases,

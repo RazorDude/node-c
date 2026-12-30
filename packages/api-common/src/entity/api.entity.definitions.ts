@@ -50,6 +50,7 @@ export interface DefaultDtos<Entity> {
 export interface ProcessNestedValidationsOptions {
   dto?: Type;
   dtoType: 'body' | 'query';
+  filtersDto?: Type;
   optionsOverridesByServiceDto: Type;
 }
 

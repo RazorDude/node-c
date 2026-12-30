@@ -10,7 +10,7 @@ npm run test
 npm run test:report-coverage # deletes the previous report, then writes a text + HTML report to coverage/report
 ```
 
-`npm run test:report-coverage` exits with an error when statements are below 99.15%, branches below 95.92%, functions below 99.56% or lines below 99.15%.
+`npm run test:report-coverage` exits with an error when statements are below 99.17%, branches below 96.04%, functions below 99.56% or lines below 99.17%.
 
 The config is [test/vitest.config.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.config.ts) and the setup is [test/vitest.globalSetup.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.globalSetup.ts).
 

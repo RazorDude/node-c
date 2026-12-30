@@ -68,7 +68,9 @@ export abstract class ClickHouseBaseQueryBuilder<
         } else if (typeof value === 'number') {
           paramType = Number.isInteger(value) ? 'Int64' : 'Float64';
         } else if (value instanceof Date) {
-          paramType = 'DateTime64(3)';
+          // ClickHouse doesn't convert a DateTime64 parameter to a DateTime column in an IN list, so whole seconds are sent as DateTime
+          paramType =
+            value.getUTCMilliseconds() === 0 ? 'DateTime' : 'DateTime64(3)';
         } else {
           throw new ApplicationError(
             `Method ${this.constructor.name}.where received an unsupported value type for parameter ${paramName}.`

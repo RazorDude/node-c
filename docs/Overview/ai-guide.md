@@ -18,7 +18,7 @@ Checklists for adding or changing controllers, domain services and API modules. 
 ## Adding a controller
 
 1. Extend `RESTAPIEntityController<Entity, DomainService>` and call `super(domainService, dtos, reflector, defaultRouteMethods?)`.
-2. Use `RESTAPIEntityController.getDefaultDtos<Entity>()`, or your own DTOs extending the `@node-c/api-common` ones.
+2. Use `RESTAPIEntityController.getDefaultDtos<Entity>()`, or your own DTOs extending the `@node-c/api-common` ones. A DTO only defines its properties, with their validation and transformation decorators, and has no methods, not even static ones. It never converts the filter values of the entity routes (`count`, `delete`, `find`, `findOne` and `update`), such as date texts, because the data layer converts them by the column types of its schema. In a DTO, only the transformers of `@node-c/api-common`, such as `dtoTransformBoolean` and `dtoTransformNumber`, convert values: the request's own options, and the input of a custom route whose data method runs its own query, so that the DTO can validate it.
 3. Restrict the routes with `defaultRouteMethods` - but remember that a route in that list is enabled even without a DTO, and then isn't validated.
 4. Set `@AccessControlContext('...')` from `@node-c/api-common` - it's the `resourceContext` permissions must use. Otherwise it's the class name.
 5. Export the controller from the API module's controllers index file.

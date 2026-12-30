@@ -50,6 +50,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
   let adminLoginLogs: TestUserLoginLog[] = [];
   let client: Redis;
   let clusterClient: Cluster;
+  let deletedCourseId = 0;
   let sentinelClient: Redis;
   let supportAccessToken = '';
   beforeAll(async () => {
@@ -378,6 +379,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const dataPreDeleteBody = await dataPreDelete.json();
     const preItems: TestCourse[] = dataPreDeleteBody.result.items;
     const courseToDelete = preItems[0];
+    deletedCourseId = courseToDelete.id;
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
@@ -425,6 +427,38 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
         })
       ]
     });
+  });
+  it('should return a count of 0 when an administrator deletes a course that another administrator has just deleted, and record the empty delete in the audit log', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { id: deletedCourseId },
+          returnOriginalItems: true
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect((await response.json()).result).toEqual({
+      count: 0,
+      originalItems: []
+    });
+    const auditLogs = await findCourseAuditLogs(
+      adminAccessToken,
+      String(deletedCourseId),
+      'delete'
+    );
+    expect(auditLogs).toHaveLength(2);
+    expect(auditLogs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ dataBefore: { count: 0, items: [] } })
+      ])
+    );
   });
   it('should find a deleted course only for the support user, whose permission is the only one that allows withDeleted', async () => {
     const courseIds = await findAllCourseIds(adminAccessToken, 'main');
@@ -489,6 +523,43 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       })
     );
     expect(pageResponse.body.result.items).toHaveLength(1);
+  });
+  it('should return only the deleted courses when the support user lists the courses that were deleted since a given moment', async () => {
+    const allCoursesResponse = await requestCourses<TestCourseListResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      supportAccessToken,
+      '?findAll=true&withDeleted=true&orderBy[id]=desc'
+    );
+    let from = '';
+    for (const course of allCoursesResponse.body.result.items) {
+      if (course.id === deletedCourseId) {
+        from = course.deletedAt || '';
+      }
+    }
+    const fromTime = new Date(from).getTime();
+    const expectedDeletedSinceIds: number[] = [];
+    for (const course of allCoursesResponse.body.result.items) {
+      if (
+        course.deletedAt &&
+        new Date(course.deletedAt).getTime() >= fromTime
+      ) {
+        expectedDeletedSinceIds.push(course.id);
+      }
+    }
+    const deletedSinceResponse =
+      await requestCourses<TestCourseListResponseBody>(
+        BASE_URL_COURSE_PLATFORM_DELEGATED,
+        supportAccessToken,
+        `?findAll=true&withDeleted=true&orderBy[id]=desc&filters[deletedAt][$gte]=${encodeURIComponent(from)}`
+      );
+    const deletedSinceIds: number[] = [];
+    for (const course of deletedSinceResponse.body.result.items) {
+      deletedSinceIds.push(course.id);
+    }
+    expect(deletedSinceResponse.status).toEqual(HttpStatus.OK);
+    expect(deletedSinceIds).toContain(deletedCourseId);
+    expect(deletedSinceIds.length).toBeGreaterThan(1);
+    expect(deletedSinceIds).toEqual(expectedDeletedSinceIds);
   });
   it('should throw an error when trying to delete courses in the DB without filters', async () => {
     const dataPreDelete = await fetch(

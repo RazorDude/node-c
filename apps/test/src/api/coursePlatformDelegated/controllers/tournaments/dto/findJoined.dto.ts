@@ -1,26 +1,15 @@
-import { FindDto, dtoTransformNumber } from '@node-c/api-common';
+import { FindDto, RewriteValidationOptions } from '@node-c/api-common';
 
-import { Transform, Type } from 'class-transformer';
-import { IsDefined, IsNumber, IsObject, ValidateNested } from 'class-validator';
+import { IsDefined } from 'class-validator';
 
-import { DomainCoursePlatformDelegatedTournamentsFindJoinedOptions } from '../../../../../domain/coursePlatformDelegated/services/tournaments/tournaments.definitions.js';
-
+@RewriteValidationOptions({ whitelist: false })
 export class APICoursePlatformDelegatedTournamentsFindJoinedFiltersDto {
   [fieldName: string]: unknown;
 
   @IsDefined()
-  @IsNumber()
-  @Transform(dtoTransformNumber)
-  userId: number;
+  userId: number | string;
 }
 
-export class APICoursePlatformDelegatedTournamentsFindJoinedDto
-  extends FindDto
-  implements DomainCoursePlatformDelegatedTournamentsFindJoinedOptions
-{
-  @IsDefined()
-  @IsObject()
-  @Type(() => APICoursePlatformDelegatedTournamentsFindJoinedFiltersDto)
-  @ValidateNested()
+export class APICoursePlatformDelegatedTournamentsFindJoinedDto extends FindDto {
   declare filters: APICoursePlatformDelegatedTournamentsFindJoinedFiltersDto;
 }

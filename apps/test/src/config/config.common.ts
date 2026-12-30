@@ -416,6 +416,7 @@ export const appConfigCommon: AppConfigCommon = {
           }
         },
         userTournamentsProgress: {
+          processFiltersAllowedFieldsEnabled: true,
           ttl: 2_592_000,
           validationSettings: {
             forbidUnknownValues: false,

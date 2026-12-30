@@ -102,6 +102,7 @@ export abstract class APIEntityBase<
 
   protected async processNestedValidations<
     InputData extends {
+      filters?: GenericObject;
       optionsOverridesByService?: GenericObject<BaseAdditionalServiceOptionsOverridesDto> | null;
     }
   >(
@@ -109,11 +110,18 @@ export abstract class APIEntityBase<
     options: ProcessNestedValidationsOptions
   ): Promise<InputData> {
     const { validationPipe } = this;
-    const { dto, dtoType, optionsOverridesByServiceDto } = options;
+    const { dto, dtoType, filtersDto, optionsOverridesByServiceDto } = options;
     const validatedData: InputData = await validationPipe.transform(data, {
       metatype: dto,
       type: dtoType
     });
+    // class-validator checks a nested DTO with the options of its parent, so the filters get a call of their own
+    if (filtersDto) {
+      validatedData.filters = await validationPipe.transform(
+        validatedData.filters,
+        { metatype: filtersDto, type: dtoType }
+      );
+    }
     const optionsOverridesByService = isGenericObject(data)
       ? data.optionsOverridesByService
       : undefined;

@@ -396,6 +396,65 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       dataPreCreateBody.result.items.length + 1
     );
   });
+  it('should return only the courses that were added since a given moment, and only the ones that were added between two moments', async () => {
+    const allCoursesResponse = await requestCourses<TestCourseListResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      '?findAll=true&orderBy[id]=desc'
+    );
+    const allCourses = allCoursesResponse.body.result.items;
+    let createdCourse = allCourses[0];
+    let firstCreatedAt = allCourses[0].createdAt || '';
+    for (const course of allCourses) {
+      if (course.name === 'Test create course') {
+        createdCourse = course;
+      }
+      if (new Date(course.createdAt || '') < new Date(firstCreatedAt)) {
+        firstCreatedAt = course.createdAt || '';
+      }
+    }
+    const from = createdCourse.createdAt || '';
+    const fromTime = new Date(from).getTime();
+    // the API returns milliseconds and the DB stores microseconds, so the end of a period is a full second
+    const toTime = (Math.floor(fromTime / 1000) + 1) * 1000;
+    const to = new Date(toTime).toISOString();
+    const expectedAddedSinceIds: number[] = [];
+    const expectedAddedBetweenIds: number[] = [];
+    for (const course of allCourses) {
+      const createdAtTime = new Date(course.createdAt || '').getTime();
+      if (createdAtTime >= fromTime) {
+        expectedAddedSinceIds.push(course.id);
+      }
+      if (createdAtTime <= toTime) {
+        expectedAddedBetweenIds.push(course.id);
+      }
+    }
+    const addedSinceResponse = await requestCourses<TestCourseListResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      `?findAll=true&orderBy[id]=desc&filters[createdAt][$gte]=${encodeURIComponent(from)}`
+    );
+    const addedBetweenResponse =
+      await requestCourses<TestCourseListResponseBody>(
+        BASE_URL_COURSE_PLATFORM_DELEGATED,
+        adminAccessToken,
+        `?findAll=true&orderBy[id]=desc&filters[createdAt][$between][]=${encodeURIComponent(firstCreatedAt)}&filters[createdAt][$between][]=${encodeURIComponent(to)}`
+      );
+    const addedSinceIds: number[] = [];
+    for (const course of addedSinceResponse.body.result.items) {
+      addedSinceIds.push(course.id);
+    }
+    const addedBetweenIds: number[] = [];
+    for (const course of addedBetweenResponse.body.result.items) {
+      addedBetweenIds.push(course.id);
+    }
+    expect(addedSinceResponse.status).toEqual(HttpStatus.OK);
+    expect(addedSinceIds).toContain(createdCourse.id);
+    expect(addedSinceIds).toEqual(expectedAddedSinceIds);
+    expect(addedBetweenResponse.status).toEqual(HttpStatus.OK);
+    expect(addedBetweenIds).toContain(createdCourse.id);
+    expect(addedBetweenIds).toEqual(expectedAddedBetweenIds);
+  });
   it('should save the lessons of the course created in the DB through the many-to-many relation', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[name]=Test%20create%20course&include[]=lessons`,
@@ -1676,6 +1735,31 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       more: false,
       totalCount: 0
     });
+  });
+  it('should find only the joined tournament that an administrator filters by, next to the user', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments/joined?filters[userId]=${userId}&filters[tournamentId]=${chessOpenTournamentId}`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const body: {
+      result: { items: TestTournament[]; totalCount: number };
+    } = await response.json();
+    expect(body.result.totalCount).toEqual(1);
+    expect(body.result.items).toEqual([
+      expect.objectContaining({ id: chessOpenTournamentId })
+    ]);
+  });
+  it('should return an error with status 400 when an administrator asks for the joined tournaments without a user', async () => {
+    const queries = ['', `?filters[tournamentId]=${chessOpenTournamentId}`];
+    for (const query of queries) {
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments/joined${query}`,
+        { headers: { authorization: `Bearer ${adminAccessToken}` } }
+      );
+      expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+      expect(await response.json()).not.toHaveProperty('result');
+    }
   });
   it('should throw an error when the nested object container path of a stored value has no single array to add the progress to', async () => {
     for (const invalidContainerCase of invalidContainerCases) {

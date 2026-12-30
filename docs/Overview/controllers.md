@@ -83,7 +83,7 @@ See [Query filters](../Data/query-filters.md) for the filter syntax.
 Extend the DTOs of `@node-c/api-common` (`BaseFindDto`, `FindDto`, `UpdateDto`, ...) and pass them in the controller's `dto` object. The same package exports these helpers:
 - `dtoTransformBoolean` / `dtoTransformNumber` - use with `@Transform(...)` so that `'true'` or `'10'` from a query string become real values.
 - `dtoTransformRecordToMap` - turns a record into a `Map`.
-- `@RewriteValidationOptions({ whitelist: false, ... })` on a DTO class - changes the validation options for that class only. The controller validates with an `UpdatableValidationPipe` that reads it.
+- `@RewriteValidationOptions({ whitelist: false, ... })` on a DTO class - changes the validation options for that class only. The controller validates with an `UpdatableValidationPipe` that reads it. The pipe reads it only from the class that it validates, and class-validator checks the nested DTOs of that class with the same options. A route whose filters need their own options passes their DTO as the `filtersDto` of `processNestedValidations`, which validates the filters in a separate call.
 
 The controller is built on the [HTTP API module](../Fundamentals/http-module.md) - see that page for the middlewares, interceptors and error handling around it.
 

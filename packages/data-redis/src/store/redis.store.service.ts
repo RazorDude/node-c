@@ -590,6 +590,7 @@ export class RedisStoreService {
               )
             );
     const lastNodeIndex = scanClients.length - 1;
+    const handles: string[] = [];
     const values: ScanValue[] = [];
     let cursor = 0;
     let nodeIndex = 0;
@@ -606,6 +607,7 @@ export class RedisStoreService {
             handle
           });
           cursor = stepData.cursor;
+          handles.push(...stepData.handles);
           values.push(...stepData.values);
         } while (cursor !== 0);
       }
@@ -623,6 +625,7 @@ export class RedisStoreService {
         getValues,
         handle
       });
+      handles.push(...stepData.handles);
       values.push(...stepData.values);
       // a returned cursor of 0 means the end of the scan of all nodes, not only of the current one
       while (stepData.cursor === 0 && nodeIndex < lastNodeIndex) {
@@ -634,6 +637,7 @@ export class RedisStoreService {
           getValues,
           handle
         });
+        handles.push(...stepData.handles);
         values.push(...stepData.values);
       }
       cursor = stepData.cursor;
@@ -641,7 +645,9 @@ export class RedisStoreService {
     return {
       cursor,
       nodeIndex,
-      values: this.parseScanValues(values, parseToJSON) as Values
+      values: (getValues
+        ? this.parseScanValues(values, parseToJSON)
+        : handles) as Values
     };
   }
 
@@ -651,9 +657,10 @@ export class RedisStoreService {
     cursor: number;
     getValues: boolean;
     handle: string;
-  }): Promise<{ cursor: number; values: ScanValue[] }> {
+  }): Promise<{ cursor: number; handles: string[]; values: ScanValue[] }> {
     const { storeKey, useHashmap } = this;
     const { client, count, cursor, getValues, handle } = options;
+    const handles: string[] = [];
     if (useHashmap) {
       const [newCursor, fieldsAndValues] =
         typeof count === 'undefined'
@@ -666,9 +673,16 @@ export class RedisStoreService {
               'COUNT',
               count
             );
+      const hashValues = this.getHashFieldsAndValues(fieldsAndValues);
+      if (!getValues) {
+        for (const hashValue of hashValues) {
+          handles.push(hashValue.field);
+        }
+      }
       return {
         cursor: Number.parseInt(newCursor, 10),
-        values: getValues ? this.getHashFieldsAndValues(fieldsAndValues) : []
+        handles,
+        values: getValues ? hashValues : []
       };
     }
     const pattern = this.getFullKey(handle);
@@ -676,8 +690,15 @@ export class RedisStoreService {
       typeof count === 'undefined'
         ? await client.scan(cursor, 'MATCH', pattern)
         : await client.scan(cursor, 'MATCH', pattern, 'COUNT', count);
+    if (!getValues) {
+      const keyPrefixLength = this.getFullKey('').length;
+      for (const key of newKeys) {
+        handles.push(key.slice(keyPrefixLength));
+      }
+    }
     return {
       cursor: Number.parseInt(newCursor, 10),
+      handles,
       values: getValues ? await this.getValuesForKeys(newKeys) : []
     };
   }

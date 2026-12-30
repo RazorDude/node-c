@@ -8,7 +8,12 @@ export interface RDBEntitySchema {
   options: {
     columns: {
       [columnName: string]:
-        | { deleteDate?: boolean; name?: string; primary?: boolean }
+        | {
+            deleteDate?: boolean;
+            name?: string;
+            primary?: boolean;
+            type?: unknown;
+          }
         | undefined;
     };
     name: string;

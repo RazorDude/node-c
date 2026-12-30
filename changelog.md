@@ -8,7 +8,7 @@
     - `@node-c/data-redis`: `RedisEntityService(repository)`, `RedisEntityRepositoryService(schema, store)` and `RedisStoreService(client)`.
     - `@node-c/api-rest`: `RESTAPIEntityController(domainEntityService, dtos, reflector, defaultRouteMethods?)`.
     - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
-  - The coverage thresholds are 99.15% (statements), 95.92% (branches), 99.56% (functions) and 99.15% (lines).
+  - The coverage thresholds are 99.17% (statements), 96.04% (branches), 99.56% (functions) and 99.17% (lines).
   - Moved the TODO comments to `tmp/todo.md`.
 - `apps/first-steps`
   - Uses Express 5, and the entity schema is now `DataDBTaskEntitySchema`.
@@ -33,6 +33,7 @@
 - `packages/api-common`
   - New package with the API code that the HTTP and REST packages share: the DTOs, `UpdatableValidationPipe`, the DTO transformers, `APIEntityBase`, the access control and the new `APIAuthorizationService`.
   - Fixed `UpdatableValidationPipe`, which let concurrent requests share their options. Its options default to `{ whitelist: true }`.
+  - `processNestedValidations` takes an optional `filtersDto`, and validates the `filters` with it in a separate call, with the validation options of that DTO.
   - BREAKING: The values of `APIEntityDtos` are DTO classes, `dtoTransformBoolean` returns `undefined` for a missing value, and `DeleteDto` and `UpdateDto` require `filters`.
 - `packages/api-http`
   - BREAKING: Uses Express 5, which leaves `req.body` undefined for a request without a body.

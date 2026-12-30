@@ -295,9 +295,6 @@ export class RedisEntityRepositoryService<Entity> {
     );
     const primaryKeyFiltersToForceCheck: GenericObject<boolean> = {};
     const storeEntityKeys: string[] = [];
-    const withValues = Boolean(
-      typeof optWithValues === 'undefined' || optWithValues === true
-    );
     let hasNonPrimaryKeyFilters = false;
     let primaryKeyFiltersCount = 0;
     if (filters && Object.keys(filters).length > 0) {
@@ -374,6 +371,12 @@ export class RedisEntityRepositoryService<Entity> {
           'Either filters or findAll is required when calling the find method.'
       );
     }
+    // the values are still read when the filters, the arrays or the nested containers need them
+    const withValues =
+      optWithValues !== false ||
+      hasNonPrimaryKeyFilters ||
+      Boolean(schema.isArray) ||
+      Boolean(schema.nestedObjectContainerPath);
     const context: EntityRepositoryFindContext = {
       filters,
       hasNonPrimaryKeyFilters,

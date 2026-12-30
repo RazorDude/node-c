@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import {
   DomainEntityService,
+  DomainFindOptions,
   DomainFindPrivateOptions,
   DomainFindResult
 } from '@node-c/core';
@@ -9,8 +10,6 @@ import {
 import { DataCacheHashmapUserTournamentsProgressEntityService } from '../../../../data/cacheHashmap/entities/userTournamentsProgress/userTournamentsProgress.service.js';
 import { DataDBPostgresTournament } from '../../../../data/dbPostgres/entities/tournaments/tournaments.entity.js';
 import { DataDBPostgresTournamentsService } from '../../../../data/dbPostgres/entities/tournaments/tournaments.service.js';
-
-import { DomainCoursePlatformDelegatedTournamentsFindJoinedOptions } from './tournaments.definitions.js';
 
 @Injectable()
 export class DomainCoursePlatformDelegatedTournamentsService extends DomainEntityService<
@@ -25,7 +24,7 @@ export class DomainCoursePlatformDelegatedTournamentsService extends DomainEntit
   }
 
   async findJoined(
-    options: DomainCoursePlatformDelegatedTournamentsFindJoinedOptions,
+    options: DomainFindOptions,
     privateOptions?: DomainFindPrivateOptions
   ): Promise<DomainFindResult<DataDBPostgresTournament>> {
     const { filters, ...findOptions } = options;

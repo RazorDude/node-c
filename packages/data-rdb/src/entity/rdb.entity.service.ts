@@ -21,6 +21,7 @@ import {
   RDBRepository
 } from '../repository/rdb.repository.js';
 import {
+  ColumnValueType,
   IncludeItems,
   ParsedFilter
 } from '../sqlQueryBuilder/rdb.sqlQueryBuilder.definitions.js';
@@ -52,9 +53,37 @@ export abstract class RDBEntityService<
   Entity extends GenericObject<unknown>,
   Data extends DataDefaultData<Entity> = DataDefaultData<Entity>
 > extends DataEntityService<Entity> {
+  // bigint is left out, because a JavaScript number loses the precision of its large values
+  protected static readonly valueTypesByColumnType: Record<
+    string,
+    ColumnValueType | undefined
+  > = {
+    bool: ColumnValueType.Boolean,
+    boolean: ColumnValueType.Boolean,
+    date: ColumnValueType.Date,
+    datetime: ColumnValueType.Date,
+    datetime2: ColumnValueType.Date,
+    decimal: ColumnValueType.Number,
+    double: ColumnValueType.Number,
+    'double precision': ColumnValueType.Number,
+    float: ColumnValueType.Number,
+    int: ColumnValueType.Number,
+    integer: ColumnValueType.Number,
+    mediumint: ColumnValueType.Number,
+    numeric: ColumnValueType.Number,
+    real: ColumnValueType.Number,
+    smalldatetime: ColumnValueType.Date,
+    smallint: ColumnValueType.Number,
+    timestamp: ColumnValueType.Date,
+    'timestamp with time zone': ColumnValueType.Date,
+    'timestamp without time zone': ColumnValueType.Date,
+    timestamptz: ColumnValueType.Date,
+    tinyint: ColumnValueType.Number
+  };
   protected _fieldAliases?: Record<string, string>;
   protected columnAliases: Record<string, string>;
   protected columNames: string[];
+  protected columnValueTypes: Record<string, ColumnValueType | undefined>;
   protected deletedColumnName?: string;
   @Inject(Constants.RDB_ENTITY_MANAGER)
   protected entityManager: RDBEntityManager;
@@ -100,9 +129,14 @@ export abstract class RDBEntityService<
     let deletedColumnName: string | undefined;
     this.columnAliases = {};
     this.columNames = [];
+    this.columnValueTypes = {};
     for (const columnName in columns) {
-      const { deleteDate, name, primary } = columns[columnName] || {};
+      const { deleteDate, name, primary, type } = columns[columnName] || {};
       this.columNames.push(columnName);
+      this.columnValueTypes[name || columnName] =
+        typeof type === 'string'
+          ? RDBEntityService.valueTypesByColumnType[type.toLowerCase()]
+          : undefined;
       if (!deletedColumnName && deleteDate) {
         deletedColumnName = columnName;
       }
@@ -264,6 +298,7 @@ export abstract class RDBEntityService<
       matchesNothing,
       where
     } = this.qb.parseFilters(entityName, parsedFilters, {
+      columnValueTypes: this.columnValueTypes,
       fieldAliases: this.fieldAliases
     });
     const include = this.qb.parseRelations(
@@ -370,6 +405,7 @@ export abstract class RDBEntityService<
       matchesNothing,
       where: parsedWhere
     } = this.qb.parseFilters(tableName, parsedFilters, {
+      columnValueTypes: this.columnValueTypes,
       fieldAliases: this.fieldAliases
     });
     if (!matchesNothing && Object.keys(parsedWhere).length === 0) {
@@ -879,6 +915,7 @@ export abstract class RDBEntityService<
       matchesNothing,
       where
     } = this.qb.parseFilters(entityName, filters, {
+      columnValueTypes: this.columnValueTypes,
       fieldAliases: this.fieldAliases,
       operator: data.selectOperator
     });
@@ -916,7 +953,10 @@ export abstract class RDBEntityService<
     const { include, matchesNothing, where } = this.qb.parseFilters(
       this.repository.metadata.tableName,
       processedFilters,
-      { fieldAliases: this.fieldAliases }
+      {
+        columnValueTypes: this.columnValueTypes,
+        fieldAliases: this.fieldAliases
+      }
     );
     const includeParsedForFind: string[] = [];
     for (const includeKey in include) {

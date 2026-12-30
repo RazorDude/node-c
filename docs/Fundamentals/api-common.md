@@ -23,7 +23,7 @@
 
 - `allDefaultMethods` is a static list of the methods that a class can enable. It holds all six methods in `APIEntityBase`, and the REST controllers use it unchanged.
 - `getEnabledMethods(dto, defaultMethods)` is a static method that returns the enabled methods. When `defaultMethods` isn't empty, it returns that list. Otherwise it returns the keys of the DTO object that are in `allDefaultMethods`. It is static, because the classes with DTOs call it before they call `super()`.
-- `processNestedValidations(data, options)` validates the data with its DTO, and then validates each entry of `optionsOverridesByService` with the options DTO of the method. It uses the `validationPipe` property, which the classes with DTOs create in their constructors.
+- `processNestedValidations(data, options)` validates the data with its DTO, and then validates each entry of `optionsOverridesByService` with the options DTO of the method. When the options have a `filtersDto`, it also validates the `filters` of the data with that DTO, in a separate call, so that the `@RewriteValidationOptions` of that DTO apply to the filters. A missing `filters` is validated as an empty object, so a required filter in that DTO makes the filters required. It uses the `validationPipe` property, which the classes with DTOs create in their constructors.
 - `getDefaultDtos<Entity>()` returns the default DTO of every method. Subclasses inherit it, so `RESTAPIEntityController.getDefaultDtos<Entity>()` works too.
 - The constructor stores the `defaultMethods` that the subclass passes as the enabled methods.
 
