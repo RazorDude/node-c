@@ -29,7 +29,7 @@ Operators:
 Rules:
 - Arrays of primitive values (and dates) are treated as `IN`. Arrays with complex values are combined with `OR`.
 - `null` is allowed as a direct value (`IS NULL`), but **not inside a simple array** (`cannot contain null values`).
-- Array items that are `undefined` are skipped, and a simple array with no values left is ignored.
+- Array items that are `undefined` are skipped. A simple array with no values left matches nothing, also under `$not`. The method then skips the query and returns an empty result: a count of 0, no items, or `null` from findOne. Inside an `$or`, such a branch is left out, and the `$or` matches nothing only when all of its branches match nothing.
 - Filters can be nested at most 10 levels deep (`Max depth of 10 exceeded`). Through the REST query string, `qs` limits this further to 5.
 - Filters, `orderBy` and `select` on `relation.field` join the relation automatically, but the relation must also be in `include`, otherwise the request fails with `Forbidden include item`.
 

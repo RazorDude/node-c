@@ -90,7 +90,8 @@ export class ClickHouseSelectQueryBuilder<
         `${this.addDeletedToWhereClause()} ${orderByClause} ${limitClause} ${offsetClause}`,
       this.queryParams
     );
-    return Number.parseInt(result.data[0]?.['count()'], 10);
+    const count = Number.parseInt(result.data[0]?.['count()'], 10);
+    return Number.isNaN(count) ? 0 : count;
   }
 
   async getMany(): Promise<Entity[]> {

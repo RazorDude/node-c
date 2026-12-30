@@ -73,7 +73,7 @@ export class DomainCoursePlatformDelegatedUserTournamentsProgressService extends
   async count(
     options: CountOptions,
     privateOptions?: CountPrivateOptions & DomainBasePrivateOptions
-  ): Promise<DomainBaseResult<number | undefined>> {
+  ): Promise<DomainBaseResult<number>> {
     return {
       result: await this.dataEntityService.count(options, privateOptions)
     };

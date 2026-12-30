@@ -13,6 +13,7 @@ import {
   TestCourseWithCourseType,
   TestEntityAuditLog,
   TestTokenType,
+  TestTournament,
   TestUserLoginLog,
   TestUserLoginStatistics,
   TestUserTournamentProgress,
@@ -215,7 +216,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
       expect(responseBody).not.toHaveProperty('result');
     }
   });
-  it('should let user 0 join tournaments, change their progress, count the ones in progress with or without their own userId and leave them, and throw a forbidden error for the count of another user', async () => {
+  it('should let user 0 join tournaments, find the ones they joined, change their progress, count the ones in progress with or without their own userId and leave them, and throw a forbidden error for the joined tournaments and the count of another user', async () => {
     const chessOpenTournamentId = await findTournamentId(
       user0AccessToken,
       'Chess Open'
@@ -238,6 +239,17 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
       method: HttpMethod.POST,
       path: '/bulk'
     });
+    const headers = { authorization: `Bearer ${user0AccessToken}` };
+    const joinedResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments/joined`,
+      { headers }
+    );
+    const joinedBody: { result: { items: TestTournament[] } } =
+      await joinedResponse.json();
+    const otherUserJoinedResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments/joined?filters[userId]=${adminUserId}`,
+      { headers }
+    );
     const updateResponse = await requestUserTournamentsProgress<{
       result: { count: number };
     }>(user0AccessToken, {
@@ -296,6 +308,15 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
         userId: user0Id
       }
     ]);
+    expect(joinedResponse.status).toEqual(HttpStatus.OK);
+    expect(joinedBody.result.items).toHaveLength(2);
+    expect(joinedBody.result.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: chessOpenTournamentId }),
+        expect.objectContaining({ id: goMastersTournamentId })
+      ])
+    );
+    expect(otherUserJoinedResponse.status).toEqual(HttpStatus.FORBIDDEN);
     expect(updateResponse.status).toEqual(HttpStatus.OK);
     expect(updateResponse.body.result.count).toEqual(1);
     expect(countResponse.status).toEqual(HttpStatus.OK);

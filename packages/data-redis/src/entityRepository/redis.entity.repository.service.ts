@@ -49,7 +49,6 @@ const DEFAULT_PER_PAGE_COUNT = 100;
 export class RedisEntityRepositoryService<Entity> {
   protected _columnNames: string[];
   protected _creationDateColumns: string[];
-  protected _innerPrimaryKeys: string[];
   protected _innerPrimaryKeysMap: GenericObject<boolean>;
   protected _primaryKeys: string[];
   protected _primaryKeysMap: GenericObject<boolean>;
@@ -76,9 +75,6 @@ export class RedisEntityRepositoryService<Entity> {
   public get columnNames(): string[] {
     return this._columnNames;
   }
-  public get dataModuleName(): string {
-    return this._dataModuleName;
-  }
   protected get defaultTTL(): number | undefined {
     const { defaultTTL, settingsPerEntity } = this.configProvider.config.data[
       this._dataModuleName
@@ -87,9 +83,6 @@ export class RedisEntityRepositoryService<Entity> {
   }
   public get entityName(): string {
     return this.schema.name;
-  }
-  public get innerPrimaryKeys(): string[] {
-    return this._innerPrimaryKeys;
   }
   public get innerPrimaryKeysMap(): GenericObject<boolean> {
     return this._innerPrimaryKeysMap;
@@ -166,7 +159,6 @@ export class RedisEntityRepositoryService<Entity> {
     }
     this._columnNames = columnNames;
     this._creationDateColumns = creationDateColumns;
-    this._innerPrimaryKeys = innerPrimaryKeys;
     this._innerPrimaryKeysMap = innerPrimaryKeysMap;
     this._primaryKeys = primaryKeys.sort(
       (columnName0, columnName1) =>
@@ -340,27 +332,25 @@ export class RedisEntityRepositoryService<Entity> {
             }
             finalValues.push(valueItem);
           });
-          if (finalValues.length > 0) {
-            if (individualSearchEnabled) {
-              if (storeEntityKeys.length <= 1) {
-                const baseStoreEntityKey = storeEntityKeys[0] || '';
-                primaryKeyFiltersCount++;
-                finalValues.forEach((finalValue, finalValueIndex) => {
-                  const fullFinalValue = `${baseStoreEntityKey}${storeDelimiter}${finalValue}`;
-                  if (typeof storeEntityKeys[finalValueIndex] === 'undefined') {
-                    storeEntityKeys.push(fullFinalValue);
-                    return;
-                  }
-                  storeEntityKeys[finalValueIndex] = fullFinalValue;
-                });
-                return;
-              }
-            } else {
-              hasNonPrimaryKeyFilters = true;
-              primaryKeyFiltersToForceCheck[field] = true;
-              storeEntityKeys[0] += `${storeDelimiter}*`;
+          if (finalValues.length > 0 && individualSearchEnabled) {
+            if (storeEntityKeys.length <= 1) {
+              const baseStoreEntityKey = storeEntityKeys[0] || '';
+              primaryKeyFiltersCount++;
+              finalValues.forEach((finalValue, finalValueIndex) => {
+                const fullFinalValue = `${baseStoreEntityKey}${storeDelimiter}${finalValue}`;
+                if (typeof storeEntityKeys[finalValueIndex] === 'undefined') {
+                  storeEntityKeys.push(fullFinalValue);
+                  return;
+                }
+                storeEntityKeys[finalValueIndex] = fullFinalValue;
+              });
               return;
             }
+          } else {
+            hasNonPrimaryKeyFilters = true;
+            primaryKeyFiltersToForceCheck[field] = true;
+            storeEntityKeys[0] += `${storeDelimiter}*`;
+            return;
           }
         }
         if (requirePrimaryKeys) {

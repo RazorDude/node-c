@@ -1,11 +1,15 @@
-import { Controller, Injectable } from '@nestjs/common';
+import { Controller, Get, Injectable, Query, Req } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
 import { APIEntityMethod, AccessControlContext } from '@node-c/api-common';
+import { type RequestWithLocals } from '@node-c/api-http';
 import { RESTAPIEntityController } from '@node-c/api-rest';
+import { DomainFindResult } from '@node-c/core';
 
 import { DataDBPostgresTournament } from '../../../../data/dbPostgres/entities/tournaments/tournaments.entity.js';
 import { DomainCoursePlatformDelegatedTournamentsService } from '../../../../domain/coursePlatformDelegated/services/tournaments/tournaments.service.js';
+
+import { APICoursePlatformDelegatedTournamentsFindJoinedDto } from './dto/findJoined.dto.js';
 
 @AccessControlContext('CoursePlatformTournamentsEntityController')
 @Injectable()
@@ -29,6 +33,17 @@ export class APICoursePlatformDelegatedTournamentsEntityController extends RESTA
         APIEntityMethod.FindOne,
         APIEntityMethod.Update
       ]
+    );
+  }
+
+  @Get('joined')
+  async findJoined(
+    @Query() query: APICoursePlatformDelegatedTournamentsFindJoinedDto,
+    @Req() req: RequestWithLocals<unknown>
+  ): Promise<DomainFindResult<DataDBPostgresTournament>> {
+    return await this.domainEntityService.findJoined(
+      query,
+      this.getPrivateOptions(req)
     );
   }
 }

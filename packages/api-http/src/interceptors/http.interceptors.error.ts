@@ -12,8 +12,6 @@ import { ApplicationError, LoggerService } from '@node-c/core';
 import { Observable } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
-import { ServerError } from '../common/definitions/common.errors.js';
-
 @Injectable()
 export class HTTPErrorInterceptor implements NestInterceptor {
   @Inject(LoggerService)
@@ -25,7 +23,7 @@ export class HTTPErrorInterceptor implements NestInterceptor {
         this.logger.error(error);
         let message: string | string[] = 'An error has occurred.';
         let status = 500;
-        if (error instanceof ApplicationError || error instanceof ServerError) {
+        if (error instanceof ApplicationError) {
           if (error.message) {
             message = error.message;
           }

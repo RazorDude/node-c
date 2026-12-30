@@ -1645,6 +1645,38 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       null
     );
   });
+  it('should find the tournaments that a user joined, and no tournaments for a user who joined none', async () => {
+    const headers = { authorization: `Bearer ${adminAccessToken}` };
+    const joinedResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments/joined?filters[userId]=${userId}`,
+      { headers }
+    );
+    expect(joinedResponse.status).toEqual(HttpStatus.OK);
+    const joinedBody: {
+      result: { items: TestTournament[]; totalCount: number };
+    } = await joinedResponse.json();
+    expect(joinedBody.result.totalCount).toEqual(2);
+    expect(joinedBody.result.items).toHaveLength(2);
+    expect(joinedBody.result.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: chessOpenTournamentId }),
+        expect.objectContaining({ id: goMastersTournamentId })
+      ])
+    );
+    const noneJoinedResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments/joined?filters[userId]=${newUserId}`,
+      { headers }
+    );
+    expect(noneJoinedResponse.status).toEqual(HttpStatus.OK);
+    const noneJoinedBody: {
+      result: { items: TestTournament[]; more: boolean; totalCount: number };
+    } = await noneJoinedResponse.json();
+    expect(noneJoinedBody.result).toMatchObject({
+      items: [],
+      more: false,
+      totalCount: 0
+    });
+  });
   it('should throw an error when the nested object container path of a stored value has no single array to add the progress to', async () => {
     for (const invalidContainerCase of invalidContainerCases) {
       const { error, storedValue } = invalidContainerCase;

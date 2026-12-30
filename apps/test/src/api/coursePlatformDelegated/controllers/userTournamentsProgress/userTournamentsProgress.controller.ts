@@ -44,7 +44,7 @@ export class APICoursePlatformDelegatedUserTournamentsProgressEntityController e
   async count(
     @Query() query: APICoursePlatformDelegatedUserTournamentsProgressCountDto,
     @Req() req: RequestWithLocals<unknown>
-  ): Promise<DomainBaseResult<number | undefined>> {
+  ): Promise<DomainBaseResult<number>> {
     return await this.domainEntityService.count(
       query,
       this.getPrivateOptions(req)

@@ -55,6 +55,7 @@ export interface ParseFilterItemOptions {
 export interface ParseFilterItemResult {
   fieldUniqueIteration: number;
   include: IncludeItems;
+  matchesNothing?: boolean;
   parsedFilter?: ParsedFilter;
 }
 

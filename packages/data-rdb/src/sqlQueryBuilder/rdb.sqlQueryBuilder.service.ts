@@ -569,7 +569,7 @@ export class SQLQueryBuilderService {
     const arrayParamNameBase = `${entityName}___${actualFieldAlias}_${fieldUniqueIteration}`;
     const arrayData = this.parseArrayOfFilters(fieldValue, arrayParamNameBase);
     if (arrayData.isArray && arrayData.isSimple && !arrayData.paramsCount) {
-      return noFilterResult;
+      return { ...noFilterResult, matchesNothing: true };
     }
     if (arrayData.isSimple) {
       return {
@@ -599,6 +599,9 @@ export class SQLQueryBuilderService {
         isNot,
         maxDepth
       });
+      if (itemData.matchesNothing) {
+        return { ...noFilterResult, matchesNothing: true };
+      }
       if (
         itemData.parsedFilter.query === '' ||
         itemData.parsedFilter.query === '()'
@@ -704,6 +707,7 @@ export class SQLQueryBuilderService {
   ): {
     fieldUniqueIteration: number;
     include: IncludeItems;
+    matchesNothing: boolean;
     where: { [fieldName: string]: ParsedFilter | undefined };
   } {
     const { currentDepth = 0, isNot, maxDepth = 10, operator } = options;
@@ -713,6 +717,7 @@ export class SQLQueryBuilderService {
     const where: { [fieldName: string]: ParsedFilter | undefined } = {};
     let fieldUniqueIteration = Number(options.fieldUniqueIteration ?? -1);
     let include: IncludeItems = {};
+    let matchesNothing = false;
     if (currentDepth > maxDepth) {
       throw new ApplicationError(
         `[SQLQueryBuilderService][${entityName}]: Max depth of ${maxDepth} exceeded.`
@@ -736,13 +741,16 @@ export class SQLQueryBuilderService {
         operator,
         parameterNamesToFieldAliasesMap
       });
+      if (itemData.matchesNothing) {
+        matchesNothing = true;
+      }
       if (itemData.parsedFilter) {
         where[fieldName] = itemData.parsedFilter;
       }
       include = { ...include, ...itemData.include };
       fieldUniqueIteration = itemData.fieldUniqueIteration;
     }
-    return { fieldUniqueIteration, include, where };
+    return { fieldUniqueIteration, include, matchesNothing, where };
   }
 
   protected parseInnerFilters(
@@ -750,8 +758,9 @@ export class SQLQueryBuilderService {
     options: ParseInnerFiltersOptions
   ): {
     fieldUniqueIteration: number;
-    parsedFilter: ParsedFilter;
     include: IncludeItems;
+    matchesNothing: boolean;
+    parsedFilter: ParsedFilter;
   } {
     const { entityName, fieldName } = options;
     const mode = this.getInnerFiltersMode(
@@ -762,6 +771,7 @@ export class SQLQueryBuilderService {
     );
     const parsedFilterItem = { params: {}, query: '' };
     let fieldUniqueIteration = Number(options.fieldUniqueIteration);
+    let itemsThatMatchNothingCount = 0;
     let parsedValueCount = 0;
     let include = {};
     for (const key in filtersObject) {
@@ -784,6 +794,10 @@ export class SQLQueryBuilderService {
         { [actualFieldName]: filtersObject[key] },
         parseOptions
       );
+      if (itemData.matchesNothing) {
+        itemsThatMatchNothingCount++;
+        continue;
+      }
       const fieldWhereData = itemData.where[actualFieldName];
       if (!fieldWhereData) {
         continue;
@@ -803,8 +817,11 @@ export class SQLQueryBuilderService {
     }
     return {
       fieldUniqueIteration,
-      parsedFilter: parsedFilterItem,
-      include
+      include,
+      matchesNothing: mode.isOr
+        ? itemsThatMatchNothingCount > 0 && parsedValueCount === 0
+        : itemsThatMatchNothingCount > 0,
+      parsedFilter: parsedFilterItem
     };
   }
 
@@ -891,6 +908,7 @@ export class SQLQueryBuilderService {
     return {
       fieldUniqueIteration: itemData.fieldUniqueIteration + 1,
       include: { ...include, ...itemData.include },
+      matchesNothing: itemData.matchesNothing,
       parsedFilter: itemData.where[actualFieldName]
     };
   }

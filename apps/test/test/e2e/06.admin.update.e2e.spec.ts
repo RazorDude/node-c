@@ -1775,26 +1775,22 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(responseBody.result.items[0].categoryId).not.toBeNull();
     expect(responseBody.result.items[0].name).toEqual(newName);
   });
-  it('should update courses in the DB - filter by id + values that are ignored (an empty array, an empty $or and an empty object)', async () => {
+  it('should update courses in the DB - filter by id + an empty object, which is ignored - and update none when an empty list or an $or with an empty list is added to the filters', async () => {
     const newName = 'Test update course with ignored filters';
+    const headers = {
+      authorization: `Bearer ${adminAccessToken}`,
+      'content-type': 'application/json'
+    };
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
       {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
+        headers,
         body: JSON.stringify({
           data: {
             name: newName
           },
-          // the id filter must stay - without it, the ignored filters would leave the query without conditions
-          filters: {
-            categoryId: {},
-            courseTypeId: [],
-            id: 1,
-            name: { $or: [] }
-          },
+          // the id filter must stay - without it, the ignored filter would leave the query without conditions
+          filters: { categoryId: {}, id: 1 },
           returnData: true
         }),
         method: HttpMethod.PATCH.toUpperCase()
@@ -1806,6 +1802,29 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     expect(responseBody.result.items).toHaveLength(1);
     expect(responseBody.result.items[0].id).toEqual(1);
     expect(responseBody.result.items[0].name).toEqual(newName);
+    const filtersThatMatchNothing = [
+      { courseTypeId: [], id: 1 },
+      { id: 1, name: { $or: [] } }
+    ];
+    for (const filters of filtersThatMatchNothing) {
+      const emptyListResponse = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
+        {
+          headers,
+          body: JSON.stringify({
+            data: { name: 'Test update course that matches nothing' },
+            filters,
+            returnData: true
+          }),
+          method: HttpMethod.PATCH.toUpperCase()
+        }
+      );
+      expect(emptyListResponse.status).toEqual(HttpStatus.OK);
+      const emptyListBody = await emptyListResponse.json();
+      expect(emptyListBody.result).toEqual({ count: 0, items: [] });
+    }
+    const course = await findCourse(adminAccessToken, 'main', 1);
+    expect(course?.name).toEqual(newName);
   });
   it('should update a course in the hashmap cache - filter by id - and return updated data if specified', async () => {
     const response = await fetch(
@@ -2849,5 +2868,61 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     const findOneBody: { result: TestTournament } =
       await findOneResponse.json();
     expect(findOneBody.result.categories).toEqual(['go', 'online']);
+  });
+  it('should update no tournaments in the Postgres DB when a filter is an empty list, and only the tournaments of the other branches of an $or that has an empty list', async () => {
+    const goMastersTournamentId = await findTournamentId(
+      adminAccessToken,
+      'Go Masters'
+    );
+    const headers = {
+      authorization: `Bearer ${adminAccessToken}`,
+      'content-type': 'application/json'
+    };
+    const emptyListResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
+      {
+        body: JSON.stringify({
+          data: { categories: ['unmatched'] },
+          filters: { id: [] }
+        }),
+        headers,
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(emptyListResponse.status).toEqual(HttpStatus.OK);
+    const emptyListBody = await emptyListResponse.json();
+    expect(emptyListBody.result.count).toEqual(0);
+    const orResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
+      {
+        body: JSON.stringify({
+          data: { categories: ['go', 'online', 'board'] },
+          filters: { $or: [{ id: [] }, { id: goMastersTournamentId }] }
+        }),
+        headers,
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    expect(orResponse.status).toEqual(HttpStatus.OK);
+    const orBody = await orResponse.json();
+    expect(orBody.result.count).toEqual(1);
+    const findResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments?findAll=true`,
+      { headers }
+    );
+    expect(findResponse.status).toEqual(HttpStatus.OK);
+    const findBody: { result: { items: TestTournament[] } } =
+      await findResponse.json();
+    expect(findBody.result.items.length).toBeGreaterThan(1);
+    for (const tournament of findBody.result.items) {
+      expect(tournament.categories).not.toContain('unmatched');
+    }
+    const findOneResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments/item/${goMastersTournamentId}`,
+      { headers }
+    );
+    const findOneBody: { result: TestTournament } =
+      await findOneResponse.json();
+    expect(findOneBody.result.categories).toEqual(['go', 'online', 'board']);
   });
 });

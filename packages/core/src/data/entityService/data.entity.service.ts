@@ -53,7 +53,7 @@ export abstract class DataEntityService<
   public abstract count(
     options: DataFindOptions,
     privateOptions?: DataCountPrivateOptions
-  ): Promise<number | undefined>;
+  ): Promise<number>;
 
   public abstract create(
     data: Data['Create'],

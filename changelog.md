@@ -18,7 +18,7 @@
   - BREAKING: The Redis entities of `cacheBase` no longer have a `deletedAt` column.
   - New environment variables: `DOMAIN_IAM_JWT_ID_SECRET`, `DOMAIN_COURSE_PLATFORM_{FEDERATED,STANDALONE}_JWT_ID_SECRET`, `DOMAIN_COURSE_PLATFORM_STANDALONE_PASSTHROUGH_PROVIDER_JWT_{ACCESS,ID}_SECRET`, `DATA_CACHE_CLUSTER*`, `DATA_CACHE_SENTINEL*`, `DATA_CACHE_AUTH_MOCK_*`, `DATA_CACHE_REDIS_STANDALONE_*` and `DATA_DB_POSTGRES_*`.
   - New data modules: `cacheCluster`, `cacheClusterHashmap`, `cacheSentinel`, `cacheSentinelHashmap` and `cacheSentinelReplica` (Valkey cluster and Sentinel), `dbPostgres` (with the new `pg` dependency), `cacheRedisStandalone` (Redis) and `cacheAuthMock`.
-  - The delegated API serves `/tournaments` (Postgres, with `json` and `jsonb` columns), `/courseTags` (MySQL), `/userTournamentsProgress` (Redis, with a count route) and `GET /userLoginLogs/statistics`.
+  - The delegated API serves `/tournaments` (Postgres, with `json` and `jsonb` columns, and `GET /tournaments/joined` for the tournaments that a user joined), `/courseTags` (MySQL), `/userTournamentsProgress` (Redis, with a count route) and `GET /userLoginLogs/statistics`.
   - The standalone API imports students at `POST /users/bulk`, with import locks in Redis, and serves `/profileImageUploads`.
   - The SSO app renews its own and the external tokens at `PUT /users/tokens`, and the federated and passthrough consumers renew through it.
   - The Okta logins read the phone number from the userinfo endpoint, and the standalone Okta login creates missing users.
@@ -38,7 +38,7 @@
   - BREAKING: `HTTPAuthorizationMiddleware` uses `APIAuthorizationService`, and has no constructor parameters, `getUser`, `setRefreshedTokens` or `User` type parameter.
   - BREAKING: The access control decorators and `API_MODULE_AUTHORIZATION_SERVICE` moved to `@node-c/api-common`, where `AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE` is now `API_MODULE_AUTHENTICATION_MANAGER_SERVICE`. Removed the unused `AUTHORIZATION_INTERCEPTOR`, `ERROR_INTERCEPTOR` and `HTTP_EXCEPTION_FILTER` constants.
   - BREAKING: Removed `cleanUpAxiosError`, because `httpRequest` uses `fetch`. `HTTPErrorInterceptor` and `HttpExceptionFilter` log the error as it is.
-  - `HTTPAPIModule` sets up Express instead of `NodeCApp`, the middleware stores the user's id in `req.locals.userId`, and the package exports `ServerError` and `ErrorCodes`.
+  - `HTTPAPIModule` sets up Express instead of `NodeCApp`, the middleware stores the user's id in `req.locals.userId`, and the package exports `ErrorCodes`.
 - `packages/api-rest`
   - BREAKING: Removed `RESTAPIEntityControllerWithoutDto`. A disabled route returns 404 before it validates the input.
   - BREAKING: The routes take the request after the body or the query and pass the private options to the domain service, so a route override must pass `req` to `super`.
@@ -47,6 +47,7 @@
   - BREAKING: `httpRequest` uses `fetch` instead of axios, with `requestInit` instead of `axiosConfig`.
   - BREAKING: The CRUD methods of `DataEntityService` are abstract, with the new abstract `transaction`, `getPrimaryKeys` and `getColumnNames`. `ProcessObjectAllowedFieldsOptions` no longer has `allowedFields`.
   - BREAKING: The IAM config requires `jwtIdSecret`, and `DomainRunMethodInAdditionalServicesOptions` requires `methodArgs` and `optionsArgIndex`.
+  - BREAKING: `DataEntityService.count` returns `Promise<number>` instead of `Promise<number | undefined>`.
   - New IAM config options: `purgeOldFromData`, `jwtAudience`, `jwtAcceptedAudiences`, `providerJwtAccessSecret`, `providerJwtIdSecret` and `oauth2.userInfoUrl`.
   - Added `DomainActionSource`, `DomainBasePrivateOptions`, `LoggerService.getRequestId`, `DomainEntityService.omitUnrequestedOriginalItems` and `isGenericObject`.
   - DEPRECATED: `loadDynamicModules` warns about the exports that end with `Entity`. Rename them to `*EntitySchema`.
@@ -56,13 +57,14 @@
   - BREAKING: `ClickHouseDBEntitySchemaColumnType.UUID` is replaced by `UUIDV4` and `UUIDV7`.
   - The new `ClickHouseConnectionService` removes the `forwardRef` between the repository and the entity manager.
   - `save` returns the inserted rows and fills the dates and the generated UUIDs. Added the `nullable` option, the `Double` type and `ClickHouseDBRepository.query`.
-  - Fixed `getPrimaryKeys`, which returned `undefined`.
+  - Fixed `getPrimaryKeys`, which returned `undefined`, and `getCount`, which returned `NaN` instead of 0 when ClickHouse returned no row.
 - `packages/data-rdb`
   - BREAKING: `RDBEntityService` is abstract, its subclasses implement `processDBError`, and its `handledErrorCodes` moved to `TypeORMDBEntityService`. It injects the entity manager from the new `RDB_ENTITY_MANAGER` token, and `RDBRepository` no longer has `manager`.
   - BREAKING: Removed the protected `buildUpdateQuery`, `getEmptyUpdateResult` and `getUnchangedItemsUpdateResult`. `executeUpdate` takes the data to update.
   - Added `transaction`, `getPrimaryKeys` and `getColumnNames`.
   - `update` with `returnData` reads the updated rows again, and `find` accepts `findAll` only as a boolean.
   - Fixed `delete` with relation filters, which returned `originalItems` unasked.
+  - BREAKING: A filter with an empty list, also under `$not`, now matches nothing, and the methods skip the query. Before, the filter was dropped, so `delete` and `update` changed every row. In an `$or`, a branch with an empty list is left out.
 - `packages/data-redis`
   - BREAKING: Renamed to the data layer names: `RedisEntityModule`, `RedisEntityRepositoryModule`, `RedisEntityRepositoryService`, `EntityRepositoryFind*` and `REDIS_ENTITY_REPOSITORY_SCHEMA`.
   - BREAKING: `isArray` entities save and delete single inner items, which they match by the now required `isInnerPrimary` columns. Removed `experimentalDeletionEnabled`.
@@ -72,6 +74,7 @@
   - Added transactions, the `uuidv7` column type and the `isCreationDate` and `isUpdateDate` columns. In cluster mode, the scans run on all masters and the transactions run per hash slot. With `useHashmap`, the TTLs apply per field (`HEXPIRE`).
   - Fixed simultaneous creates, which could overwrite each other or get the same generated `integer` key. The store's `set` has a new `onConflict` option, and the store has a new `increment` method.
   - Fixed the pagination and `totalCount` of `find`, `findAll` without filters, the top-level `onConflict: doNothing` and the unchecked `EXEC` results.
+  - Fixed filters with an empty list of primary key values, which matched every item or threw. Now they don't build the store keys, and they match no item.
 - `packages/data-typeorm`
   - Maps the MySQL, SQLite and Postgres errors to 400 errors, and provides the `RDB_ENTITY_MANAGER` token.
 - `packages/domain-iam`

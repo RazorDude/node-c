@@ -125,6 +125,45 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       USER_TOURNAMENTS_PROGRESS_TTL_IN_SECONDS - 100
     );
   });
+  it('should delete no courses in the cache and no tournament progress of a user when a primary key filter is an empty list', async () => {
+    const cacheCourseIdsBefore = await findAllCourseIds(
+      adminAccessToken,
+      'cache'
+    );
+    const progressBefore = await getStoredUserTournamentsProgress(
+      client,
+      userId
+    );
+    const { body: coursesBody, status: coursesStatus } =
+      await requestCoursesWithBody<{ result: { count: number } }>(
+        BASE_URL_COURSE_PLATFORM_DELEGATED,
+        adminAccessToken,
+        {
+          body: { dataServices: ['cache'], filters: { id: [] } },
+          method: HttpMethod.DELETE,
+          path: ''
+        }
+      );
+    expect(coursesStatus).toEqual(HttpStatus.OK);
+    expect(coursesBody.result.count).toEqual(0);
+    const { body: progressBody, status: progressStatus } =
+      await requestUserTournamentsProgress<{ result: { count: number } }>(
+        adminAccessToken,
+        {
+          body: { filters: { tournamentId: [], userId } },
+          method: HttpMethod.DELETE,
+          path: ''
+        }
+      );
+    expect(progressStatus).toEqual(HttpStatus.OK);
+    expect(progressBody.result.count).toEqual(0);
+    expect(await findAllCourseIds(adminAccessToken, 'cache')).toEqual(
+      cacheCourseIdsBefore
+    );
+    expect(await getStoredUserTournamentsProgress(client, userId)).toEqual(
+      progressBefore
+    );
+  });
   it('should throw a not found error when trying to delete users, since the delete route is not enabled in the users controller', async () => {
     const dataPreDelete = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?findAll=true`,
@@ -809,23 +848,38 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const responseBody = await response.json();
     expect(responseBody.result).toEqual({ count: 0, originalItems: [] });
   });
-  it('should not delete any courses in the DB when filtering by an empty list of relation ids and a name that no course has', async () => {
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses`,
-      {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({
-          filters: { 'courseType.id': [], name: 'No such course' }
-        }),
-        method: HttpMethod.DELETE.toUpperCase()
-      }
+  it('should delete no courses in the DB when a filter is an empty list - a list of ids, a list of relation ids, a list under $not and an empty $or', async () => {
+    const courseIdsBefore = await findAllCourseIds(adminAccessToken, 'main');
+    const emptyListFilters = [
+      { id: [] },
+      { 'courseType.id': [] },
+      { name: { $not: [] } },
+      { $or: [] }
+    ];
+    for (const filters of emptyListFilters) {
+      const { body, status } = await requestCoursesWithBody<{
+        result: { count: number };
+      }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+        body: { filters },
+        method: HttpMethod.DELETE,
+        path: ''
+      });
+      expect(status).toEqual(HttpStatus.OK);
+      expect(body.result).toEqual({ count: 0 });
+    }
+    const { body: originalItemsBody, status: originalItemsStatus } =
+      await requestCoursesWithBody<{
+        result: { count: number; originalItems: TestCourse[] };
+      }>(BASE_URL_COURSE_PLATFORM_DELEGATED, adminAccessToken, {
+        body: { filters: { id: [] }, returnOriginalItems: true },
+        method: HttpMethod.DELETE,
+        path: ''
+      });
+    expect(originalItemsStatus).toEqual(HttpStatus.OK);
+    expect(originalItemsBody.result).toEqual({ count: 0, originalItems: [] });
+    expect(await findAllCourseIds(adminAccessToken, 'main')).toEqual(
+      courseIdsBefore
     );
-    expect(response.status).toEqual(HttpStatus.OK);
-    const responseBody = await response.json();
-    expect(responseBody.result.count).toEqual(0);
   });
   it('should throw an error when trying to delete courses in the hashmap cache with filters that are not columns of the course', async () => {
     const response = await fetch(
@@ -1296,5 +1350,31 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     expect(createResponse.status).toEqual(HttpStatus.CREATED);
     const createBody = await createResponse.json();
     expect(createBody.result.id).not.toEqual(chessBlitzTournamentId);
+  });
+  it('should delete no tournaments in the Postgres DB when the id filter is an empty list', async () => {
+    const headers = {
+      authorization: `Bearer ${adminAccessToken}`,
+      'content-type': 'application/json'
+    };
+    const findUrl = `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments?findAll=true`;
+    const findBeforeResponse = await fetch(findUrl, { headers });
+    const findBeforeBody: { result: { items: { id: number }[] } } =
+      await findBeforeResponse.json();
+    expect(findBeforeBody.result.items.length).toBeGreaterThan(0);
+    const deleteResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
+      {
+        body: JSON.stringify({ filters: { id: [] } }),
+        headers,
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    const deleteBody = await deleteResponse.json();
+    expect(deleteBody.result).toEqual({ count: 0 });
+    const findAfterResponse = await fetch(findUrl, { headers });
+    const findAfterBody: { result: { items: { id: number }[] } } =
+      await findAfterResponse.json();
+    expect(findAfterBody.result.items).toEqual(findBeforeBody.result.items);
   });
 });

@@ -223,7 +223,7 @@ export abstract class RDBEntityService<
   async count(
     options: CountOptions,
     privateOptions?: CountPrivateOptions
-  ): Promise<number | undefined> {
+  ): Promise<number> {
     const {
       filters,
       forceTransaction,
@@ -259,13 +259,13 @@ export abstract class RDBEntityService<
         'At least one filter field for counting is required.'
       );
     }
-    const { where, include: includeFromFilters } = this.qb.parseFilters(
-      entityName,
-      parsedFilters,
-      {
-        fieldAliases: this.fieldAliases
-      }
-    );
+    const {
+      include: includeFromFilters,
+      matchesNothing,
+      where
+    } = this.qb.parseFilters(entityName, parsedFilters, {
+      fieldAliases: this.fieldAliases
+    });
     const include = this.qb.parseRelations(
       entityName,
       {
@@ -274,6 +274,9 @@ export abstract class RDBEntityService<
       },
       { allowedInclude: optInclude || [], throwErrorOnForbiddenInclude: true }
     );
+    if (matchesNothing) {
+      return 0;
+    }
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
@@ -350,7 +353,6 @@ export abstract class RDBEntityService<
       actualPrivateOptions;
     const entityName = this.repository.metadata.name;
     const tableName = this.repository.metadata.tableName;
-    const dataToReturn: DataUpdateResult<Entity> = {};
     const deleteType =
       softDelete && this.deletedColumnName ? 'softDelete' : 'delete';
     const queryBuilder = this.getRepository(transactionManager)
@@ -368,17 +370,18 @@ export abstract class RDBEntityService<
         'At least one filter field for deletion is required.'
       );
     }
-    const { where: parsedWhere, include } = this.qb.parseFilters(
-      tableName,
-      parsedFilters,
-      {
-        fieldAliases: this.fieldAliases
-      }
-    );
+    const {
+      include,
+      matchesNothing,
+      where: parsedWhere
+    } = this.qb.parseFilters(tableName, parsedFilters, {
+      fieldAliases: this.fieldAliases
+    });
     const includeKeys = Object.keys(include);
-    let where: { [fieldName: string]: ParsedFilter | undefined } = {};
-    if (includeKeys.length > 0 || returnOriginalItems) {
-      const findData = await this.find(
+    let originalItemsData: Pick<DataDeleteResult<Entity>, 'originalItems'> = {};
+    let where = parsedWhere;
+    if (matchesNothing || includeKeys.length > 0 || returnOriginalItems) {
+      const { items } = await this.find(
         {
           filters: parsedFilters,
           findAll: true,
@@ -390,19 +393,14 @@ export abstract class RDBEntityService<
         },
         { processFiltersAllowedFieldsEnabled: false, withDeleted }
       );
-      if (findData.items.length === 0) {
-        return {
-          count: 0,
-          ...(returnOriginalItems ? { originalItems: [] } : {})
-        };
+      if (items.length === 0) {
+        return { count: 0 };
       }
-      const { field, value } = this.buildPrimaryKeyWhereClause(findData.items);
-      where[field] = value;
       if (returnOriginalItems) {
-        dataToReturn.originalItems = findData.items;
+        originalItemsData = { originalItems: items };
       }
-    } else {
-      where = parsedWhere;
+      const { field, value } = this.buildPrimaryKeyWhereClause(items);
+      where = { [field]: value };
     }
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
@@ -414,7 +412,7 @@ export abstract class RDBEntityService<
     try {
       const result = await queryBuilder.execute();
       return {
-        ...dataToReturn,
+        ...originalItemsData,
         count: typeof result.affected === 'number' ? result.affected : undefined
       };
     } catch (e) {
@@ -555,11 +553,14 @@ export abstract class RDBEntityService<
       });
     const queryBuilder =
       this.getRepository(transactionManager).createQueryBuilder(entityName);
-    const { include, orderBy, where } = this.parseQueryData(entityName, {
-      filters: processedFilters,
-      include: optRelations,
-      orderBy: optOrderBy
-    });
+    const { include, matchesNothing, orderBy, where } = this.parseQueryData(
+      entityName,
+      {
+        filters: processedFilters,
+        include: optRelations,
+        orderBy: optOrderBy
+      }
+    );
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
@@ -576,7 +577,7 @@ export abstract class RDBEntityService<
       findResults.page = page;
       findResults.perPage = perPage;
     }
-    const items: Entity[] = await queryBuilder.getMany();
+    const items: Entity[] = matchesNothing ? [] : await queryBuilder.getMany();
     if (findAll) {
       findResults.perPage = items.length;
     } else {
@@ -678,12 +679,18 @@ export abstract class RDBEntityService<
         'At least one filter field is required for the findOne method.'
       );
     }
-    const { include, orderBy, where } = this.parseQueryData(entityName, {
-      filters: parsedFilters,
-      include: optRelations,
-      orderBy: optOrderBy,
-      selectOperator: selectOperator as DataSelectOperator
-    });
+    const { include, matchesNothing, orderBy, where } = this.parseQueryData(
+      entityName,
+      {
+        filters: parsedFilters,
+        include: optRelations,
+        orderBy: optOrderBy,
+        selectOperator: selectOperator as DataSelectOperator
+      }
+    );
+    if (matchesNothing) {
+      return null;
+    }
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
       deletedColumnName: this.deletedColumnName,
@@ -830,18 +837,19 @@ export abstract class RDBEntityService<
     }
   ): {
     include: IncludeItems;
+    matchesNothing: boolean;
     orderBy: DataOrderBy[];
     where: GenericObject<ParsedFilter | undefined>;
   } {
     const { filters, include: optRelations, orderBy: optOrderBy } = data;
-    const { where, include: includeFromFilters } = this.qb.parseFilters(
-      entityName,
-      filters,
-      {
-        fieldAliases: this.fieldAliases,
-        operator: data.selectOperator
-      }
-    );
+    const {
+      include: includeFromFilters,
+      matchesNothing,
+      where
+    } = this.qb.parseFilters(entityName, filters, {
+      fieldAliases: this.fieldAliases,
+      operator: data.selectOperator
+    });
     let include: IncludeItems = { ...includeFromFilters };
     let orderBy: DataOrderBy[] = [];
     if (optOrderBy) {
@@ -861,6 +869,7 @@ export abstract class RDBEntityService<
           throwErrorOnForbiddenInclude: true
         }
       ),
+      matchesNothing,
       orderBy,
       where
     };
@@ -869,9 +878,10 @@ export abstract class RDBEntityService<
   protected parseUpdateFilters(processedFilters: GenericObject): {
     include: IncludeItems;
     includeParsedForFind: string[];
+    matchesNothing: boolean;
     where: { [fieldName: string]: ParsedFilter | undefined };
   } {
-    const { include, where } = this.qb.parseFilters(
+    const { include, matchesNothing, where } = this.qb.parseFilters(
       this.repository.metadata.tableName,
       processedFilters,
       { fieldAliases: this.fieldAliases }
@@ -881,7 +891,7 @@ export abstract class RDBEntityService<
       const [, ...itemData] = include[includeKey].split('__');
       includeParsedForFind.push(itemData.join('.'));
     }
-    return { include, includeParsedForFind, where };
+    return { include, includeParsedForFind, matchesNothing, where };
   }
 
   /*
@@ -1141,6 +1151,7 @@ export abstract class RDBEntityService<
     const {
       include,
       includeParsedForFind,
+      matchesNothing,
       where: parsedWhere
     } = this.parseUpdateFilters(processedFilters);
     const findOptions: FindOptions = {
@@ -1150,16 +1161,18 @@ export abstract class RDBEntityService<
       transactionManager
     };
     const hasInclude = Object.keys(include).length > 0;
-    const { items: foundItems, where } = await this.findItemsToUpdate({
-      findOptions,
-      hasInclude,
-      hasRelationData,
-      include,
-      parsedWhere,
-      returnData,
-      returnOriginalItems,
-      withDeleted
-    });
+    const { items: foundItems, where } = matchesNothing
+      ? { items: [], where: {} }
+      : await this.findItemsToUpdate({
+          findOptions,
+          hasInclude,
+          hasRelationData,
+          include,
+          parsedWhere,
+          returnData,
+          returnOriginalItems,
+          withDeleted
+        });
     if (foundItems?.length === 0) {
       return {
         count: 0,
