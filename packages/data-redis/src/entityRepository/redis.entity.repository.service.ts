@@ -117,19 +117,14 @@ export class RedisEntityRepositoryService<Entity> {
     const updateDateColumns: string[] = [];
     for (const columnName in columns) {
       const columnOptions = columns[columnName];
-      const {
-        isCreationDate,
-        isInnerPrimary,
-        isUpdateDate,
-        primary,
-        primaryOrder
-      } = columnOptions;
+      const { createDate, isInnerPrimary, primary, primaryOrder, updateDate } =
+        columnOptions;
       const validationProperties = columnOptions.validationProperties || [];
       columnNames.push(columnName);
-      if (isCreationDate) {
+      if (createDate) {
         creationDateColumns.push(columnName);
       }
-      if (isUpdateDate) {
+      if (updateDate) {
         updateDateColumns.push(columnName);
       }
       if (primary) {

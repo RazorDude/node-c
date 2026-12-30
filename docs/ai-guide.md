@@ -133,7 +133,7 @@ See [Access Control](./Security/access-control.md). In short: pick the id order 
 | A forbidden include removes all includes | `forbiddenInputData` clears the whole field by design |
 | Nested filters ignored in the query string | `qs` only parses 5 levels deep |
 | `Forbidden include item` | A relation used in `filters`/`select`/`orderBy` isn't in `include` |
-| `Method ClickHouseSelectQueryBuilder.X not implemented.` | ClickHouse doesn't support updates, deletes or joins |
+| `Method ClickHouseSelectQueryBuilder.X not implemented.` | ClickHouse doesn't support updates or joins |
 | `The primary key field X is required ...` (Redis) | Redis update/delete need the primary key filters |
 | Seed/migration change has no effect | `apps/test` wasn't rebuilt |
 | Nest reports a circular dependency between data modules | A data service injects another data service - move the logic that combines them into a domain service |

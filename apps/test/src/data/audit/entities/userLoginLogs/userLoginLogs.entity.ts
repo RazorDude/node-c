@@ -6,6 +6,7 @@ import {
 
 export interface DataAuditUserLoginLog extends GenericObject {
   datetime: string;
+  deletedAt?: string | null;
   durationInSeconds: number;
   mfaUsed?: boolean;
   requestId?: string;
@@ -17,7 +18,12 @@ export const DataAuditUserLoginLogEntitySchema: ClickHouseDBEntitySchema<DataAud
     options: {
       columns: {
         datetime: {
-          isCreationDate: true,
+          createDate: true,
+          type: ClickHouseDBEntitySchemaColumnType.DateTime
+        },
+        deletedAt: {
+          deleteDate: true,
+          nullable: true,
           type: ClickHouseDBEntitySchemaColumnType.DateTime
         },
         durationInSeconds: { type: ClickHouseDBEntitySchemaColumnType.Double },

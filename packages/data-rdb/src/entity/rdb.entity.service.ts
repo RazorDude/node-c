@@ -365,11 +365,6 @@ export abstract class RDBEntityService<
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
     );
-    if (Object.keys(parsedFilters).length === 0) {
-      throw new ApplicationError(
-        'At least one filter field for deletion is required.'
-      );
-    }
     const {
       include,
       matchesNothing,
@@ -377,30 +372,34 @@ export abstract class RDBEntityService<
     } = this.qb.parseFilters(tableName, parsedFilters, {
       fieldAliases: this.fieldAliases
     });
-    const includeKeys = Object.keys(include);
-    let originalItemsData: Pick<DataDeleteResult<Entity>, 'originalItems'> = {};
-    let where = parsedWhere;
-    if (matchesNothing || includeKeys.length > 0 || returnOriginalItems) {
-      const { items } = await this.find(
-        {
-          filters: parsedFilters,
-          findAll: true,
-          include: includeKeys.map((item) => {
-            const [, ...itemData] = include[item].split('__');
-            return itemData.join('.');
-          }),
-          transactionManager
-        },
-        { processFiltersAllowedFieldsEnabled: false, withDeleted }
+    if (!matchesNothing && Object.keys(parsedWhere).length === 0) {
+      throw new ApplicationError(
+        'At least one filter field for deletion is required.'
       );
-      if (items.length === 0) {
-        return { count: 0 };
-      }
-      if (returnOriginalItems) {
-        originalItemsData = { originalItems: items };
-      }
-      const { field, value } = this.buildPrimaryKeyWhereClause(items);
-      where = { [field]: value };
+    }
+    const includeKeys = Object.keys(include);
+    const { items, where } = await this.findItemsToDelete({
+      findOptions: {
+        filters: parsedFilters,
+        findAll: true,
+        include: includeKeys.map((item) => {
+          const [, ...itemData] = include[item].split('__');
+          return itemData.join('.');
+        }),
+        transactionManager
+      },
+      hasInclude: includeKeys.length > 0,
+      matchesNothing,
+      parsedWhere,
+      returnOriginalItems,
+      withDeleted
+    });
+    const originalItemsData: Pick<
+      DataDeleteResult<Entity>,
+      'originalItems'
+    > = returnOriginalItems ? { originalItems: items } : {};
+    if (items?.length === 0) {
+      return { ...originalItemsData, count: 0 };
     }
     this.qb.buildQuery<Entity>(queryBuilder, {
       currentEntityName: this.getEntityTarget()!,
@@ -588,12 +587,45 @@ export abstract class RDBEntityService<
       if (getTotalCount) {
         findResults.totalCount = await this.count(
           { ...options, filters: processedFilters },
-          { allowCountWithoutFilters: true }
+          { allowCountWithoutFilters: true, withDeleted }
         );
       }
     }
     findResults.items = items;
     return findResults;
+  }
+
+  protected async findItemsToDelete(data: {
+    findOptions: FindOptions;
+    hasInclude: boolean;
+    matchesNothing: boolean;
+    parsedWhere: GenericObject<ParsedFilter | undefined>;
+    returnOriginalItems?: boolean;
+    withDeleted?: boolean;
+  }): Promise<{
+    items?: Entity[];
+    where: GenericObject<ParsedFilter | undefined>;
+  }> {
+    const {
+      findOptions,
+      hasInclude,
+      matchesNothing,
+      parsedWhere,
+      returnOriginalItems,
+      withDeleted
+    } = data;
+    if (!hasInclude && !matchesNothing && !returnOriginalItems) {
+      return { where: parsedWhere };
+    }
+    const { items } = await this.find(findOptions, {
+      processFiltersAllowedFieldsEnabled: false,
+      withDeleted
+    });
+    if (items.length === 0 || this.primaryKeys.length === 0) {
+      return { items, where: parsedWhere };
+    }
+    const { field, value } = this.buildPrimaryKeyWhereClause(items);
+    return { items, where: { [field]: value } };
   }
 
   // the items are found before the update, since it can change the fields of the filters

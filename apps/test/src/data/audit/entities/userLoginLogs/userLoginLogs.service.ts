@@ -35,7 +35,7 @@ export class DataAuditUserLoginLogsService extends ClickHouseDBEntityService<Dat
       data: DataAuditUserLoginLogsStatistics[];
     }>(
       'select avg(durationInSeconds) as averageDurationInSeconds, toUInt32(count()) as loginCount, ' +
-        'toUInt32(countIf(mfaUsed)) as mfaLoginCount from userLoginLogs where userId = {userId:UInt64}',
+        'toUInt32(countIf(mfaUsed)) as mfaLoginCount from userLoginLogs where userId = {userId:UInt64} and deletedAt is null',
       [{ field: 'userId', value: userId }]
     );
     return statistics;

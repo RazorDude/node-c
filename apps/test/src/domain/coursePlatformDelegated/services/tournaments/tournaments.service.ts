@@ -35,7 +35,10 @@ export class DomainCoursePlatformDelegatedTournamentsService extends DomainEntit
         findAll: true
       });
     return await this.find(
-      { ...findOptions, filters: { id: progressItems.map(item => item.tournamentId) } },
+      {
+        ...findOptions,
+        filters: { id: progressItems.map((item) => item.tournamentId) }
+      },
       privateOptions
     );
   }

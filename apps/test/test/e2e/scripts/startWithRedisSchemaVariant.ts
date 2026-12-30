@@ -116,7 +116,7 @@ const variants: Partial<Record<string, EntitySchema>> = {
   [RedisSchemaVariant.DateColumns]: {
     columns: {
       createdAt: {
-        isCreationDate: true,
+        createDate: true,
         type: EntitySchemaColumnType.TimestampTz
       },
       id: {
@@ -126,7 +126,7 @@ const variants: Partial<Record<string, EntitySchema>> = {
       },
       name: { type: EntitySchemaColumnType.String },
       updatedAt: {
-        isUpdateDate: true,
+        updateDate: true,
         type: EntitySchemaColumnType.TimestampTz
       }
     },

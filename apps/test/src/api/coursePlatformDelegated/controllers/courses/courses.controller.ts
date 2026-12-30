@@ -4,13 +4,16 @@ import { Reflector } from '@nestjs/core';
 import {
   AccessControlContext,
   DefaultDtos,
-  FindOneWithSaveAddtionalOptionsDto,
-  FindWithSaveAddtionalOptionsDto
+  FindOneWithSaveAddtionalOptionsDto
 } from '@node-c/api-common';
+import { type RequestWithLocals } from '@node-c/api-http';
 import { RESTAPIEntityController } from '@node-c/api-rest';
+import { type DomainFindPrivateOptions } from '@node-c/core';
 
 import { DataDBCourse } from '../../../../data/db/entities/courses/courses.entity.js';
 import { DomainCoursePlatformDelegatedCoursesService } from '../../../../domain/coursePlatformDelegated/services/courses/courses.service.js';
+
+import { APICoursePlatformDelegatedCoursesFindDto } from './dto/find.dto.js';
 
 @AccessControlContext('CoursePlatformCoursesEntityController')
 @Injectable()
@@ -19,7 +22,7 @@ export class APICoursePlatformDelegatedCoursesEntityController extends RESTAPIEn
   DataDBCourse,
   DomainCoursePlatformDelegatedCoursesService,
   Omit<DefaultDtos<DataDBCourse>, 'Find' | 'FindOne'> & {
-    Find: FindWithSaveAddtionalOptionsDto;
+    Find: APICoursePlatformDelegatedCoursesFindDto;
     FindOne: FindOneWithSaveAddtionalOptionsDto;
   }
 > {
@@ -31,10 +34,19 @@ export class APICoursePlatformDelegatedCoursesEntityController extends RESTAPIEn
       domainEntityService,
       {
         ...RESTAPIEntityController.getDefaultDtos<DataDBCourse>(),
-        find: FindWithSaveAddtionalOptionsDto,
+        find: APICoursePlatformDelegatedCoursesFindDto,
         findOne: FindOneWithSaveAddtionalOptionsDto
       },
       reflector
     );
+  }
+
+  protected getPrivateOptions(
+    req: RequestWithLocals<unknown>
+  ): DomainFindPrivateOptions {
+    return {
+      ...super.getPrivateOptions(req),
+      withDeleted: req.query.withDeleted === 'true'
+    };
   }
 }

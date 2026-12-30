@@ -401,11 +401,13 @@ export async function setup(): Promise<void> {
     query:
       `create table ${clickHouseDBName}.userLoginLogs (` +
       'datetime datetime not null, ' +
+      'deletedAt Nullable(DateTime), ' +
       'durationInSeconds Float64 not null, ' +
       'mfaUsed Bool not null, ' +
       'requestId Nullable(String), ' +
       'userId bigint unsigned not null' +
-      ') engine Log'
+      ') engine MergeTree order by datetime ' +
+      'settings enable_block_number_column = 1, enable_block_offset_column = 1'
   });
   await clickHouseClient.query({
     query:
@@ -429,7 +431,8 @@ export async function setup(): Promise<void> {
       'requestId Nullable(String), ' +
       'source Nullable(String), ' +
       'userId Nullable(UInt64)' +
-      ') engine MergeTree order by datetime'
+      ') engine MergeTree order by datetime ' +
+      'settings enable_block_number_column = 1, enable_block_offset_column = 1'
   });
   await clickHouseClient.close();
   console.info(

@@ -81,7 +81,7 @@ export class ClickHouseDBRepository<
     for (const dataItem of dataItems) {
       const itemToInsert: GenericObject<unknown> = { ...dataItem };
       for (const columnName in columns) {
-        const { generated, isCreationDate, type } = columns[columnName];
+        const { createDate, generated, type } = columns[columnName];
         let value = itemToInsert[columnName];
         const generateUUID = type && this.uuidGenerators[type];
         if (generateUUID) {
@@ -97,7 +97,7 @@ export class ClickHouseDBRepository<
         ) {
           continue;
         }
-        if (typeof value === 'undefined' && isCreationDate) {
+        if (typeof value === 'undefined' && createDate) {
           value = now;
         } else if (
           typeof value === 'string' &&

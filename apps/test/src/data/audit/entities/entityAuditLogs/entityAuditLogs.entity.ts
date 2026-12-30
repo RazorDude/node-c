@@ -27,11 +27,11 @@ export const DataAuditEntityAuditLogEntitySchema: ClickHouseDBEntitySchema<DataA
         dataBefore: { type: ClickHouseDBEntitySchemaColumnType.JSON },
         dataAfter: { type: ClickHouseDBEntitySchemaColumnType.JSON },
         datetime: {
-          isCreationDate: true,
+          createDate: true,
           type: ClickHouseDBEntitySchemaColumnType.DateTime
         },
         deletedAt: {
-          isDeletionDate: true,
+          deleteDate: true,
           nullable: true,
           type: ClickHouseDBEntitySchemaColumnType.DateTime
         },

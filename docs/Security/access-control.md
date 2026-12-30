@@ -50,7 +50,7 @@ The `HTTPAccessControlInterceptor` (from `@node-c/api-http`) runs before every r
 - the input data - `{ body, headers, params, query }` of the request (**not** the whole `req` object - so input paths always start with `body.`, `headers.`, `params.` or `query.`)
 - the user - `req.locals.user`
 
-If access is denied, the interceptor throws `HttpException('Forbidden', 403)`. If access is granted, it applies the input mutations to the request (see below) before the handler runs, and the output mutations to the handler's result.
+If access is denied, the interceptor throws `HttpException('Forbidden', 403)`. If access is granted, it applies the input mutations to the request (see below) before the handler runs, and it applies the output mutations to the handler's result.
 
 Other cases:
 - `req.locals` not set (the authorization middleware didn't run) → 403.

@@ -28,13 +28,13 @@ export function joinFieldNames(
  * Handles Sequelize-style $foo.bar$ field path elements, which should be treated as a single element.
  * @param fieldNames (required) - The field path, split by dots.
  * @param startIndex (required) - The index of the current field path element.
- * @param removeEscapeSign (optional) - Whether to remove the $ signs from the returned field name.
+ * @param removeEscapeSign (optional) - Whether to remove the $ signs from the returned field name. Defaults to true.
  * @returns The index of the last element of the escaped field name, the field name and the field name with the escape signs kept.
  */
 export function parseEscapedFieldName(
   fieldNames: string[],
   startIndex: number,
-  removeEscapeSign?: boolean
+  removeEscapeSign = true
 ): ParsedEscapedFieldName {
   const startFieldName = fieldNames[startIndex];
   const notEscaped = {

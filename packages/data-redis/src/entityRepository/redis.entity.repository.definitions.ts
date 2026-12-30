@@ -28,14 +28,14 @@ export interface EntityRepositoryFindPrivateOptions {
 export interface EntitySchema {
   columns: {
     [columnName: string]: {
+      createDate?: boolean;
       generated?: boolean;
-      isCreationDate?: boolean;
       // this only works with arrays
       isInnerPrimary?: boolean;
-      isUpdateDate?: boolean;
       primary?: boolean;
       primaryOrder?: number;
       type?: EntitySchemaColumnType;
+      updateDate?: boolean;
       validationProperties?: EntitySchemaColumnValidationProperty[];
     };
   };

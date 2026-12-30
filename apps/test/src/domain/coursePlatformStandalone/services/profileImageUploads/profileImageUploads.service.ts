@@ -10,7 +10,6 @@ import {
   DomainUpdatePrivateOptions,
   DomainUpdateResult
 } from '@node-c/core';
-import { BulkCreatePrivateOptions } from '@node-c/data-redis';
 
 import { DataCacheStandaloneProfileImageUploadStatus } from '../../../../data/cacheStandalone/entities/profileImageUploads/profileImageUploads.definitions.js';
 import { DataCacheStandaloneProfileImageUpload } from '../../../../data/cacheStandalone/entities/profileImageUploads/profileImageUploads.entity.js';
@@ -53,9 +52,7 @@ export class DomainCoursePlatformStandaloneProfileImageUploadsService extends Do
         status: DataCacheStandaloneProfileImageUploadStatus.Pending
       });
     }
-    const bulkCreatePrivateOptions: BulkCreatePrivateOptions &
-      DomainBulkCreatePrivateOptions = { ...privateOptions, validate: true };
-    return await super.bulkCreate(uploads, options, bulkCreatePrivateOptions);
+    return await super.bulkCreate(uploads, options, privateOptions);
   }
 
   async update(

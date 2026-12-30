@@ -1,4 +1,4 @@
-import { ClickHouseClient } from '@clickhouse/client';
+import { ClickHouseClient, type CommandResult } from '@clickhouse/client';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { Constants } from '../common/definitions/common.constants.js';
@@ -9,6 +9,13 @@ export class ClickHouseConnectionService {
     @Inject(Constants.CLICKHOUSE_CLIENT)
     protected client: ClickHouseClient
   ) {}
+
+  command(
+    query: string,
+    params?: Record<string, unknown>
+  ): Promise<CommandResult> {
+    return this.client.command({ query, query_params: params });
+  }
 
   insert(tableName: string, data: Record<string, unknown>[]): Promise<unknown> {
     return this.client.insert({

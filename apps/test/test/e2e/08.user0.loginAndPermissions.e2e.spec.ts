@@ -327,9 +327,70 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     expect(otherUserCountResponse.body).not.toHaveProperty('result');
     expect(leaveStatuses).toEqual([HttpStatus.OK, HttpStatus.OK]);
   });
-  it('should pass the authorization check when user 0 tries to delete their own login logs with a numeric userId filter', async () => {
-    // the JSON body keeps the userId as a number, which the authorization point used to reject even when it matched;
-    // the request then reaches ClickHouse, where deleting is not implemented
+  it('should delete only the own login logs of user 0 at a given time when user 0 sends no userId filter, because the authorization point adds it', async () => {
+    const { datetime } = user0LoginLogs[0];
+    const adminHeaders = {
+      authorization: `Bearer ${adminAccessToken}`,
+      'content-type': 'application/json'
+    };
+    const loginLogsAtDatetimeUrl =
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[requestId]=asc&` +
+      `filters[datetime]=${encodeURIComponent(datetime)}`;
+    const loginLogsAtDatetimeResponse = await fetch(loginLogsAtDatetimeUrl, {
+      headers: adminHeaders,
+      method: HttpMethod.GET
+    });
+    expect(loginLogsAtDatetimeResponse.status).toEqual(HttpStatus.OK);
+    const loginLogsAtDatetime: TestUserLoginLog[] = (
+      await loginLogsAtDatetimeResponse.json()
+    ).result.items;
+    const otherUsersLoginLogs: TestUserLoginLog[] = [];
+    let user0LoginLogCount = 0;
+    for (const loginLog of loginLogsAtDatetime) {
+      if (Number(loginLog.userId) === user0Id) {
+        user0LoginLogCount++;
+        continue;
+      }
+      otherUsersLoginLogs.push(loginLog);
+    }
+    expect(user0LoginLogCount).toBeGreaterThan(0);
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { datetime }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(await response.json()).toEqual({
+      result: { count: user0LoginLogCount }
+    });
+    const loginLogsAfterDeleteResponse = await fetch(loginLogsAtDatetimeUrl, {
+      headers: adminHeaders,
+      method: HttpMethod.GET
+    });
+    expect(loginLogsAfterDeleteResponse.status).toEqual(HttpStatus.OK);
+    expect((await loginLogsAfterDeleteResponse.json()).result.items).toEqual(
+      otherUsersLoginLogs
+    );
+  });
+  it('should leave the deleted login logs out of the own list and the login statistics of user 0, who deletes them with a numeric userId filter and can not read them with withDeleted', async () => {
+    const { datetime } = user0LoginLogs[0];
+    const remainingLoginLogs: TestUserLoginLog[] = [];
+    for (const loginLog of user0LoginLogs) {
+      if (loginLog.datetime !== datetime) {
+        remainingLoginLogs.push(loginLog);
+      }
+    }
+    expect(await findUserLoginLogs(user0AccessToken)).toEqual(
+      remainingLoginLogs
+    );
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
       {
@@ -343,18 +404,53 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
         method: HttpMethod.DELETE.toUpperCase()
       }
     );
-    const responseBody = await response.json();
-    expect(response.status).toEqual(400);
-    expect(responseBody).toHaveProperty('error');
-    expect(responseBody.error).toEqual(
-      'Method ClickHouseSelectQueryBuilder.delete not implemented.'
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(await response.json()).toEqual({
+      result: { count: user0LoginLogs.length }
+    });
+    expect(await findUserLoginLogs(user0AccessToken)).toEqual([]);
+    const withDeletedResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&withDeleted=true`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
     );
-    expect(responseBody).toHaveProperty('statusCode');
-    expect(responseBody.statusCode).toEqual(400);
+    expect(withDeletedResponse.status).toEqual(HttpStatus.OK);
+    expect((await withDeletedResponse.json()).result.items).toEqual([]);
+    const statisticsResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs/statistics?filters[userId]=${user0Id}`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(statisticsResponse.status).toEqual(HttpStatus.OK);
+    const statistics: TestUserLoginStatistics = await statisticsResponse.json();
+    expect(statistics.loginCount).toEqual(0);
   });
-  it('should pass the authorization check when user 0 tries to delete their own login logs without a userId filter', async () => {
-    // the authorization point adds the userId of the current user to the filters
+  it('should return none of the deleted login logs of user 0 as the original items of a delete that user 0 sends with withDeleted', async () => {
     const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?withDeleted=true`,
+      {
+        headers: {
+          authorization: `Bearer ${user0AccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { userId: user0Id },
+          returnOriginalItems: true
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(await response.json()).toEqual({
+      result: { count: 0, originalItems: [] }
+    });
+  });
+  it('should keep the own login logs of user 0 for the administrators when user 0 asks for a hard delete', async () => {
+    const deleteResponse = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
       {
         headers: {
@@ -362,19 +458,35 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
           'content-type': 'application/json'
         },
         body: JSON.stringify({
-          filters: { datetime: user0LoginLogs[0].datetime }
+          filters: { userId: user0Id },
+          softDelete: false
         }),
         method: HttpMethod.DELETE.toUpperCase()
       }
     );
-    const responseBody = await response.json();
-    expect(response.status).toEqual(400);
-    expect(responseBody).toHaveProperty('error');
-    expect(responseBody.error).toEqual(
-      'Method ClickHouseSelectQueryBuilder.delete not implemented.'
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect(await deleteResponse.json()).toEqual({
+      result: { count: user0LoginLogs.length }
+    });
+    const softDeletedLoginLogs: TestUserLoginLog[] = [];
+    for (const loginLog of user0LoginLogs) {
+      softDeletedLoginLogs.push({ ...loginLog, deletedAt: expect.any(String) });
+    }
+    const adminResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&withDeleted=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
+        `filters[userId]=${user0Id}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
     );
-    expect(responseBody).toHaveProperty('statusCode');
-    expect(responseBody.statusCode).toEqual(400);
+    expect(adminResponse.status).toEqual(HttpStatus.OK);
+    expect((await adminResponse.json()).result.items).toEqual(
+      softDeletedLoginLogs
+    );
   });
   it('should throw a forbidden error when user 0 tries to delete the login logs of another user', async () => {
     const response = await fetch(

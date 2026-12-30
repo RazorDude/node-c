@@ -165,8 +165,8 @@ Schema fields:
   - `type` - `array`, `boolean`, `integer`, `object`, `string`, `timestampTz`, `uuidv4` or `uuidv7`
   - `primary` + `primaryOrder` (required for primary keys) - primary keys make up the item's key, in `primaryOrder` order
   - `generated` - generate the value on create: an incrementing counter for `integer` (stored under `increment<delimiter><storeKey><delimiter><column>`), a UUID v4 for `uuidv4` and a UUID v7 for `uuidv7`
-  - `isCreationDate` - a save sets the current date on this column when the item leaves it out, and an update keeps the stored date (see [Redis / Valkey](./redis.md))
-  - `isUpdateDate` - every save, including an update, sets the current date on this column, even when the item has its own (see [Redis / Valkey](./redis.md))
+  - `createDate` - a save sets the current date on this column when the item leaves it out, and an update keeps the stored date (see [Redis / Valkey](./redis.md))
+  - `updateDate` - every save, including an update, sets the current date on this column, even when the item has its own (see [Redis / Valkey](./redis.md))
   - `isInnerPrimary` - identifies items inside an `isArray` entity, which needs at least one such column
   - `validationProperties` - class-validator schema properties, checked when `validationSettings.isEnabled` is set (see [Redis / Valkey](./redis.md)). The supported types are `isDefined`, `nestedValidation`, `conditionalValidation` (with the condition function as its first constraint), `promiseValidation` and `whitelistValidation`, with their `always`, `each`, `groups` and string `message` options. Any other type, such as `isString`, fails at startup, since class-validator doesn't run it from a schema
 - `isArray` - each key holds an array of items (e.g. all of a user's tokens of one type)
@@ -186,7 +186,7 @@ export interface DataAuditUserLoginLog extends GenericObject {
 export const DataAuditUserLoginLogEntitySchema: ClickHouseDBEntitySchema<DataAuditUserLoginLog> = {
   options: {
     columns: {
-      datetime: { isCreationDate: true, type: ClickHouseDBEntitySchemaColumnType.DateTime },
+      datetime: { createDate: true, type: ClickHouseDBEntitySchemaColumnType.DateTime },
       userId: { type: ClickHouseDBEntitySchemaColumnType.BigInteger }
     },
     tableName: 'userLoginLogs',
@@ -216,12 +216,13 @@ export class DataAuditUserLoginLogsService extends ClickHouseDBEntityService<Dat
 ```
 
 - `create` and `bulkCreate` return the rows that they insert, because a ClickHouse insert itself returns only a query summary.
-- ClickHouse's `DateTime` columns don't accept ISO strings, which have a `T` and milliseconds. The repository formats the `Date` objects and the ISO strings of the `DateTime` columns as `YYYY-MM-DD hh:mm:ss` before each insert, and it sets the current date on the `isCreationDate` columns that the data leaves out. The returned rows have the formatted values.
+- ClickHouse's `DateTime` columns don't accept ISO strings, which have a `T` and milliseconds. The repository formats the `Date` objects and the ISO strings of the `DateTime` columns as `YYYY-MM-DD hh:mm:ss` before each insert, and it sets the current date on the `createDate` columns that the data leaves out. The returned rows have the formatted values.
 - A `UUIDV4` or `UUIDV7` column with `generated: true`, such as the `UUIDV7` `id` of the entity audit logs, gets a UUID of that version when the data leaves it out.
 - The data module connects with `ClickHouseDBModule.register({ folderData, moduleClass, moduleName })`, with `type: 'clickhouse'` in its config.
 - There are no migrations for ClickHouse - create the tables yourself (the e2e global setup does it with plain SQL).
 - `orderBy` fields are checked against the schema's columns, so every column you sort by must be in the schema.
 - `nullable: true` marks the columns that are `Nullable` in the table. It only describes the table, because the package doesn't create or validate the columns.
+- `deleteDate: true` marks the column that a soft delete sets, which makes `delete` a soft delete. The soft deletes need a `MergeTree` table with two settings (see [ClickHouse](./clickhouse.md)).
 
 ## Using the entity
 

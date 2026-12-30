@@ -424,15 +424,13 @@ export class SQLQueryBuilderService {
     const escapedFieldName = fieldName.replace(regExps.dollarSign, '__ds__');
     const fieldString = `${cqs}${entityName}${cqs}.${cqs}${escapedFieldName}${cqs}`;
     const paramName = `${entityName}___${fieldAlias.replace(regExps.dollarSign, '__ds__')}_${fieldUniqueIteration}`;
-    const parsedInnerValue =
-      fieldValue instanceof Date ? fieldValue.valueOf() : fieldValue;
     if (operator === DataSelectOperator.Contains) {
       return this.getContainsFilter({
         entityName,
         fieldString,
         isNot,
         paramName,
-        value: parsedInnerValue
+        value: fieldValue
       });
     }
     const actualOperator =
@@ -443,7 +441,7 @@ export class SQLQueryBuilderService {
       (actualOperator && this.comparisonSqlOperators[actualOperator]) ||
       this.equalsSqlOperator;
     return {
-      params: { [paramName]: parsedInnerValue },
+      params: { [paramName]: fieldValue },
       query: `${fieldString} ${isNot ? sqlOperator.negated : sqlOperator.operator} :${paramName}`
     };
   }
@@ -499,7 +497,8 @@ export class SQLQueryBuilderService {
         typeof fieldValueItem === 'number' ||
         typeof fieldValueItem === 'bigint' ||
         typeof fieldValueItem === 'symbol' ||
-        typeof fieldValueItem === 'boolean'
+        typeof fieldValueItem === 'boolean' ||
+        fieldValueItem instanceof Date
       ) {
         // inefficient recheck, but reasonable code quality
         if (fieldValueItem === null && !hasNullValues) {
@@ -509,13 +508,6 @@ export class SQLQueryBuilderService {
         queryTemplateParamNames += `:${queryParamName}, `;
         paramsCount++;
         paramsForQuery[queryParamName] = fieldValueItem;
-        continue;
-      }
-      if (fieldValueItem instanceof Date) {
-        const queryParamName = `${fieldAlias}_${i}`;
-        queryTemplateParamNames += `:${queryParamName}, `;
-        paramsCount++;
-        paramsForQuery[queryParamName] = fieldValueItem.valueOf();
         continue;
       }
       isSimple = false;

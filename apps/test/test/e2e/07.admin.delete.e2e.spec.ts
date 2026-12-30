@@ -11,6 +11,8 @@ import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/ca
 
 import {
   TestCourse,
+  TestCourseListResponseBody,
+  TestCoursePageResponseBody,
   TestRedisTopology,
   TestUserLoginLog,
   TestUserTournamentProgress
@@ -28,12 +30,14 @@ import {
   findCourse,
   findCourseAuditLogs,
   findTournamentId,
+  findUserByEmail,
   findUserLoginLogs,
   getRedisNodeList,
   getStoredUserTournamentsProgress,
   getUserTournamentsProgressTTL,
   loginUser,
   readEndToEndTestsEnv,
+  requestCourses,
   requestCoursesWithBody,
   requestUserTournamentsProgress,
   setStoredUserTournamentsProgress
@@ -47,8 +51,13 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
   let client: Redis;
   let clusterClient: Cluster;
   let sentinelClient: Redis;
+  let supportAccessToken = '';
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
+    supportAccessToken = await loginUser(
+      'support@node-c.com',
+      'SupportPassword1'
+    );
     adminLoginLogs = await findUserLoginLogs(adminAccessToken);
     client = await connectToCacheHashmap();
     clusterClient = await connectToRedisCluster();
@@ -210,8 +219,8 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
       dataPreDeleteBody.result.items
     );
   });
-  it('should throw an error when trying to delete login logs of the admin user (not implemented for ClickHouse)', async () => {
-    const response = await fetch(
+  it('should throw a bad request error and delete no login logs when the filters of an administrator hold an empty date range', async () => {
+    const deleteResponse = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
       {
         headers: {
@@ -219,21 +228,50 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
           'content-type': 'application/json'
         },
         body: JSON.stringify({
-          filters: { datetime: adminLoginLogs[0].datetime }
+          filters: { datetime: {} }
         }),
         method: HttpMethod.DELETE.toUpperCase()
       }
     );
-    const responseBody = await response.json();
-    expect(response.status).toEqual(400);
-    expect(responseBody).toHaveProperty('error');
-    expect(responseBody.error).toEqual(
-      'Method ClickHouseSelectQueryBuilder.delete not implemented.'
+    expect(deleteResponse.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(await deleteResponse.json()).not.toHaveProperty('result');
+    expect(await findUserLoginLogs(adminAccessToken)).toEqual(adminLoginLogs);
+  });
+  it('should keep the deleted login logs of a user for the administrators', async () => {
+    const { datetime, userId: loginLogUserId } = adminLoginLogs[0];
+    const deletedLoginLogs: TestUserLoginLog[] = [];
+    const keptLoginLogs: TestUserLoginLog[] = [];
+    for (const loginLog of adminLoginLogs) {
+      if (
+        loginLog.datetime === datetime &&
+        loginLog.userId === loginLogUserId
+      ) {
+        deletedLoginLogs.push({ ...loginLog, deletedAt: expect.any(String) });
+        continue;
+      }
+      keptLoginLogs.push(loginLog);
+    }
+    const deleteResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { datetime, userId: loginLogUserId }
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
     );
-    expect(responseBody).toHaveProperty('statusCode');
-    expect(responseBody.statusCode).toEqual(400);
-    const dataPostDelete = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc`,
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect(await deleteResponse.json()).toEqual({
+      result: { count: deletedLoginLogs.length }
+    });
+    expect(await findUserLoginLogs(adminAccessToken)).toEqual(keptLoginLogs);
+    const withDeletedResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&withDeleted=true&orderBy[requestId]=asc&` +
+        `filters[datetime]=${encodeURIComponent(datetime)}&filters[userId]=${loginLogUserId}`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -242,8 +280,89 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
         method: HttpMethod.GET
       }
     );
-    const dataPostDeleteBody = await dataPostDelete.json();
-    expect(dataPostDeleteBody.result.items).toEqual(adminLoginLogs);
+    expect(withDeletedResponse.status).toEqual(HttpStatus.OK);
+    expect((await withDeletedResponse.json()).result.items).toEqual(
+      deletedLoginLogs
+    );
+  });
+  it('should erase the login logs of a user for good, also the ones that an administrator deleted before, when an administrator deletes them with softDelete set to false', async () => {
+    const supportUserId = (
+      await findUserByEmail(adminAccessToken, 'support@node-c.com')
+    ).id;
+    const loginLogsBeforeDelete = await findUserLoginLogs(adminAccessToken);
+    const keptLoginLogs: TestUserLoginLog[] = [];
+    const supportLoginLogs: TestUserLoginLog[] = [];
+    for (const loginLog of loginLogsBeforeDelete) {
+      if (Number(loginLog.userId) === supportUserId) {
+        supportLoginLogs.push(loginLog);
+        continue;
+      }
+      keptLoginLogs.push(loginLog);
+    }
+    expect(supportLoginLogs.length).toBeGreaterThan(0);
+    const { datetime, userId: supportLoginLogUserId } = supportLoginLogs[0];
+    const softDeletedLoginLogs: TestUserLoginLog[] = [];
+    for (const loginLog of supportLoginLogs) {
+      if (loginLog.datetime === datetime) {
+        softDeletedLoginLogs.push(loginLog);
+      }
+    }
+    const softDeleteResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { datetime, userId: supportLoginLogUserId },
+          returnOriginalItems: true
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(softDeleteResponse.status).toEqual(HttpStatus.OK);
+    const softDeleteResponseBody = await softDeleteResponse.json();
+    expect(softDeleteResponseBody.result.count).toEqual(
+      softDeletedLoginLogs.length
+    );
+    expect(softDeleteResponseBody.result.originalItems).toHaveLength(
+      softDeletedLoginLogs.length
+    );
+    expect(softDeleteResponseBody.result.originalItems).toEqual(
+      expect.arrayContaining(softDeletedLoginLogs)
+    );
+    const deleteResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          filters: { userId: supportUserId },
+          softDelete: false
+        }),
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect(await deleteResponse.json()).toEqual({
+      result: { count: supportLoginLogs.length }
+    });
+    expect(await findUserLoginLogs(adminAccessToken)).toEqual(keptLoginLogs);
+    const withDeletedResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&withDeleted=true&filters[userId]=${supportUserId}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(withDeletedResponse.status).toEqual(HttpStatus.OK);
+    expect((await withDeletedResponse.json()).result.items).toEqual([]);
   });
   it('should delete courses in the DB - filter by id', async () => {
     const dataPreDelete = await fetch(
@@ -306,6 +425,70 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
         })
       ]
     });
+  });
+  it('should find a deleted course only for the support user, whose permission is the only one that allows withDeleted', async () => {
+    const courseIds = await findAllCourseIds(adminAccessToken, 'main');
+    const courseIdToDelete = courseIds[courseIds.length - 1];
+    const deleteResponse = await requestCoursesWithBody(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: { filters: { id: courseIdToDelete } },
+        method: HttpMethod.DELETE,
+        path: ''
+      }
+    );
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect(deleteResponse.body.result).toEqual({ count: 1 });
+    const supportResponse = await requestCourses<TestCourseListResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      supportAccessToken,
+      `?findAll=true&withDeleted=true&filters[id]=${courseIdToDelete}`
+    );
+    expect(supportResponse.status).toEqual(HttpStatus.OK);
+    expect(supportResponse.body.result.items).toEqual([
+      expect.objectContaining({
+        deletedAt: expect.any(String),
+        id: courseIdToDelete
+      })
+    ]);
+    const adminResponse = await requestCourses<TestCourseListResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      `?findAll=true&withDeleted=true&filters[id]=${courseIdToDelete}`
+    );
+    expect(adminResponse.status).toEqual(HttpStatus.OK);
+    expect(adminResponse.body.result.items).toEqual([]);
+    expect(await findAllCourseIds(adminAccessToken, 'main')).not.toContain(
+      courseIdToDelete
+    );
+  });
+  it('should count the deleted courses in the total of a page when the request sets withDeleted', async () => {
+    const adminCourseIds = await findAllCourseIds(adminAccessToken, 'main');
+    const supportCoursesResponse =
+      await requestCourses<TestCourseListResponseBody>(
+        BASE_URL_COURSE_PLATFORM_DELEGATED,
+        supportAccessToken,
+        '?findAll=true&withDeleted=true'
+      );
+    expect(supportCoursesResponse.status).toEqual(HttpStatus.OK);
+    const supportCoursesCount = supportCoursesResponse.body.result.items.length;
+    expect(supportCoursesCount).toBeGreaterThan(adminCourseIds.length);
+    const pageResponse = await requestCourses<TestCoursePageResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      supportAccessToken,
+      '?page=1&perPage=1&withDeleted=true'
+    );
+    expect(pageResponse.status).toEqual(HttpStatus.OK);
+    expect(pageResponse.body.result).toEqual(
+      expect.objectContaining({
+        more: true,
+        page: 1,
+        perPage: 1,
+        totalCount: supportCoursesCount
+      })
+    );
+    expect(pageResponse.body.result.items).toHaveLength(1);
   });
   it('should throw an error when trying to delete courses in the DB without filters', async () => {
     const dataPreDelete = await fetch(

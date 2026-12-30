@@ -54,7 +54,7 @@ const DataModuleVariantLoginLogEntitySchema: ClickHouseDBEntitySchema<StartWithD
     options: {
       columns: {
         datetime: {
-          isCreationDate: true,
+          createDate: true,
           type: ClickHouseDBEntitySchemaColumnType.DateTime
         },
         userId: { type: ClickHouseDBEntitySchemaColumnType.BigInteger }

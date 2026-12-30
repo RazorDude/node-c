@@ -40,7 +40,7 @@ Neither `defaultTTL` nor a per-entity `ttl` is set. With `useHashmap: true` (the
 Redis updates and deletes need the primary keys in the filters. See [Redis / Valkey](./Data/redis.md#behaviour).
 
 **`Method ClickHouseSelectQueryBuilder.X not implemented.`**
-ClickHouse supports inserts, finds and counts only - no updates, deletes or joins. See [ClickHouse](./Data/clickhouse.md).
+ClickHouse supports inserts, finds, counts and deletes, but no updates or joins. Its deletes need a `MergeTree` table. See [ClickHouse](./Data/clickhouse.md).
 
 **My seed or migration has no effect.**
 Migrations and seeds run from `dist` - rebuild the app first. Also check that its timestamp is later than the migrations it depends on. See [Seeding data](./Recipes/seeding-data.md).

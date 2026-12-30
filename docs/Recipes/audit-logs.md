@@ -11,12 +11,16 @@ ClickHouse tables aren't created by migrations. The e2e setup creates this one w
 ```sql
 create table <database>.userLoginLogs (
   datetime datetime not null,
+  deletedAt Nullable(DateTime),
   durationInSeconds Float64 not null,
   mfaUsed Bool not null,
   requestId Nullable(String),
   userId bigint unsigned not null
-) engine Log
+) engine MergeTree order by datetime
+settings enable_block_number_column = 1, enable_block_offset_column = 1
 ```
+
+The `deletedAt` column makes the deletes soft deletes, which keep the logs for an audit. The soft delete runs a lightweight `UPDATE` statement, which needs the `MergeTree` engine and the two settings.
 
 ## 2. Add the data module and entity
 
@@ -33,7 +37,8 @@ export class DataAuditModule extends ClickHouseDBModule {
 export const DataAuditUserLoginLogEntitySchema: ClickHouseDBEntitySchema<DataAuditUserLoginLog> = {
   options: {
     columns: {
-      datetime: { isCreationDate: true, type: ClickHouseDBEntitySchemaColumnType.DateTime },
+      datetime: { createDate: true, type: ClickHouseDBEntitySchemaColumnType.DateTime },
+      deletedAt: { deleteDate: true, nullable: true, type: ClickHouseDBEntitySchemaColumnType.DateTime },
       durationInSeconds: { type: ClickHouseDBEntitySchemaColumnType.Double },
       mfaUsed: { type: ClickHouseDBEntitySchemaColumnType.Boolean },
       requestId: { nullable: true, type: ClickHouseDBEntitySchemaColumnType.Varchar },
@@ -68,7 +73,7 @@ async complete(data: CompleteData, options: CompleteOptions): Promise<CompleteRe
 
 The request id connects the entry with the lines that the app logged for the same request.
 
-The ClickHouse repository sets the `datetime` to the current date, because the column has `isCreationDate: true`, and `create` returns the inserted row (see [Defining entities](../Data/entities.md#clickhouse)).
+The ClickHouse repository sets the `datetime` to the current date, because the column has `createDate: true`, and `create` returns the inserted row (see [Defining entities](../Data/entities.md#clickhouse)).
 
 > [!WARNING]
 > ClickHouse's `DateTime` doesn't accept ISO strings, which have a `T` and milliseconds. The repository formats the `Date` objects and the ISO strings of the `DateTime` columns as `YYYY-MM-DD hh:mm:ss` before it inserts them, so pass one of those or a value that already has that format.

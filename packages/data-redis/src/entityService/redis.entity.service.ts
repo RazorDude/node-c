@@ -157,8 +157,8 @@ export class RedisEntityService<
       );
     }
     const { items: itemsToDelete } = await this.find(
-      { filters, findAll: true },
-      { requirePrimaryKeys }
+      { filters: parsedFilters, findAll: true },
+      { processFiltersAllowedFieldsEnabled: false, requirePrimaryKeys }
     );
     const results: string[] = await this.save(itemsToDelete, {
       delete: true,
@@ -286,7 +286,7 @@ export class RedisEntityService<
       );
     }
     const result = await this.repository.find(
-      { filters, individualSearch: true, page: 1, perPage: 1 },
+      { filters: parsedFilters, individualSearch: true, page: 1, perPage: 1 },
       { requirePrimaryKeys }
     );
     return result.items[0] || null;
@@ -305,10 +305,9 @@ export class RedisEntityService<
     ReturnData = unknown
   >(data: Data, options: ServiceSaveOptions): Promise<ReturnData> {
     const { configProvider, dataModuleName, entityName, repository } = this;
-    const { settingsPerEntity } = configProvider.config.data[
-      dataModuleName
-    ] as AppConfigDataNoSQL;
-    const validationSettings =
+    const { settingsPerEntity, validationSettings } = configProvider.config
+      .data[dataModuleName] as AppConfigDataNoSQL;
+    const entityValidationSettings =
       settingsPerEntity?.[entityName]?.validationSettings;
     const {
       delete: optDelete,
@@ -337,9 +336,9 @@ export class RedisEntityService<
       transactionId,
       ttl,
       validate:
-        typeof validate === 'undefined'
-          ? Boolean(validationSettings?.isEnabled)
-          : validate
+        validate ??
+        entityValidationSettings?.isEnabled ??
+        Boolean(validationSettings?.isEnabled)
     })) as ReturnData;
   }
 

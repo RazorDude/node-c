@@ -16,6 +16,21 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - multi-service findOn
   beforeAll(async () => {
     adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
   });
+  it('should find one cached course in the hashmap cache by its id and ignore a filter that is not a column of the course', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/4?dataServices[]=cacheHashmap&filters[notAColumn]=1`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result).toEqual(expect.objectContaining({ id: 4 }));
+  });
   it('should find a course in the db that does not exist in the cache, by id - when the first service is the cache', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/11?dataServices[]=cache&dataServices[]=main`,

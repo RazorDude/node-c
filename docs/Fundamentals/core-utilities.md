@@ -22,7 +22,7 @@ getNested({ user: { assignedCourses: [] } }, 'user.assignedCourses.id');
   - When the path *ends* on an array, the array itself is the value.
 - `paths` gives the concrete path of each value, with array indexes filled in.
 - `values` containes the non-flattened values found at each `path`.
-- **Escaping dots** - a segment wrapped in `$...$` is one key: `filters.$courseType.name$` reads the key `courseType.name` inside `filters`. With `removeNestedFieldEscapeSign: true`, the `$` signs are removed from the key before reading it.
+- **Escaping dots** - a segment wrapped in `$...$` is one key: `filters.$courseType.name$` reads the key `courseType.name` inside `filters`. The `$` signs are removed from the key before reading it, unless `removeNestedFieldEscapeSign: false` is passed.
 - `arrayItemsShouldBeUnique: true` drops duplicate values.
 
 ## `setNested(parent, path, value, options?)`
@@ -31,7 +31,7 @@ Writes a value at a dot-separated path and returns whether anything was set.
 
 - Missing intermediate objects are created.
 - When the path continues past an array (without an index), the value is set **in every item** - this is how, in the access control systen, output rules like `result.items.deletedAt` apply to every found item.
-- Supports the same `$...$` escaping and `removeNestedFieldEscapeSign` option as `getNested`.
+- Supports the same `$...$` escaping and `removeNestedFieldEscapeSign` option as `getNested`. The options also apply to the items of an array that the path continues past.
 - `setNestedArraysPerIndex` is accepted but not implemented yet.
 
 ## `loadDynamicModules(folderData, options?)`

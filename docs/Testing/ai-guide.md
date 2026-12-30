@@ -5,7 +5,7 @@ Checklists for working on the e2e suite. See [End-to-end tests](./e2e.md) for th
 ## Before writing a test
 
 1. Find the file it belongs to - files are numbered by flow (admin CRUD in 01-07, user 0 in 08, the other users in 09). A new flow gets the next number.
-2. Check what earlier files did to the data you need (creates in 02/04, updates in 06, soft deletes in 07). Compare with the admin's result for the same query rather than hardcoding values.
+2. Check what earlier files did to the data you need (creates in 02/04, updates in 06, soft deletes in 07). The login logs are deleted in 07 and 08: 07 soft-deletes some of the admin's logs and erases the support user's logs, and 08 soft-deletes all of user 0's logs. Compare with the admin's result for the same query rather than hardcoding values.
 3. Use the helpers in `common/e2e.common.ts` and the types in `common/e2e.common.definitions.ts`.
 4. No `expect` inside conditionals - check the individual properties of the affected items.
 
@@ -20,7 +20,7 @@ Checklists for working on the e2e suite. See [End-to-end tests](./e2e.md) for th
 
 ## Coverage
 
-`npm run test` collects V8 coverage from the running apps and the startup variant scripts into `coverage/results-data`. `npm run test:report-coverage` prints the text report, writes the HTML one to `coverage/report` and exits with an error when statements are below 99.03%, branches below 95.75%, functions below 98.65% or lines below 99.03%. Migrations, seeds and a few generated or CLI files are excluded.
+`npm run test` collects V8 coverage from the running apps and the startup variant scripts into `coverage/results-data`. `npm run test:report-coverage` prints the text report, writes the HTML one to `coverage/report` and exits with an error when statements are below 99.15%, branches below 95.92%, functions below 99.56% or lines below 99.15%. Migrations, seeds and a few generated or CLI files are excluded.
 
 When adding code to the framework, add the e2e cases that reach it in the same change:
 

@@ -142,6 +142,7 @@ export interface TestUser {
 // userId is a 64-bit integer in ClickHouse, so it may be returned as a string
 export interface TestUserLoginLog {
   datetime: string;
+  deletedAt: string | null;
   durationInSeconds: number;
   mfaUsed: boolean;
   requestId: string | null;

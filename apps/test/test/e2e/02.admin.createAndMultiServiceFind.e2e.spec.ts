@@ -1878,4 +1878,72 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       primaryIdsBefore
     );
   });
+  it('should find only the courses that were added after a given date, with a $gte filter on createdAt', async () => {
+    const allCoursesResponse = await requestCourses<TestCourseListResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      '?findAll=true'
+    );
+    expect(allCoursesResponse.status).toEqual(HttpStatus.OK);
+    const allCourses = allCoursesResponse.body.result.items;
+    let latestCreatedAt = 0;
+    for (const course of allCourses) {
+      const createdAt = new Date(course.createdAt!).valueOf();
+      if (createdAt > latestCreatedAt) {
+        latestCreatedAt = createdAt;
+      }
+    }
+    const expectedIds: number[] = [];
+    for (const course of allCourses) {
+      if (new Date(course.createdAt!).valueOf() >= latestCreatedAt) {
+        expectedIds.push(course.id);
+      }
+    }
+    expect(expectedIds.length).toBeLessThan(allCourses.length);
+    const from = new Date(latestCreatedAt).toISOString();
+    const { body, status } = await requestCourses<TestCourseListResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      `?findAll=true&filters[createdAt][$gte]=${encodeURIComponent(from)}`
+    );
+    expect(status).toEqual(HttpStatus.OK);
+    expect(getCourseIds(body.result.items, true)).toEqual(
+      expectedIds.sort((a, b) => a - b)
+    );
+  });
+  it('should find only the courses that were added between two dates, with a $between filter on createdAt', async () => {
+    const allCoursesResponse = await requestCourses<TestCourseListResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      '?findAll=true'
+    );
+    expect(allCoursesResponse.status).toEqual(HttpStatus.OK);
+    const allCourses = allCoursesResponse.body.result.items;
+    let earliestCreatedAt = Number.MAX_SAFE_INTEGER;
+    for (const course of allCourses) {
+      const createdAt = new Date(course.createdAt!).valueOf();
+      if (createdAt < earliestCreatedAt) {
+        earliestCreatedAt = createdAt;
+      }
+    }
+    const expectedIds: number[] = [];
+    for (const course of allCourses) {
+      if (new Date(course.createdAt!).valueOf() === earliestCreatedAt) {
+        expectedIds.push(course.id);
+      }
+    }
+    expect(expectedIds.length).toBeLessThan(allCourses.length);
+    const from = new Date(earliestCreatedAt).toISOString();
+    // the DB keeps microseconds, which the returned dates leave out
+    const to = new Date(earliestCreatedAt + 1).toISOString();
+    const { body, status } = await requestCourses<TestCourseListResponseBody>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      `?findAll=true&filters[createdAt][$between][]=${encodeURIComponent(from)}&filters[createdAt][$between][]=${encodeURIComponent(to)}`
+    );
+    expect(status).toEqual(HttpStatus.OK);
+    expect(getCourseIds(body.result.items, true)).toEqual(
+      expectedIds.sort((a, b) => a - b)
+    );
+  });
 });

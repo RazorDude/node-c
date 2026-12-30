@@ -14,7 +14,7 @@ export const getDefaultEntitySchema = (
   return {
     columns: {
       createdAt: {
-        isCreationDate: true,
+        createDate: true,
         type: EntitySchemaColumnType.TimestampTz
       },
       id: {
@@ -24,7 +24,7 @@ export const getDefaultEntitySchema = (
         type: idColumn
       },
       updatedAt: {
-        isUpdateDate: true,
+        updateDate: true,
         type: EntitySchemaColumnType.TimestampTz
       }
     },

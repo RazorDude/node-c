@@ -8,7 +8,7 @@
     - `@node-c/data-redis`: `RedisEntityService(repository)`, `RedisEntityRepositoryService(schema, store)` and `RedisStoreService(client)`.
     - `@node-c/api-rest`: `RESTAPIEntityController(domainEntityService, dtos, reflector, defaultRouteMethods?)`.
     - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
-  - The coverage thresholds are 99% (statements), 95.66% (branches), 98.66% (functions) and 99% (lines).
+  - The coverage thresholds are 99.15% (statements), 95.92% (branches), 99.56% (functions) and 99.15% (lines).
   - Moved the TODO comments to `tmp/todo.md`.
 - `apps/first-steps`
   - Uses Express 5, and the entity schema is now `DataDBTaskEntitySchema`.
@@ -26,6 +26,8 @@
   - Creating a course also creates its new lessons, and `DataDBUserSubscriber` hashes passwords with the new `passwordHashing` config.
   - The audit logs store the request id and the deleted courses, and the login logs store the duration and the MFA use.
   - Removed the unused `ttlPerEntity` setting.
+  - The courses controller passes the `withDeleted` query value on in the private options. Only the new `CourseSupport` role may send it, because the other course permissions forbid it.
+  - Deleting login logs is a soft delete, and the login statistics leave the deleted ones out. Only the admins read them with `withDeleted` and erase them with `softDelete: false`, because the users' own login logs permissions forbid both.
   - Fixed `DataDBUsersService`, which ignored private options such as `withDeleted`.
   - More e2e tests and startup variants, which bring the coverage close to 100%.
 - `packages/api-common`
@@ -48,6 +50,8 @@
   - BREAKING: The CRUD methods of `DataEntityService` are abstract, with the new abstract `transaction`, `getPrimaryKeys` and `getColumnNames`. `ProcessObjectAllowedFieldsOptions` no longer has `allowedFields`.
   - BREAKING: The IAM config requires `jwtIdSecret`, and `DomainRunMethodInAdditionalServicesOptions` requires `methodArgs` and `optionsArgIndex`.
   - BREAKING: `DataEntityService.count` returns `Promise<number>` instead of `Promise<number | undefined>`.
+  - BREAKING: `getNested`, `setNested` and `parseEscapedFieldName` remove the `$` signs of an escaped name by default. Pass `removeNestedFieldEscapeSign: false` to keep them.
+  - Fixed `setNested`, which didn't pass its options on to the items of an array.
   - New IAM config options: `purgeOldFromData`, `jwtAudience`, `jwtAcceptedAudiences`, `providerJwtAccessSecret`, `providerJwtIdSecret` and `oauth2.userInfoUrl`.
   - Added `DomainActionSource`, `DomainBasePrivateOptions`, `LoggerService.getRequestId`, `DomainEntityService.omitUnrequestedOriginalItems` and `isGenericObject`.
   - DEPRECATED: `loadDynamicModules` warns about the exports that end with `Entity`. Rename them to `*EntitySchema`.
@@ -55,7 +59,9 @@
   - The constants moved to `*.constants.ts` files with the same export names, and `DomainEntityService` no longer deep-clones the arguments of its additional services.
 - `packages/data-clickhouse`
   - BREAKING: `ClickHouseDBEntitySchemaColumnType.UUID` is replaced by `UUIDV4` and `UUIDV7`.
-  - The new `ClickHouseConnectionService` removes the `forwardRef` between the repository and the entity manager.
+  - BREAKING: The `isCreationDate`, `isDeletionDate` and `isUpdateDate` column options are now `createDate`, `deleteDate` and `updateDate`, the same as in the RDB schemas, so `delete` is a soft delete on an entity with a `deleteDate` column.
+  - `delete` works now. `ClickHouseSelectQueryBuilder.softDelete` returns the new `ClickHouseSoftDeleteQueryBuilder`, which runs a lightweight `UPDATE`, and `ClickHouseSelectQueryBuilder.delete` returns the new `ClickHouseDeleteQueryBuilder`, which runs a lightweight `DELETE FROM`. Both extend the new `ClickHouseWriteQueryBuilder`, which extends the new `ClickHouseBaseQueryBuilder`. Both need a `MergeTree` table, and the soft delete also needs the `enable_block_number_column` and `enable_block_offset_column` table settings.
+  - The new `ClickHouseConnectionService` removes the `forwardRef` between the repository and the entity manager, and has a `command` method for the statements that return no rows.
   - `save` returns the inserted rows and fills the dates and the generated UUIDs. Added the `nullable` option, the `Double` type and `ClickHouseDBRepository.query`.
   - Fixed `getPrimaryKeys`, which returned `undefined`, and `getCount`, which returned `NaN` instead of 0 when ClickHouse returned no row.
 - `packages/data-rdb`
@@ -64,6 +70,9 @@
   - Added `transaction`, `getPrimaryKeys` and `getColumnNames`.
   - `update` with `returnData` reads the updated rows again, and `find` accepts `findAll` only as a boolean.
   - Fixed `delete` with relation filters, which returned `originalItems` unasked.
+  - Fixed `delete` with `returnOriginalItems` on an entity without primary keys, which built an invalid query. It now deletes by the filters.
+  - Fixed `delete` with filters that build no condition, such as `{ datetime: {} }`, which deleted every row. It now throws the same error as a delete without filters.
+  - Fixed the `Date` values in the filters, which the query builder turned into numbers, and the `totalCount` of `find` with `withDeleted`, which left out the deleted rows.
   - BREAKING: A filter with an empty list, also under `$not`, now matches nothing, and the methods skip the query. Before, the filter was dropped, so `delete` and `update` changed every row. In an `$or`, a branch with an empty list is left out.
 - `packages/data-redis`
   - BREAKING: Renamed to the data layer names: `RedisEntityModule`, `RedisEntityRepositoryModule`, `RedisEntityRepositoryService`, `EntityRepositoryFind*` and `REDIS_ENTITY_REPOSITORY_SCHEMA`.
@@ -71,10 +80,12 @@
   - BREAKING: Removed `SaveOptionsOnConflict` (use `DataSaveOnConflict`), `isDeletionDate` and the `flattenArray` option, and `validateItems` is now `validateItem`.
   - BREAKING: A save with `onConflict: doNothing` no longer returns an item that was already stored.
   - BREAKING: `RedisEntityService` no longer takes the store, and `RedisEntityRepositoryModule` no longer exports `RedisStoreService`.
-  - Added transactions, the `uuidv7` column type and the `isCreationDate` and `isUpdateDate` columns. In cluster mode, the scans run on all masters and the transactions run per hash slot. With `useHashmap`, the TTLs apply per field (`HEXPIRE`).
+  - Added transactions, the `uuidv7` column type and the `createDate` and `updateDate` column options, which have the same names as in the RDB schemas. In cluster mode, the scans run on all masters and the transactions run per hash slot. With `useHashmap`, the TTLs apply per field (`HEXPIRE`).
   - Fixed simultaneous creates, which could overwrite each other or get the same generated `integer` key. The store's `set` has a new `onConflict` option, and the store has a new `increment` method.
   - Fixed the pagination and `totalCount` of `find`, `findAll` without filters, the top-level `onConflict: doNothing` and the unchecked `EXEC` results.
   - Fixed filters with an empty list of primary key values, which matched every item or threw. Now they don't build the store keys, and they match no item.
+  - Fixed `findOne` and `delete` of `RedisEntityService`, which searched with the unprocessed filters, so a filter that isn't a column of the entity reached the search.
+  - Fixed the module-level `validationSettings.isEnabled`, which had no effect. An entity's own `isEnabled` comes first, so an explicit `false` turns the validation off for that entity.
 - `packages/data-typeorm`
   - Maps the MySQL, SQLite and Postgres errors to 400 errors, and provides the `RDB_ENTITY_MANAGER` token.
 - `packages/domain-iam`

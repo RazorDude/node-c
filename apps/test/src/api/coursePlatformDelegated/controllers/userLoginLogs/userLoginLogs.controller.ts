@@ -1,13 +1,21 @@
 import { Controller, Get, Injectable, Query } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { APIEntityMethod, AccessControlContext } from '@node-c/api-common';
+import {
+  APIEntityMethod,
+  AccessControlContext,
+  DefaultDtos
+} from '@node-c/api-common';
+import { type RequestWithLocals } from '@node-c/api-http';
 import { RESTAPIEntityController } from '@node-c/api-rest';
+import { type DomainFindPrivateOptions } from '@node-c/core';
 
 import { DataAuditUserLoginLogsStatistics } from '../../../../data/audit/entities/userLoginLogs/userLoginLogs.definitions.js';
 import { DataAuditUserLoginLog } from '../../../../data/audit/entities/userLoginLogs/userLoginLogs.entity.js';
 import { DomainCoursePlatformDelegatedUserLoginLogsService } from '../../../../domain/coursePlatformDelegated/services/userLoginLogs/userLoginLogs.service.js';
 
+import { APICoursePlatformDelegatedUserLoginLogsDeleteDto } from './dto/delete.dto.js';
+import { APICoursePlatformDelegatedUserLoginLogsFindDto } from './dto/find.dto.js';
 import { APICoursePlatformDelegatedUserLoginLogsGetStatisticsDto } from './dto/getStatistics.dto.js';
 
 @AccessControlContext('CoursePlatformUserLoginLogsEntityController')
@@ -15,7 +23,11 @@ import { APICoursePlatformDelegatedUserLoginLogsGetStatisticsDto } from './dto/g
 @Controller('userLoginLogs')
 export class APICoursePlatformDelegatedUserLoginLogsEntityController extends RESTAPIEntityController<
   DataAuditUserLoginLog,
-  DomainCoursePlatformDelegatedUserLoginLogsService
+  DomainCoursePlatformDelegatedUserLoginLogsService,
+  Omit<DefaultDtos<DataAuditUserLoginLog>, 'Delete' | 'Find'> & {
+    Delete: APICoursePlatformDelegatedUserLoginLogsDeleteDto;
+    Find: APICoursePlatformDelegatedUserLoginLogsFindDto;
+  }
 > {
   constructor(
     domainEntityService: DomainCoursePlatformDelegatedUserLoginLogsService,
@@ -23,10 +35,23 @@ export class APICoursePlatformDelegatedUserLoginLogsEntityController extends RES
   ) {
     super(
       domainEntityService,
-      RESTAPIEntityController.getDefaultDtos<DataAuditUserLoginLog>(),
+      {
+        ...RESTAPIEntityController.getDefaultDtos<DataAuditUserLoginLog>(),
+        delete: APICoursePlatformDelegatedUserLoginLogsDeleteDto,
+        find: APICoursePlatformDelegatedUserLoginLogsFindDto
+      },
       reflector,
       [APIEntityMethod.Delete, APIEntityMethod.Find, APIEntityMethod.Update]
     );
+  }
+
+  protected getPrivateOptions(
+    req: RequestWithLocals<unknown>
+  ): DomainFindPrivateOptions {
+    return {
+      ...super.getPrivateOptions(req),
+      withDeleted: req.query.withDeleted === 'true'
+    };
   }
 
   @Get('statistics')

@@ -1028,11 +1028,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(5);
+    expect(responseBody.result.totalCount).toEqual(6);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(5);
+    expect(responseBody.result.items.length).toEqual(6);
     // check the properties of the returned items - should be ordered by id, asc
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 6; i++) {
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
@@ -1054,7 +1054,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(2);
     expect(responseBody.result.more).toEqual(true);
-    expect(responseBody.result.totalCount).toEqual(5);
+    expect(responseBody.result.totalCount).toEqual(6);
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items.length).toEqual(2);
     // check the properties of the returned items - should be ordered by id, asc
@@ -1080,7 +1080,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(2);
     expect(responseBody.result.more).toEqual(true);
-    expect(responseBody.result.totalCount).toEqual(5);
+    expect(responseBody.result.totalCount).toEqual(6);
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items.length).toEqual(2);
     // check the properties of the returned items - should be ordered by id, asc
@@ -1106,7 +1106,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(2);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(5);
+    expect(responseBody.result.totalCount).toEqual(6);
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items.length).toEqual(0);
   });
@@ -1128,7 +1128,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(2);
     expect(responseBody.result.perPage).toEqual(2);
     expect(responseBody.result.more).toEqual(true);
-    expect(responseBody.result.totalCount).toEqual(5);
+    expect(responseBody.result.totalCount).toEqual(6);
     expect(responseBody.result).toHaveProperty('items');
     expect(responseBody.result.items.length).toEqual(2);
     // check the properties of the returned items - should be ordered by id, asc
@@ -1154,12 +1154,12 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(5);
+    expect(responseBody.result.totalCount).toEqual(6);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(5);
+    expect(responseBody.result.items.length).toEqual(6);
     // check the properties of the returned items - should be ordered by id, desc
-    for (let i = 1; i <= 5; i++) {
-      expect(responseBody.result.items[i - 1].id).toEqual(6 - i);
+    for (let i = 1; i <= 6; i++) {
+      expect(responseBody.result.items[i - 1].id).toEqual(7 - i);
     }
   });
   it('should find courses in the DB (sorting on multiple fields, including aliased ones)', async () => {
@@ -1334,11 +1334,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(5);
+    expect(responseBody.result.totalCount).toEqual(6);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(5);
+    expect(responseBody.result.items.length).toEqual(6);
     // check the properties of the returned items - should be ordered by id, asc
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 6; i++) {
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
@@ -1390,11 +1390,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(5);
+    expect(responseBody.result.totalCount).toEqual(6);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(5);
+    expect(responseBody.result.items.length).toEqual(6);
     // check the properties of the returned items - should be ordered by id, asc
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 6; i++) {
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
@@ -1444,11 +1444,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(4);
+    expect(responseBody.result.totalCount).toEqual(5);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(4);
+    expect(responseBody.result.items.length).toEqual(5);
     // check the properties of the returned items - should be ordered by id, asc
-    const expectedIds = [1, 2, 3, 5];
+    const expectedIds = [1, 2, 3, 5, 6];
     for (const i in expectedIds) {
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
@@ -1580,12 +1580,12 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    // $and matches users 1, 2 and 5; $or matches users 1, 4 and 5
-    expect(responseBody.result.totalCount).toEqual(2);
+    // $and matches users 1, 2, 5 and 6; $or matches users 1, 4, 5 and 6
+    expect(responseBody.result.totalCount).toEqual(3);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(2);
+    expect(responseBody.result.items.length).toEqual(3);
     // check the properties of the returned items - should be ordered by id, asc
-    const expectedIds = [1, 5];
+    const expectedIds = [1, 5, 6];
     for (const i in expectedIds) {
       expect(responseBody.result.items[i].id).toEqual(expectedIds[i]);
     }
@@ -1631,10 +1631,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(1);
+    expect(responseBody.result.totalCount).toEqual(2);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(1);
+    expect(responseBody.result.items.length).toEqual(2);
     expect(responseBody.result.items[0].id).toEqual(1);
+    expect(responseBody.result.items[1].id).toEqual(6);
   });
   it('should find users in the DB (filters - $not operator inside a field, as a single value)', async () => {
     const response = await fetch(
@@ -1654,11 +1655,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(4);
+    expect(responseBody.result.totalCount).toEqual(5);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(4);
+    expect(responseBody.result.items.length).toEqual(5);
     // check the properties of the returned items - should be ordered by id, asc
-    for (let i = 2; i <= 5; i++) {
+    for (let i = 2; i <= 6; i++) {
       expect(responseBody.result.items[i - 2].id).toEqual(i);
     }
   });
@@ -1680,11 +1681,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(2);
+    expect(responseBody.result.totalCount).toEqual(3);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(2);
+    expect(responseBody.result.items.length).toEqual(3);
     // check the properties of the returned items - should be ordered by id, asc
-    for (let i = 4; i <= 5; i++) {
+    for (let i = 4; i <= 6; i++) {
       expect(responseBody.result.items[i - 4].id).toEqual(i);
     }
   });
@@ -1706,11 +1707,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(4);
+    expect(responseBody.result.totalCount).toEqual(5);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(4);
+    expect(responseBody.result.items.length).toEqual(5);
     // check the properties of the returned items - should be ordered by id, asc
-    for (let i = 2; i <= 5; i++) {
+    for (let i = 2; i <= 6; i++) {
       expect(responseBody.result.items[i - 2].id).toEqual(i);
     }
   });
@@ -1732,11 +1733,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody.result.page).toEqual(1);
     expect(responseBody.result.perPage).toEqual(10);
     expect(responseBody.result.more).toEqual(false);
-    expect(responseBody.result.totalCount).toEqual(4);
+    expect(responseBody.result.totalCount).toEqual(5);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(4);
+    expect(responseBody.result.items.length).toEqual(5);
     // check the properties of the returned items - should be ordered by id, asc
-    for (let i = 2; i <= 5; i++) {
+    for (let i = 2; i <= 6; i++) {
       expect(responseBody.result.items[i - 2].id).toEqual(i);
     }
   });
@@ -1885,9 +1886,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
-    expect(responseBody.result.totalCount).toEqual(1);
-    expect(responseBody.result.items.length).toEqual(1);
+    expect(responseBody.result.totalCount).toEqual(2);
+    expect(responseBody.result.items.length).toEqual(2);
     expect(responseBody.result.items[0].id).toEqual(5);
+    expect(responseBody.result.items[1].id).toEqual(6);
   });
   it('should find users in the DB (filters - $not operator + $lte operator)', async () => {
     const response = await fetch(
@@ -1902,9 +1904,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
-    expect(responseBody.result.totalCount).toEqual(1);
-    expect(responseBody.result.items.length).toEqual(1);
+    expect(responseBody.result.totalCount).toEqual(2);
+    expect(responseBody.result.items.length).toEqual(2);
     expect(responseBody.result.items[0].id).toEqual(5);
+    expect(responseBody.result.items[1].id).toEqual(6);
   });
   it('should find users in the DB (filters - $not operator + $between operator)', async () => {
     const response = await fetch(
@@ -1919,9 +1922,10 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     );
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
-    expect(responseBody.result.totalCount).toEqual(1);
-    expect(responseBody.result.items.length).toEqual(1);
+    expect(responseBody.result.totalCount).toEqual(2);
+    expect(responseBody.result.items.length).toEqual(2);
     expect(responseBody.result.items[0].id).toEqual(1);
+    expect(responseBody.result.items[1].id).toEqual(6);
   });
   it('should find users in the DB (filters - $contains operator on a JSON field of a relation, and the same with $not)', async () => {
     const allUsersResponse = await fetch(
@@ -2187,12 +2191,12 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     // check the basic properties of the request
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.page).toEqual(1);
-    expect(responseBody.result.perPage).toEqual(5);
+    expect(responseBody.result.perPage).toEqual(6);
     expect(responseBody.result.more).toEqual(false);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(5);
+    expect(responseBody.result.items.length).toEqual(6);
     // check the properties of the returned items - should be ordered by id, desc
-    for (let i = 5; i >= 1; i--) {
+    for (let i = 6; i >= 1; i--) {
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });
@@ -2212,12 +2216,12 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     // check the basic properties of the request
     expect(responseBody).toHaveProperty('result');
     expect(responseBody.result.page).toEqual(1);
-    expect(responseBody.result.perPage).toEqual(5);
+    expect(responseBody.result.perPage).toEqual(6);
     expect(responseBody.result.more).toEqual(false);
     expect(responseBody.result).toHaveProperty('items');
-    expect(responseBody.result.items.length).toEqual(5);
+    expect(responseBody.result.items.length).toEqual(6);
     // check the properties of the returned items - should be ordered by id, desc
-    for (let i = 5; i >= 1; i--) {
+    for (let i = 6; i >= 1; i--) {
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
   });

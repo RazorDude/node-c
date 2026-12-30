@@ -40,7 +40,7 @@ export function setNested(
         if (typeof item !== 'object' || item === null) {
           return;
         }
-        const result = setNested(item, nestedFieldPath, value);
+        const result = setNested(item, nestedFieldPath, value, options);
         if (result && !atLeastOnItemSet) {
           atLeastOnItemSet = true;
         }

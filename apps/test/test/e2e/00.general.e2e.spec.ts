@@ -338,7 +338,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       'Second save result: [], stored items: [{"id":1,"name":"first"}]'
     );
   }, 60000);
-  it('should set the current date on the missing isCreationDate columns and on the isUpdateDate columns of the saved Redis entries, keep the creation date and move the update date on an update, and keep a given creation date', async () => {
+  it('should set the current date on the missing createDate columns and on the updateDate columns of the saved Redis entries, keep the creation date and move the update date on an update, and keep a given creation date', async () => {
     const envVars = await readEndToEndTestsEnv();
     const { exitCode, output } = await runStartupVariant(
       'startWithRedisSchemaVariant',

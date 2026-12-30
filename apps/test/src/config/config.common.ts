@@ -466,10 +466,15 @@ export const appConfigCommon: AppConfigCommon = {
     cacheStandalone: {
       defaultTTL: 3600,
       defaultIndividualSearchEnabled: true,
+      settingsPerEntity: {
+        token: { validationSettings: { isEnabled: false } },
+        user: { validationSettings: { isEnabled: false } },
+        userStepDataItem: { validationSettings: { isEnabled: false } }
+      },
       storeKey: Constants.DATA_CACHE_STANDALONE_STORE_KEY,
       type: NoSQLType.Valkey,
       useHashmap: false,
-      validationSettings: { whitelistProperties: true }
+      validationSettings: { isEnabled: true, whitelistProperties: true }
     },
     db: {
       connectionName: Constants.DATA_DB_MODULE_CONNECTION_NAME,

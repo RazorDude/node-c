@@ -15,13 +15,13 @@ export interface ClickHouseDBEntitySchema<
 }
 
 export interface ClickHouseDBEntitySchemaColumnOptions {
+  createDate?: boolean;
+  deleteDate?: boolean;
   generated?: boolean;
-  isCreationDate?: boolean;
-  isDeletionDate?: boolean;
-  isUpdateDate?: boolean;
   nullable?: boolean;
   primary?: boolean;
   type?: ClickHouseDBEntitySchemaColumnType;
+  updateDate?: boolean;
 }
 
 export enum ClickHouseDBEntitySchemaColumnType {
