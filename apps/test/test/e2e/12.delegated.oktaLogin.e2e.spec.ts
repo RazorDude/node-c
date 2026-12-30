@@ -316,6 +316,21 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - Okta login through the SSO a
     expect(createdUserWithRoles.assignedRoles[0].id).toEqual(2);
     expect(createdUserWithRoles.phoneNumber).toEqual('+359000000001');
   });
+  it("should fail to create a user who exists only in Okta when the Okta login asks for no profile scope, since the main DB requires the user's names", async () => {
+    const callbackWithoutProfileUrl = await authorizeWithAuthMock(
+      'oktanoprofile@node-c.com',
+      'okta',
+      BASE_URL_SSO,
+      'openid email'
+    );
+    const response = await fetch(callbackWithoutProfileUrl);
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      "[RBDEntityService][ER_NO_DEFAULT_FOR_FIELD]: Field 'firstName' doesn't have a default value."
+    );
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
   it("should fail to complete an Okta login when Okta's userinfo endpoint is unavailable", async () => {
     const callbackWithoutUserInfoUrl = await authorizeWithAuthMock(
       'oktauserinfounavailable@node-c.com'

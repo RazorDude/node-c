@@ -1687,7 +1687,7 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       null
     );
   });
-  it('should throw a validation error when a user joins without a tournament', async () => {
+  it('should throw a bad request error when a user joins without a tournament, since the tournament count has no filter', async () => {
     const { body, status } = await requestUserTournamentsProgress<{
       error: string;
     }>(adminAccessToken, {
@@ -1696,10 +1696,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       path: ''
     });
     expect(status).toEqual(HttpStatus.BAD_REQUEST);
-    expect(body.error).toContain(
-      '[RedisEntityRepositoryServiceuserTournamentsProgress][Validation Error]: '
+    expect(body.error).toEqual(
+      'At least one filter field for counting is required.'
     );
-    expect(body.error).toContain('The tournament of the progress is required.');
     expect(await getStoredUserTournamentsProgress(client, newUserId)).toEqual(
       null
     );

@@ -89,10 +89,11 @@ export const USER_TOURNAMENTS_PROGRESS_TTL_IN_SECONDS = 2_592_000;
 export async function authorizeWithAuthMock(
   loginHint: string,
   authType = 'okta',
-  baseUrl = BASE_URL_SSO
+  baseUrl = BASE_URL_SSO,
+  scope?: string
 ): Promise<URL> {
   const initiateResponse = await fetch(`${baseUrl}/users/auth/${authType}`, {
-    body: JSON.stringify({ auth: {} }),
+    body: JSON.stringify({ auth: { scope } }),
     headers: { 'content-type': 'application/json' },
     method: HttpMethod.POST
   });

@@ -25,6 +25,7 @@ import {
   DomainAuthMockOAuth2JWTType,
   DomainAuthMockOAuth2RefreshTokenPayload,
   DomainAuthMockOAuth2ResponseType,
+  DomainAuthMockOAuth2Scope,
   DomainAuthMockOAuth2TokenData,
   DomainAuthMockOAuth2TokenName,
   DomainAuthMockOAuth2TokenResponseOverrides,
@@ -230,6 +231,11 @@ export class DomainAuthMockOAuth2Service {
     for (const i in omittedTokensList) {
       omittedTokens[omittedTokensList[i]] = true;
     }
+    const scopeItems = scope.split(' ');
+    const scopes: Record<string, boolean> = {};
+    for (const scopeItem of scopeItems) {
+      scopes[scopeItem] = true;
+    }
     const result: DomainAuthMockOAuth2TokenResult = {
       expires_in: expiresIn,
       scope,
@@ -242,7 +248,7 @@ export class DomainAuthMockOAuth2Service {
         exp: expiresAt,
         iat: issuedAt,
         iss: issuerUri,
-        scp: scope.split(' '),
+        scp: scopeItems,
         sub: email
       });
     }
@@ -253,7 +259,8 @@ export class DomainAuthMockOAuth2Service {
         exp: expiresAt,
         iat: issuedAt,
         iss: issuerUri,
-        name,
+        // Okta returns the name claim only for the profile scope
+        ...(scopes[DomainAuthMockOAuth2Scope.Profile] ? { name } : {}),
         nonce,
         sub: email
       });

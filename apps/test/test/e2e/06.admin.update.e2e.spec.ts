@@ -1789,7 +1789,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
           data: {
             name: newName
           },
-          // the id filter must stay - without it, the ignored filter would leave the query without conditions
           filters: { categoryId: {}, id: 1 },
           returnData: true
         }),
@@ -1825,6 +1824,43 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     }
     const course = await findCourse(adminAccessToken, 'main', 1);
     expect(course?.name).toEqual(newName);
+  });
+  it('should throw a bad request error and change no courses when a filter has no operator', async () => {
+    const coursesPreUpdate = await requestCourses<{
+      result: { items: TestCourse[] };
+    }>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      '?findAll=true&orderBy[id]=asc'
+    );
+    expect(coursesPreUpdate.status).toEqual(HttpStatus.OK);
+    expect(coursesPreUpdate.body.result.items.length).toBeGreaterThan(1);
+    const response = await requestCoursesWithBody<{ error: string }>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      {
+        body: {
+          data: { name: 'Test update course without filter operators' },
+          filters: { name: {} }
+        },
+        method: HttpMethod.PATCH,
+        path: ''
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(response.body.error).toEqual(
+      'At least one filter field for update is required.'
+    );
+    const coursesPostUpdate = await requestCourses<{
+      result: { items: TestCourse[] };
+    }>(
+      BASE_URL_COURSE_PLATFORM_DELEGATED,
+      adminAccessToken,
+      '?findAll=true&orderBy[id]=asc'
+    );
+    expect(coursesPostUpdate.body.result.items).toEqual(
+      coursesPreUpdate.body.result.items
+    );
   });
   it('should update a course in the hashmap cache - filter by id - and return updated data if specified', async () => {
     const response = await fetch(

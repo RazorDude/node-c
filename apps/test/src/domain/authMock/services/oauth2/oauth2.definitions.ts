@@ -45,6 +45,10 @@ export enum DomainAuthMockOAuth2ResponseType {
   Code = 'code'
 }
 
+export enum DomainAuthMockOAuth2Scope {
+  Profile = 'profile'
+}
+
 export interface DomainAuthMockOAuth2TokenData {
   clientId?: string;
   clientSecret?: string;

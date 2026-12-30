@@ -8,7 +8,7 @@
     - `@node-c/data-redis`: `RedisEntityService(repository)`, `RedisEntityRepositoryService(schema, store)` and `RedisStoreService(client)`.
     - `@node-c/api-rest`: `RESTAPIEntityController(domainEntityService, dtos, reflector, defaultRouteMethods?)`.
     - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
-  - The coverage thresholds are 99.17% (statements), 96.04% (branches), 99.56% (functions) and 99.17% (lines).
+  - The coverage thresholds are 99.18% (statements), 96.19% (branches), 99.56% (functions) and 99.18% (lines).
   - Moved the TODO comments to `tmp/todo.md`.
 - `apps/first-steps`
   - Uses Express 5, and the entity schema is now `DataDBTaskEntitySchema`.
@@ -29,6 +29,7 @@
   - The courses controller passes the `withDeleted` query value on in the private options. Only the new `CourseSupport` role may send it, because the other course permissions forbid it.
   - Deleting login logs is a soft delete, and the login statistics leave the deleted ones out. Only the admins read them with `withDeleted` and erase them with `softDelete: false`, because the users' own login logs permissions forbid both.
   - Fixed `DataDBUsersService`, which ignored private options such as `withDeleted`.
+  - The auth mock's id tokens have the user's name only with the `profile` scope, like Okta's.
   - More e2e tests and startup variants, which bring the coverage close to 100%.
 - `packages/api-common`
   - New package with the API code that the HTTP and REST packages share: the DTOs, `UpdatableValidationPipe`, the DTO transformers, `APIEntityBase`, the access control and the new `APIAuthorizationService`.
@@ -72,7 +73,7 @@
   - `update` with `returnData` reads the updated rows again, and `find` accepts `findAll` only as a boolean.
   - Fixed `delete` with relation filters, which returned `originalItems` unasked.
   - Fixed `delete` with `returnOriginalItems` on an entity without primary keys, which built an invalid query. It now deletes by the filters.
-  - Fixed `delete` with filters that build no condition, such as `{ datetime: {} }`, which deleted every row. It now throws the same error as a delete without filters.
+  - Fixed `delete`, `update` and `count` with filters that build no condition, such as `{ datetime: {} }`, which deleted, updated or counted every row. They now throw the same error as a call without filters.
   - Fixed the `Date` values in the filters, which the query builder turned into numbers, and the `totalCount` of `find` with `withDeleted`, which left out the deleted rows.
   - BREAKING: A filter with an empty list, also under `$not`, now matches nothing, and the methods skip the query. Before, the filter was dropped, so `delete` and `update` changed every row. In an `$or`, a branch with an empty list is left out.
 - `packages/data-redis`

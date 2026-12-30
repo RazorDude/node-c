@@ -539,6 +539,29 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(responseBody.error).toEqual('Authentication failed.');
     expect(responseBody).not.toHaveProperty('newAccessToken');
   });
+  it('should fail to log a user in through the passthrough completion step of the SSO app when no user has the email in the filters', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const body = JSON.stringify({
+      auth: { externalAccessToken: 'externalAccessToken' },
+      filters: { email: 'nobody@node-c.com' }
+    });
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update(body)
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/users/auth/passthrough`, {
+      body,
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`,
+        'content-type': 'application/json'
+      },
+      method: HttpMethod.PATCH.toUpperCase()
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
   it('should fail to log a user in through the passthrough completion step of the SSO app without filters, since it has no user to search for', async () => {
     const envVars = await readEndToEndTestsEnv();
     const body = JSON.stringify({

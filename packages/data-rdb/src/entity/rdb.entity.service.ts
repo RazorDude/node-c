@@ -288,11 +288,6 @@ export abstract class RDBEntityService<
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
     );
-    if (!(allowCountWithoutFilters || Object.keys(parsedFilters).length > 0)) {
-      throw new ApplicationError(
-        'At least one filter field for counting is required.'
-      );
-    }
     const {
       include: includeFromFilters,
       matchesNothing,
@@ -301,6 +296,17 @@ export abstract class RDBEntityService<
       columnValueTypes: this.columnValueTypes,
       fieldAliases: this.fieldAliases
     });
+    if (
+      !(
+        allowCountWithoutFilters ||
+        matchesNothing ||
+        Object.keys(where).length > 0
+      )
+    ) {
+      throw new ApplicationError(
+        'At least one filter field for counting is required.'
+      );
+    }
     const include = this.qb.parseRelations(
       entityName,
       {
@@ -958,6 +964,11 @@ export abstract class RDBEntityService<
         fieldAliases: this.fieldAliases
       }
     );
+    if (!matchesNothing && Object.keys(where).length === 0) {
+      throw new ApplicationError(
+        'At least one filter field for update is required.'
+      );
+    }
     const includeParsedForFind: string[] = [];
     for (const includeKey in include) {
       const [, ...itemData] = include[includeKey].split('__');
@@ -1130,11 +1141,6 @@ export abstract class RDBEntityService<
         isEnabled: processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
       });
-    if (Object.keys(processedFilters).length === 0) {
-      throw new ApplicationError(
-        'At least one filter field for update is required.'
-      );
-    }
     return { dataToUpdate, processedFilters };
   }
 

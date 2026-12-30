@@ -3214,6 +3214,30 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     // the range is inclusive and covers all of the items
     expect(responseBody.result.items).toEqual(adminLoginLogs);
   });
+  it('should find only the login logs after the first half-second when an administrator filters the login history with millisecond precision', async () => {
+    const firstDatetime = adminLoginLogs[0].datetime;
+    const lastDatetime = adminLoginLogs[adminLoginLogs.length - 1].datetime;
+    const expectedItems: TestUserLoginLog[] = [];
+    for (const item of adminLoginLogs) {
+      if (item.datetime > firstDatetime) {
+        expectedItems.push(item);
+      }
+    }
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&` +
+        `filters[datetime][$gte]=${encodeURIComponent(`${firstDatetime}.500`)}&` +
+        `filters[datetime][$lte]=${encodeURIComponent(`${lastDatetime}.500`)}`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect((await response.json()).result.items).toEqual(expectedItems);
+  });
   it('should find only the login logs that used MFA, and only the ones that did not, when an administrator filters the login history by MFA', async () => {
     const expectedMfaItems: TestUserLoginLog[] = [];
     const expectedNoMfaItems: TestUserLoginLog[] = [];
