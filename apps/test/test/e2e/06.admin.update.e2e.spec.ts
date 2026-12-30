@@ -11,6 +11,7 @@ import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/ca
 
 import {
   TestCourse,
+  TestCourseRating,
   TestCourseWithLessons,
   TestEntityAuditLog,
   TestTokenType,
@@ -2960,5 +2961,32 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - update', () => {
     const findOneBody: { result: TestTournament } =
       await findOneResponse.json();
     expect(findOneBody.result.categories).toEqual(['go', 'online', 'board']);
+  });
+  it("should update one student's rating of a course and return the updated rating", async () => {
+    const user1Id = (
+      await findUserByEmail(adminAccessToken, 'user1@node-c.com')
+    ).id;
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseRatings`,
+      {
+        body: JSON.stringify({
+          data: { rating: 3 },
+          filters: { courseId: 2, userId: user1Id },
+          returnData: true
+        }),
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.PATCH.toUpperCase()
+      }
+    );
+    const body: { result: { count: number; items: TestCourseRating[] } } =
+      await response.json();
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(body.result.count).toEqual(1);
+    expect(body.result.items).toEqual([
+      expect.objectContaining({ courseId: 2, rating: 3, userId: user1Id })
+    ]);
   });
 });

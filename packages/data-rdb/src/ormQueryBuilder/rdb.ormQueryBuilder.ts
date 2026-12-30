@@ -24,6 +24,7 @@ export abstract class OrmSelectQueryBuilder<
     _field: string,
     _direction: DataOrderByDirection
   ): OrmSelectQueryBuilder<Entity>;
+  abstract addSelect(_selection: string[]): OrmSelectQueryBuilder<Entity>;
   abstract delete(): OrmDeleteQueryBuilder<Entity>;
   abstract getCount(): Promise<number>;
   abstract getMany(): Promise<Entity[]>;

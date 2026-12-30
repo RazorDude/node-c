@@ -12,7 +12,8 @@
 - ClickHouse doesn't report how many rows a write changed. The returned `count` of a delete comes from a count of the rows that the filters match, which runs just before the write, so it misses the rows that change between the two statements.
 - A delete with `returnOriginalItems` on an entity without primary keys, such as the login logs, runs by the filters, instead of by the primary keys of the rows that it found.
 - `find`, `findOne` and `count` leave out the deleted rows, unless the private options set `withDeleted`.
-- Not implemented: `select`, `leftJoinAndSelect` (so no `include`) and `update`. Calling them throws `Method ClickHouseSelectQueryBuilder.<name> not implemented.` (400 through the REST API).
+- `find` and `findOne` read every column of the schema, except the ones with `select: false`. The `select` option reads only the columns that it names, and the private option `withHiddenData` adds the hidden columns. A selected field that isn't a column of the schema throws `Method ClickHouseSelectQueryBuilder.select received an invalid field: <field>.` (400 through the REST API).
+- Not implemented: `leftJoinAndSelect` (so no `include`) and `update`. Calling them throws `Method ClickHouseSelectQueryBuilder.<name> not implemented.` (400 through the REST API).
 
 ## Queries
 

@@ -46,6 +46,7 @@ export class ClickHouseDBRepository<
     } = entitySchema;
     const primaryKeys: string[] = [];
     this.metadata = { name, tableName };
+    this.target = name;
     for (const columnName in columns) {
       if (columns[columnName]?.primary) {
         primaryKeys.push(columnName);

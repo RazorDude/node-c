@@ -9,6 +9,9 @@ import {
   OrmUpdateQueryBuilder
 } from '@node-c/data-rdb';
 
+import { ClickHouseConnectionService } from '../connectionModule/clickhouse.connection.service.js';
+import { ClickHouseDBEntitySchema } from '../repository/clickhouse.repository.definitions.js';
+
 import { ClickHouseBaseQueryBuilder } from './clickhouse.baseQueryBuilder.js';
 import { ClickHouseDeleteQueryBuilder } from './clickhouse.deleteQueryBuilder.js';
 import { ClickHouseSoftDeleteQueryBuilder } from './clickhouse.softDeleteQueryBuilder.js';
@@ -20,7 +23,25 @@ export class ClickHouseSelectQueryBuilder<Entity extends GenericObject<unknown>>
   protected limitClause = '';
   protected offsetClause = '';
   protected orderByClause = '';
+  protected selectedColumns: Record<string, boolean>;
   protected withDeletedEnabled = false;
+
+  constructor(
+    connection: ClickHouseConnectionService,
+    schema: ClickHouseDBEntitySchema<Entity>
+  ) {
+    super(connection, schema);
+    const {
+      options: { columns }
+    } = schema;
+    const selectedColumns: Record<string, boolean> = {};
+    for (const columnName in columns) {
+      if (columns[columnName].select !== false) {
+        selectedColumns[columnName] = true;
+      }
+    }
+    this.selectedColumns = selectedColumns;
+  }
 
   protected addDeletedToWhereClause(): string {
     const { deletedColumn, whereClause, withDeletedEnabled } = this;
@@ -37,6 +58,20 @@ export class ClickHouseSelectQueryBuilder<Entity extends GenericObject<unknown>>
     direction: DataOrderByDirection
   ): ClickHouseSelectQueryBuilder<Entity> {
     this.orderByClause += `, ${this.parseOrderByClause(field, direction)}`;
+    return this;
+  }
+
+  addSelect(selection: string[]): ClickHouseSelectQueryBuilder<Entity> {
+    const { selectedColumns } = this;
+    for (const field of selection) {
+      const columnName = this.parseColumnName(field);
+      if (!columnName) {
+        throw new ApplicationError(
+          `Method ClickHouseSelectQueryBuilder.select received an invalid field: ${field}.`
+        );
+      }
+      selectedColumns[columnName] = true;
+    }
     return this;
   }
 
@@ -74,7 +109,7 @@ export class ClickHouseSelectQueryBuilder<Entity extends GenericObject<unknown>>
       }
     } = this;
     const result = await this.connection.query<{ data: Entity[] }>(
-      `select * from \`${tableName}\` as \`${name}\` ` +
+      `select ${this.getSelectClause()} from \`${tableName}\` as \`${name}\` ` +
         `${this.addDeletedToWhereClause()} ${orderByClause} ${limitClause} ${offsetClause}`,
       this.queryParams
     );
@@ -89,10 +124,20 @@ export class ClickHouseSelectQueryBuilder<Entity extends GenericObject<unknown>>
       }
     } = this;
     const result = await this.connection.query<{ data: Entity[] }>(
-      `select * from \`${tableName}\` as \`${name}\` ${this.addDeletedToWhereClause()} ${orderByClause} limit 1`,
+      `select ${this.getSelectClause()} from \`${tableName}\` as \`${name}\` ` +
+        `${this.addDeletedToWhereClause()} ${orderByClause} limit 1`,
       this.queryParams
     );
     return result.data[0] ?? null;
+  }
+
+  protected getSelectClause(): string {
+    const { selectedColumns } = this;
+    const quotedColumnNames: string[] = [];
+    for (const columnName in selectedColumns) {
+      quotedColumnNames.push(`\`${columnName}\``);
+    }
+    return quotedColumnNames.join(', ');
   }
 
   leftJoinAndSelect(..._args: unknown[]): ClickHouseSelectQueryBuilder<Entity> {
@@ -109,12 +154,11 @@ export class ClickHouseSelectQueryBuilder<Entity extends GenericObject<unknown>>
     return this;
   }
 
-  protected parseOrderByClause(field: string, direction: string): string {
+  // the column name goes into the SQL text, because ClickHouse takes only values as query params
+  protected parseColumnName(field: string): string | undefined {
     const {
       options: { columns, name }
     } = this.schema;
-    // identifiers can't be sent as query params, so the field must be one of the schema's columns,
-    // optionally prefixed with the entity's alias - e.g. datetime or userLoginLog.datetime
     const fieldData = field.split('.');
     let columnName: string | undefined;
     if (fieldData.length === 1) {
@@ -122,7 +166,14 @@ export class ClickHouseSelectQueryBuilder<Entity extends GenericObject<unknown>>
     } else if (fieldData.length === 2 && fieldData[0] === name) {
       columnName = fieldData[1];
     }
-    if (!(columnName && Object.hasOwn(columns, columnName))) {
+    return columnName && Object.hasOwn(columns, columnName)
+      ? columnName
+      : undefined;
+  }
+
+  protected parseOrderByClause(field: string, direction: string): string {
+    const columnName = this.parseColumnName(field);
+    if (!columnName) {
       throw new ApplicationError(
         `Method ClickHouseSelectQueryBuilder.orderBy received an invalid field: ${field}.`
       );
@@ -135,13 +186,12 @@ export class ClickHouseSelectQueryBuilder<Entity extends GenericObject<unknown>>
         `Method ClickHouseSelectQueryBuilder.orderBy received an invalid direction: ${direction}.`
       );
     }
-    return `\`${name}\`.\`${columnName}\` ${direction}`;
+    return `\`${this.schema.options.name}\`.\`${columnName}\` ${direction}`;
   }
 
-  select(_selection: string[]): ClickHouseSelectQueryBuilder<Entity> {
-    throw new ApplicationError(
-      'Method ClickHouseSelectQueryBuilder.select not implemented.'
-    );
+  select(selection: string[]): ClickHouseSelectQueryBuilder<Entity> {
+    this.selectedColumns = {};
+    return this.addSelect(selection);
   }
 
   skip(skipCount: number): ClickHouseSelectQueryBuilder<Entity> {

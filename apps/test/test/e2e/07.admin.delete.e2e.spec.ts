@@ -13,6 +13,7 @@ import {
   TestCourse,
   TestCourseListResponseBody,
   TestCoursePageResponseBody,
+  TestCourseRating,
   TestRedisTopology,
   TestUserLoginLog,
   TestUserTournamentProgress
@@ -1630,5 +1631,38 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - delete', () => {
     const findAfterBody: { result: { items: { id: number }[] } } =
       await findAfterResponse.json();
     expect(findAfterBody.result.items).toEqual(findBeforeBody.result.items);
+  });
+  it("should delete one student's rating of a course, return the deleted rating and leave the other ratings of the course", async () => {
+    const user1Id = (
+      await findUserByEmail(adminAccessToken, 'user1@node-c.com')
+    ).id;
+    const deleteResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseRatings`,
+      {
+        body: JSON.stringify({
+          filters: { courseId: 2, userId: user1Id },
+          returnOriginalItems: true
+        }),
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.DELETE.toUpperCase()
+      }
+    );
+    const deleteBody: {
+      result: { count: number; originalItems: TestCourseRating[] };
+    } = await deleteResponse.json();
+    const countResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseRatings/count?filters[courseId]=2`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect(deleteBody.result.count).toEqual(1);
+    expect(deleteBody.result.originalItems).toEqual([
+      expect.objectContaining({ courseId: 2, rating: 3, userId: user1Id })
+    ]);
+    expect(countResponse.status).toEqual(HttpStatus.OK);
+    expect(await countResponse.json()).toEqual({ result: 1 });
   });
 });

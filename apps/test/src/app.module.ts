@@ -16,6 +16,7 @@ import ld from 'lodash';
 import { APIAuthMockModule } from './api/authMock/authMock.module.js';
 import { APICoursePlatformDelegatedModule } from './api/coursePlatformDelegated/coursePlatformDelegated.module.js';
 import { APICoursePlatformFederatedModule } from './api/coursePlatformFederated/coursePlatformFederated.module.js';
+import { APICoursePlatformMembersModule } from './api/coursePlatformMembers/coursePlatformMembers.module.js';
 import { APICoursePlatformStandaloneModule } from './api/coursePlatformStandalone/coursePlatformStandalone.module.js';
 import { APISSOModule } from './api/sso/sso.module.js';
 import * as AppConfigs from './config/config.js';
@@ -39,6 +40,7 @@ import { DataDBPostgresModule } from './data/dbPostgres/dbPostgres.module.js';
 import { DomainAuthMockModule } from './domain/authMock/authMock.module.js';
 import { DomainCoursePlatformDelegatedModule } from './domain/coursePlatformDelegated/coursePlatformDelegated.module.js';
 import { DomainCoursePlatformFederatedModule } from './domain/coursePlatformFederated/coursePlatformFederated.module.js';
+import { DomainCoursePlatformMembersModule } from './domain/coursePlatformMembers/coursePlatformMembers.module.js';
 import { DomainCoursePlatformStandaloneModule } from './domain/coursePlatformStandalone/coursePlatformStandalone.module.js';
 import { DomainIAMModule } from './domain/iam/iam.module.js';
 
@@ -69,6 +71,13 @@ export class AppModuleBase {
               'authServiceSettings.userLocalWrongIdSecret.nodeC.providerJwtIdSecret',
             USER_LOCAL_WRONG_SECRET_PROVIDER_JWT_ACCESS_SECRET:
               'authServiceSettings.userLocalWrongSecret.nodeC.providerJwtAccessSecret'
+          },
+          COURSE_PLATFORM_MEMBERS: {
+            JWT_ACCESS_SECRET: 'jwtAccessSecret',
+            JWT_ID_SECRET: 'jwtIdSecret',
+            JWT_REFRESH_SECRET: 'jwtRefreshSecret',
+            USER_LOCAL_PASSWORD_SECRET:
+              'authServiceSettings.userLocal.secretKey.hashingSecret'
           },
           COURSE_PLATFORM_STANDALONE: {
             JWT_ACCESS_SECRET: 'jwtAccessSecret',
@@ -118,6 +127,7 @@ export class AppModuleBase {
           children: {
             COURSE_PLATFORM_DELEGATED: 'coursePlatformDelegated', // _MODULE_TYPE - REST
             COURSE_PLATFORM_FEDERATED: 'coursePlatformFederated', // _MODULE_TYPE - REST
+            COURSE_PLATFORM_MEMBERS: 'coursePlatformMembers', // _MODULE_TYPE - REST
             COURSE_PLATFORM_STANDALONE: 'coursePlatformStandalone', // _MODULE_TYPE - REST
             SSO: 'sso' // _MODULE_TYPE - REST
           },
@@ -127,6 +137,7 @@ export class AppModuleBase {
           children: {
             COURSE_PLATFORM_DELEGATED: 'coursePlatformDelegated', // _MODULE_TYPE - COURSE_PLATFORM_DELEGATED
             COURSE_PLATFORM_FEDERATED: 'coursePlatformFederated', // _MODULE_TYPE - COURSE_PLATFORM_FEDERATED
+            COURSE_PLATFORM_MEMBERS: 'coursePlatformMembers', // _MODULE_TYPE - COURSE_PLATFORM_MEMBERS
             COURSE_PLATFORM_STANDALONE: 'coursePlatformStandalone', // _MODULE_TYPE - COURSE_PLATFORM_STANDALONE
             IAM: 'iam' // _MODULE_TYPE - IAM
           },
@@ -229,6 +240,17 @@ export class AppModuleCoursePlatformDelegated extends AppModuleBase {}
   ]
 })
 export class AppModuleCoursePlatformFederated extends AppModuleBase {}
+
+@Module({
+  imports: [
+    ...AppModuleBase.imports,
+    APICoursePlatformMembersModule.register(
+      APICoursePlatformMembersModule.moduleOptions
+    ),
+    DomainCoursePlatformMembersModule
+  ]
+})
+export class AppModuleCoursePlatformMembers extends AppModuleBase {}
 
 @Module({
   imports: [

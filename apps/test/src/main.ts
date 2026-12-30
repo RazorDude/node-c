@@ -10,6 +10,7 @@ import {
   AppModuleBase,
   AppModuleCoursePlatformDelegated,
   AppModuleCoursePlatformFederated,
+  AppModuleCoursePlatformMembers,
   AppModuleCoursePlatformStandalone,
   AppModuleSSO
 } from './app.module.js';
@@ -32,7 +33,8 @@ async function start(): Promise<void> {
         AppModuleCoursePlatformFederated,
         AppModuleCoursePlatformStandalone,
         AppModuleSSO,
-        AppModuleAuthMock
+        AppModuleAuthMock,
+        AppModuleCoursePlatformMembers
       ],
       {
         apiModulesOptions: [
@@ -52,6 +54,10 @@ async function start(): Promise<void> {
           {
             appModuleIndex: 4,
             apiModuleName: Constants.API_AUTH_MOCK_MODULE_NAME
+          },
+          {
+            appModuleIndex: 5,
+            apiModuleName: Constants.API_COURSE_PLATFORM_MEMBERS_MODULE_NAME
           }
         ],
         generateOrmConfig: true,

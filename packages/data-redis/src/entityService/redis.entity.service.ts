@@ -85,7 +85,13 @@ export class RedisEntityService<
         objectType: ProcessObjectAllowedFieldsType.Filters
       }
     );
-    if (!(allowCountWithoutFilters || Object.keys(parsedFilters).length > 0)) {
+    if (
+      !(
+        allowCountWithoutFilters ||
+        findAll ||
+        Object.keys(parsedFilters).length > 0
+      )
+    ) {
       throw new ApplicationError(
         'At least one filter field for counting is required.'
       );

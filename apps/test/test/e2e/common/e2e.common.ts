@@ -36,6 +36,7 @@ import {
 export const BASE_URL_AUTH_MOCK = 'http://localhost:2091';
 export const BASE_URL_COURSE_PLATFORM_DELEGATED = 'http://localhost:2071';
 export const BASE_URL_COURSE_PLATFORM_FEDERATED = 'http://localhost:2061';
+export const BASE_URL_COURSE_PLATFORM_MEMBERS = 'http://localhost:2041';
 export const BASE_URL_COURSE_PLATFORM_STANDALONE = 'http://localhost:2051';
 export const BASE_URL_SSO = 'http://localhost:2081';
 export const COURSE_TTL_IN_SECONDS = 3600;

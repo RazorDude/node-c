@@ -1,4 +1,4 @@
-import { ClassProvider, DynamicModule, Provider } from '@nestjs/common';
+import { DynamicModule, Provider } from '@nestjs/common';
 
 import { GenericObject } from '../../definitions/common.definitions.js';
 
@@ -33,13 +33,7 @@ function getProviders(item: ProviderWithInjectionToken): Provider[] {
   if (!item.injectionToken) {
     return [item];
   }
-  return [
-    {
-      provide: item.injectionToken,
-      useClass: item as ClassProvider['useClass']
-    },
-    item
-  ];
+  return [{ provide: item.injectionToken, useExisting: item }, item];
 }
 
 export const loadDynamicModules = (

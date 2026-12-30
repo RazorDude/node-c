@@ -10,6 +10,7 @@ import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/ca
 
 import {
   TestCourse,
+  TestCourseRating,
   TestCourseWithCourseType,
   TestEntityAuditLog,
   TestTokenType,
@@ -368,6 +369,66 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     expect(adminCountResponse.status).toEqual(HttpStatus.BAD_REQUEST);
     expect(adminCountResponse.body).not.toHaveProperty('result');
     expect(leaveResponse.status).toEqual(HttpStatus.OK);
+  });
+  it("should let user 0 rate a course, read the ratings of another course, change, count and delete their own rating, and throw a forbidden error for a change to the administrator's rating", async () => {
+    const url = `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseRatings`;
+    const headers = {
+      authorization: `Bearer ${user0AccessToken}`,
+      'content-type': 'application/json'
+    };
+    const createResponse = await fetch(url, {
+      body: JSON.stringify({ data: { courseId: 3, rating: 4 } }),
+      headers,
+      method: HttpMethod.POST
+    });
+    const createBody: { result: TestCourseRating } =
+      await createResponse.json();
+    const findResponse = await fetch(`${url}?filters[courseId]=2`, {
+      headers
+    });
+    const findBody: { result: { items: TestCourseRating[] } } =
+      await findResponse.json();
+    const updateResponse = await fetch(url, {
+      body: JSON.stringify({ data: { rating: 5 }, filters: { courseId: 3 } }),
+      headers,
+      method: HttpMethod.PATCH.toUpperCase()
+    });
+    const updateBody: { result: { count: number } } =
+      await updateResponse.json();
+    const otherUserUpdateResponse = await fetch(url, {
+      body: JSON.stringify({
+        data: { rating: 1 },
+        filters: { courseId: 2, userId: adminUserId }
+      }),
+      headers,
+      method: HttpMethod.PATCH.toUpperCase()
+    });
+    const countResponse = await fetch(`${url}/count?filters[courseId]=3`, {
+      headers
+    });
+    const deleteResponse = await fetch(url, {
+      body: JSON.stringify({ filters: { courseId: 3 } }),
+      headers,
+      method: HttpMethod.DELETE.toUpperCase()
+    });
+    const deleteBody: { result: { count: number } } =
+      await deleteResponse.json();
+    expect(createResponse.status).toEqual(HttpStatus.CREATED);
+    expect(createBody.result).toEqual(
+      expect.objectContaining({ courseId: 3, rating: 4, userId: user0Id })
+    );
+    expect(findResponse.status).toEqual(HttpStatus.OK);
+    expect(findBody.result.items).toEqual([
+      expect.objectContaining({ courseId: 2, rating: 4, userId: adminUserId })
+    ]);
+    expect(updateResponse.status).toEqual(HttpStatus.OK);
+    expect(updateBody.result.count).toEqual(1);
+    expect(otherUserUpdateResponse.status).toEqual(HttpStatus.FORBIDDEN);
+    expect(await otherUserUpdateResponse.json()).not.toHaveProperty('result');
+    expect(countResponse.status).toEqual(HttpStatus.OK);
+    expect(await countResponse.json()).toEqual({ result: 1 });
+    expect(deleteResponse.status).toEqual(HttpStatus.OK);
+    expect(deleteBody.result.count).toEqual(1);
   });
   it('should delete only the own login logs of user 0 at a given time when user 0 sends no userId filter, because the authorization point adds it', async () => {
     const { datetime } = user0LoginLogs[0];

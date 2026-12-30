@@ -12,6 +12,7 @@ export interface RDBEntitySchema {
             deleteDate?: boolean;
             name?: string;
             primary?: boolean;
+            select?: boolean;
             type?: unknown;
           }
         | undefined;

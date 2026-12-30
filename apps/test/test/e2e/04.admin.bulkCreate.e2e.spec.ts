@@ -7,6 +7,8 @@ import { HttpMethod } from '@node-c/core';
 import { type Cluster, type Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { Constants } from '../../src/common/definitions/common.constants.js';
+
 import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/cacheHashmap/entities/userTournamentsProgress/userTournamentsProgress.definitions.js';
 
 import {
@@ -14,6 +16,7 @@ import {
   TestCourseWithLessons,
   TestRedisStoreSummary,
   TestRedisTopology,
+  TestUserCourseProgress,
   TestUserTournamentProgress
 } from './common/e2e.common.definitions.js';
 import {
@@ -1049,5 +1052,58 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - bulkCreate', () => {
     });
     expect(deleteResponse.status).toEqual(HttpStatus.OK);
     expect(deleteResponse.body.result.count).toEqual(16);
+  });
+  it("should save a user's progress in several courses in one transaction, keep the items of each user in the user's hash slot and find them by the user", async () => {
+    const progressUserIds = [999951, 999952];
+    const headers = {
+      authorization: `Bearer ${adminAccessToken}`,
+      'content-type': 'application/json'
+    };
+    for (const progressUserId of progressUserIds) {
+      const progressItems = [
+        { courseId: 1, progress: 10, userId: progressUserId },
+        { courseId: 2, progress: 20, userId: progressUserId },
+        { courseId: 3, progress: 30, userId: progressUserId }
+      ];
+      const bulkCreateResponse = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userCourseProgress/bulk`,
+        {
+          body: JSON.stringify({ data: progressItems }),
+          headers,
+          method: HttpMethod.POST
+        }
+      );
+      const bulkCreateBody: { result: TestUserCourseProgress[] } =
+        await bulkCreateResponse.json();
+      const { keyCount, nodesWithKeys } = await countRedisKeysPerNode(
+        clusterClient,
+        `${Constants.DATA_CACHE_CLUSTER_STORE_KEY}-userCourseProgress-{${progressUserId}}-*`
+      );
+      const findResponse = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userCourseProgress?filters[userId]=${progressUserId}&findAll=true&individualSearch=false`,
+        { headers }
+      );
+      const findBody: { result: { items: TestUserCourseProgress[] } } =
+        await findResponse.json();
+      expect(bulkCreateResponse.status).toEqual(HttpStatus.CREATED);
+      expect(bulkCreateBody.result).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining(progressItems[0]),
+          expect.objectContaining(progressItems[1]),
+          expect.objectContaining(progressItems[2])
+        ])
+      );
+      expect(keyCount).toEqual(3);
+      expect(nodesWithKeys).toEqual(1);
+      expect(findResponse.status).toEqual(HttpStatus.OK);
+      expect(findBody.result.items).toHaveLength(3);
+      expect(findBody.result.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining(progressItems[0]),
+          expect.objectContaining(progressItems[1]),
+          expect.objectContaining(progressItems[2])
+        ])
+      );
+    }
   });
 });

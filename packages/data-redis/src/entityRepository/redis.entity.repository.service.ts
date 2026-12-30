@@ -49,6 +49,7 @@ const DEFAULT_PER_PAGE_COUNT = 100;
 export class RedisEntityRepositoryService<Entity> {
   protected _columnNames: string[];
   protected _creationDateColumns: string[];
+  protected _hashTagColumn?: string;
   protected _innerPrimaryKeysMap: GenericObject<boolean>;
   protected _primaryKeys: string[];
   protected _primaryKeysMap: GenericObject<boolean>;
@@ -115,14 +116,29 @@ export class RedisEntityRepositoryService<Entity> {
     const primaryKeys: string[] = [];
     const primaryKeysMap: GenericObject<boolean> = {};
     const updateDateColumns: string[] = [];
+    let hashTagColumn: string | undefined;
     for (const columnName in columns) {
       const columnOptions = columns[columnName];
-      const { createDate, isInnerPrimary, primary, primaryOrder, updateDate } =
-        columnOptions;
+      const {
+        createDate,
+        isHashTag,
+        isInnerPrimary,
+        primary,
+        primaryOrder,
+        updateDate
+      } = columnOptions;
       const validationProperties = columnOptions.validationProperties || [];
       columnNames.push(columnName);
       if (createDate) {
         creationDateColumns.push(columnName);
+      }
+      if (isHashTag) {
+        if (!primary || hashTagColumn) {
+          throw new ApplicationError(
+            `At schema "${entityName}", column "${columnName}": only one primary key column can be the hash tag.`
+          );
+        }
+        hashTagColumn = columnName;
       }
       if (updateDate) {
         updateDateColumns.push(columnName);
@@ -154,6 +170,7 @@ export class RedisEntityRepositoryService<Entity> {
     }
     this._columnNames = columnNames;
     this._creationDateColumns = creationDateColumns;
+    this._hashTagColumn = hashTagColumn;
     this._innerPrimaryKeysMap = innerPrimaryKeysMap;
     this._primaryKeys = primaryKeys.sort(
       (columnName0, columnName1) =>
@@ -309,7 +326,8 @@ export class RedisEntityRepositoryService<Entity> {
         ) {
           primaryKeyFiltersCount++;
           storeEntityKeys.forEach((_key, keyIndex) => {
-            storeEntityKeys[keyIndex] += `${storeDelimiter}${value}`;
+            storeEntityKeys[keyIndex] +=
+              `${storeDelimiter}${this.getStoreEntityKeyPart(field, value)}`;
           });
           return;
         }
@@ -329,7 +347,7 @@ export class RedisEntityRepositoryService<Entity> {
               const baseStoreEntityKey = storeEntityKeys[0] || '';
               primaryKeyFiltersCount++;
               finalValues.forEach((finalValue, finalValueIndex) => {
-                const fullFinalValue = `${baseStoreEntityKey}${storeDelimiter}${finalValue}`;
+                const fullFinalValue = `${baseStoreEntityKey}${storeDelimiter}${this.getStoreEntityKeyPart(field, finalValue)}`;
                 if (typeof storeEntityKeys[finalValueIndex] === 'undefined') {
                   storeEntityKeys.push(fullFinalValue);
                   return;
@@ -556,6 +574,13 @@ export class RedisEntityRepositoryService<Entity> {
     return `increment${storeDelimiter}${schema.storeKey}${storeDelimiter}${columnName}`;
   }
 
+  protected getStoreEntityKeyPart(
+    columnName: string,
+    value: number | string
+  ): string {
+    return columnName === this._hashTagColumn ? `{${value}}` : `${value}`;
+  }
+
   protected static getValidationDecorator(
     entityName: string,
     columnName: string,
@@ -749,11 +774,11 @@ export class RedisEntityRepositoryService<Entity> {
               `A value is required for non-generated PK column ${columnName}`
           );
         }
-        storeEntityKeyParts.push(`${value}`);
+        storeEntityKeyParts.push(this.getStoreEntityKeyPart(columnName, value));
         continue;
       }
       if (valueExists) {
-        storeEntityKeyParts.push(`${value}`);
+        storeEntityKeyParts.push(this.getStoreEntityKeyPart(columnName, value));
         // update the current max value in the index
         if (type === EntitySchemaColumnType.Integer) {
           await this.syncIncrementIndex(columnName, value);
@@ -783,7 +808,9 @@ export class RedisEntityRepositoryService<Entity> {
         newValue = storeDelimiter === '-' ? uuid.replace(/-/gu, '_') : uuid;
       }
       generatedValues[columnName] = newValue;
-      storeEntityKeyParts.push(`${newValue}`);
+      storeEntityKeyParts.push(
+        this.getStoreEntityKeyPart(columnName, newValue)
+      );
     }
     return {
       allPKValuesExist,

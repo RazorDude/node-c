@@ -87,6 +87,7 @@ export abstract class RDBEntityService<
   protected deletedColumnName?: string;
   @Inject(Constants.RDB_ENTITY_MANAGER)
   protected entityManager: RDBEntityManager;
+  protected hiddenColumns: Record<string, boolean>;
   protected manyToManyRelations?: Record<
     string,
     RDBEntityServiceManyToManyRelation
@@ -125,13 +126,15 @@ export abstract class RDBEntityService<
   ) {
     super(schema.options.name);
     const { columns, relations = {} } = schema.options;
+    const hiddenColumns: Record<string, boolean> = {};
     const primaryKeys: string[] = [];
     let deletedColumnName: string | undefined;
     this.columnAliases = {};
     this.columNames = [];
     this.columnValueTypes = {};
     for (const columnName in columns) {
-      const { deleteDate, name, primary, type } = columns[columnName] || {};
+      const { deleteDate, name, primary, select, type } =
+        columns[columnName] || {};
       this.columNames.push(columnName);
       this.columnValueTypes[name || columnName] =
         typeof type === 'string'
@@ -146,8 +149,12 @@ export abstract class RDBEntityService<
       if (primary) {
         primaryKeys.push(columnName);
       }
+      if (select === false) {
+        hiddenColumns[columnName] = true;
+      }
     }
     this.deletedColumnName = deletedColumnName;
+    this.hiddenColumns = hiddenColumns;
     this.primaryKeys = primaryKeys;
     this.relationItems = [];
     for (const relationName in relations) {
@@ -260,6 +267,7 @@ export abstract class RDBEntityService<
   ): Promise<number> {
     const {
       filters,
+      findAll,
       forceTransaction,
       include: optInclude,
       transactionManager
@@ -282,7 +290,7 @@ export abstract class RDBEntityService<
     const queryBuilder =
       this.getRepository(transactionManager).createQueryBuilder(entityName);
     const parsedFilters = await this.processObjectAllowedFields<GenericObject>(
-      filters!,
+      filters || {},
       {
         isEnabled: processFiltersAllowedFieldsEnabled,
         objectType: ProcessObjectAllowedFieldsType.Filters
@@ -299,6 +307,7 @@ export abstract class RDBEntityService<
     if (
       !(
         allowCountWithoutFilters ||
+        findAll ||
         matchesNothing ||
         Object.keys(where).length > 0
       )
@@ -573,7 +582,11 @@ export abstract class RDBEntityService<
         );
       }) as Promise<DataFindResults<Entity>>;
     }
-    const { getTotalCount = true, withDeleted = false } = actualPrivateOptions;
+    const {
+      getTotalCount = true,
+      withDeleted = false,
+      withHiddenData
+    } = actualPrivateOptions;
     const page = optPage
       ? Number.parseInt(optPage as unknown as string, 10)
       : 1; // make sure it's truly a number - it could come as string from GET requests
@@ -613,6 +626,9 @@ export abstract class RDBEntityService<
       where,
       withDeleted
     });
+    queryBuilder.addSelect(
+      this.getHiddenColumnSelection({ select: options.select, withHiddenData })
+    );
     if (!findAll) {
       queryBuilder.skip((page - 1) * perPage).take(perPage + 1);
       findResults.page = page;
@@ -737,7 +753,7 @@ export abstract class RDBEntityService<
         );
       }) as Promise<Entity | null>;
     }
-    const { withDeleted = false } = actualPrivateOptions;
+    const { withDeleted = false, withHiddenData } = actualPrivateOptions;
     const entityName = this.repository.metadata.name;
     const queryBuilder =
       this.getRepository(transactionManager).createQueryBuilder(entityName);
@@ -776,6 +792,9 @@ export abstract class RDBEntityService<
       where,
       withDeleted
     });
+    queryBuilder.addSelect(
+      this.getHiddenColumnSelection({ select: options.select, withHiddenData })
+    );
     return await queryBuilder.getOne();
   }
 
@@ -792,6 +811,52 @@ export abstract class RDBEntityService<
       return (target as { options?: { name?: string } }).options?.name;
     }
     return undefined;
+  }
+
+  // a selection that names a hidden column loads it, so the client's own selection must not name one
+  protected getHiddenColumnSelection(options: {
+    select?: string[];
+    withHiddenData?: boolean;
+  }): string[] {
+    const { select, withHiddenData } = options;
+    const { entityManager, hiddenColumns, qb, repository } = this;
+    const selection: string[] = [];
+    if (withHiddenData) {
+      const entityName = repository.metadata.name;
+      for (const columnName in hiddenColumns) {
+        selection.push(`${entityName}.${columnName}`);
+      }
+      return selection;
+    }
+    if (!select) {
+      return selection;
+    }
+    const currentEntityName = this.getEntityTarget()!;
+    for (const field of select) {
+      const fieldPath = field.split('.');
+      const fieldName = fieldPath.pop();
+      let isHidden = false;
+      if (fieldPath.length === 0) {
+        isHidden = Object.hasOwn(hiddenColumns, field);
+      } else {
+        const { columns = [] } = qb.getRepositoryForEntityPath({
+          currentEntityName,
+          entityManager,
+          entityPath: fieldPath.join('.')
+        }).metadata;
+        for (const column of columns) {
+          if (column.propertyName === fieldName && column.isSelect === false) {
+            isHidden = true;
+          }
+        }
+      }
+      if (isHidden) {
+        throw new ApplicationError(
+          `The hidden field ${field} can't be selected.`
+        );
+      }
+    }
+    return selection;
   }
 
   /*

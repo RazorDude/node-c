@@ -14,6 +14,7 @@ import { DataCacheHashmapUserTournamentsProgressStatus } from '../../src/data/ca
 import {
   TestCourse,
   TestCourseListResponseBody,
+  TestCourseRating,
   TestCourseWithLessons,
   TestRouteRequest,
   TestTournament,
@@ -32,6 +33,7 @@ import {
   findCourseAuditLogs,
   findCoursesPage,
   findDBLessonIds,
+  findUserByEmail,
   getCourseIds,
   getStoredUserTournamentsProgress,
   getUserTournamentsProgressTTL,
@@ -163,6 +165,16 @@ function definePaginationTests(dataServiceName: string): void {
       expect(result.more).toEqual(more);
       expect(result.totalCount).toEqual(3);
     }
+  });
+  it('should return one page with the total count when the only filter is a single primary key', async () => {
+    const result = await findCoursesPage(
+      accessToken,
+      dataServiceName,
+      `filters[id]=${PAGINATION_COURSE_IDS[0]}&page=1&perPage=2`
+    );
+    expect(getCourseIds(result.items)).toEqual([PAGINATION_COURSE_IDS[0]]);
+    expect(result.more).toEqual(false);
+    expect(result.totalCount).toEqual(1);
   });
 }
 
@@ -517,6 +529,23 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
     expect(responseBody.result.items.length).toBeGreaterThan(0);
+  });
+  it('should throw an error when selecting a field that the audit log entries do not have', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/entityAuditLogs?findAll=true&select[]=action&select[]=notAColumn`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      'Method ClickHouseSelectQueryBuilder.select received an invalid field: entityAuditLog.notAColumn.'
+    );
   });
   it('should throw an error when trying to write audit log entries through the API, since the domain service only allows reading them', async () => {
     const requests: TestRouteRequest[] = [
@@ -1550,7 +1579,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
       {
         body: JSON.stringify({
-          data: { ...tournaments[0], name: 'chess open' }
+          data: {
+            ...tournaments[0],
+            name: 'chess open',
+            startsAt: '2027-03-02T10:00:00.000Z'
+          }
         }),
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -1564,6 +1597,38 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(responseBody.error).toEqual(
       'tournaments: lower(name::text) needs to be unique.'
     );
+  });
+  it('should throw a unique error when creating a tournament with a repeated category, or one that shares a category and the start time with an active tournament', async () => {
+    const newTournaments = [
+      {
+        ...tournaments[1],
+        categories: ['go', 'go'],
+        name: 'Go Doubles'
+      },
+      {
+        ...tournaments[0],
+        categories: ['online'],
+        name: 'Online Open'
+      }
+    ];
+    for (const newTournament of newTournaments) {
+      const response = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/tournaments`,
+        {
+          body: JSON.stringify({ data: newTournament }),
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          method: HttpMethod.POST
+        }
+      );
+      expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+      const responseBody = await response.json();
+      expect(responseBody.error).toEqual(
+        'tournaments: a column value you have provided needs to be unique.'
+      );
+    }
   });
   it('should find the online tournaments and the ones that are not online through their jsonb categories', async () => {
     const containsResponse = await fetch(
@@ -1657,6 +1722,26 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(await getUserTournamentsProgressTTL(client, userId)).toBeGreaterThan(
       USER_TOURNAMENTS_PROGRESS_TTL_IN_SECONDS - 100
     );
+  });
+  it('should count the tournaments that all users joined when the count has findAll instead of filters', async () => {
+    const countResponse = await requestUserTournamentsProgress<{
+      result: number;
+    }>(adminAccessToken, {
+      method: HttpMethod.GET,
+      path: '/count?findAll=true'
+    });
+    const findResponse = await requestUserTournamentsProgress<{
+      result: { items: TestUserTournamentProgress[] };
+    }>(adminAccessToken, {
+      method: HttpMethod.GET,
+      path: '?findAll=true&individualSearch=false'
+    });
+    expect(countResponse.status).toEqual(HttpStatus.OK);
+    expect(findResponse.status).toEqual(HttpStatus.OK);
+    expect(countResponse.body.result).toEqual(
+      findResponse.body.result.items.length
+    );
+    expect(countResponse.body.result).toBeGreaterThanOrEqual(2);
   });
   it('should throw a unique error when a user joins a tournament that the user already joined', async () => {
     const { body, status } = await requestUserTournamentsProgress<{
@@ -2028,5 +2113,65 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - create and multi-ser
     expect(getCourseIds(body.result.items, true)).toEqual(
       expectedIds.sort((a, b) => a - b)
     );
+  });
+  it('should create the ratings of two students for a course, find and count them, count all ratings without filters, and throw a bad request error when the only count filter is misspelled', async () => {
+    const adminUserId = (
+      await findUserByEmail(adminAccessToken, 'admin@node-c.com')
+    ).id;
+    const user1Id = (
+      await findUserByEmail(adminAccessToken, 'user1@node-c.com')
+    ).id;
+    const ratingsData = [
+      { courseId: 2, rating: 4, userId: adminUserId },
+      { courseId: 2, rating: 2, userId: user1Id }
+    ];
+    const createStatuses: number[] = [];
+    for (const ratingData of ratingsData) {
+      const createResponse = await fetch(
+        `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseRatings`,
+        {
+          body: JSON.stringify({ data: ratingData }),
+          headers: {
+            authorization: `Bearer ${adminAccessToken}`,
+            'content-type': 'application/json'
+          },
+          method: HttpMethod.POST
+        }
+      );
+      createStatuses.push(createResponse.status);
+    }
+    const findResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseRatings?filters[courseId]=2`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    const findBody: { result: { items: TestCourseRating[] } } =
+      await findResponse.json();
+    const countResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseRatings/count?filters[courseId]=2`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    const findAllCountResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseRatings/count?findAll=true`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    const misspelledCountResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseRatings/count?filters[courseIdd]=2`,
+      { headers: { authorization: `Bearer ${adminAccessToken}` } }
+    );
+    expect(createStatuses).toEqual([HttpStatus.CREATED, HttpStatus.CREATED]);
+    expect(findResponse.status).toEqual(HttpStatus.OK);
+    expect(findBody.result.items).toHaveLength(2);
+    expect(findBody.result.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining(ratingsData[0]),
+        expect.objectContaining(ratingsData[1])
+      ])
+    );
+    expect(countResponse.status).toEqual(HttpStatus.OK);
+    expect(await countResponse.json()).toEqual({ result: 2 });
+    expect(findAllCountResponse.status).toEqual(HttpStatus.OK);
+    expect(await findAllCountResponse.json()).toEqual({ result: 2 });
+    expect(misspelledCountResponse.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(await misspelledCountResponse.json()).not.toHaveProperty('result');
   });
 });

@@ -59,8 +59,7 @@ Options: `folderData`, `moduleClass`, `moduleName`, `providers`, `controllers` (
 ```mermaid
 flowchart TD
   R[Request] --> P1[urlencoded + JSON body parsers<br/>raw body kept in req.rawBody]
-  P1 --> P2[cookie-parser]
-  P2 --> L[HTTPRequestLoggingMiddleware]
+  P1 --> L[HTTPRequestLoggingMiddleware]
   L --> CO[HTTPCORSMiddleware]
   CO -- OPTIONS --> OK200[200, empty]
   CO --> AU[HTTPAuthorizationMiddleware]

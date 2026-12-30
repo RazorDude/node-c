@@ -62,7 +62,7 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
     const authenticateResult = await super.authenticate(options);
     if (
       'nextStepsRequired' in authenticateResult ||
-      (options.step === AppConfigDomainIAMAuthenticationStep.Initiate &&
+      (options.step !== AppConfigDomainIAMAuthenticationStep.Complete &&
         options.auth.type ===
           Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_OKTA_SERVICE_NAME) ||
       options.auth.type ===

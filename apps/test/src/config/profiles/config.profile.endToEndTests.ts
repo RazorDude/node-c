@@ -17,6 +17,11 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
       hostname: '0.0.0.0',
       port: 2061
     },
+    coursePlatformMembers: {
+      allowedOrigins: ['localhost'],
+      hostname: '0.0.0.0',
+      port: 2041
+    },
     coursePlatformStandalone: {
       allowedOrigins: ['localhost'],
       hostname: '0.0.0.0',
@@ -117,6 +122,12 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
             authorizationUrl: 'http://localhost:2091/oauth2/authorize',
             issuerUri: 'http://localhost:2091',
             redirectUri: 'http://localhost:2081/users/auth/oauth2'
+          }
+        },
+        oauth2NoLocalVerification: {
+          oauth2: {
+            accessTokenAudiences: ['http://localhost:2091'],
+            issuerUri: 'http://localhost:2091'
           }
         },
         oauth2NoRedirect: {

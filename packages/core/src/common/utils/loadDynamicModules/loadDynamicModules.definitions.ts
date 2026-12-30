@@ -1,7 +1,7 @@
-import { DynamicModule, Provider } from '@nestjs/common';
+import { DynamicModule, InjectionToken, Provider } from '@nestjs/common';
 
 export type ProviderWithInjectionToken = Provider & {
-  injectionToken?: string;
+  injectionToken?: InjectionToken;
 };
 
 export type RegistrableModule = DynamicModule & {

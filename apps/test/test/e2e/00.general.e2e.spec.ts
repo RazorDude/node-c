@@ -255,14 +255,18 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       'At schema "schemaVariantItem": isArray schemas require at least one isInnerPrimary column.'
     );
   }, 60000);
-  it('should fail to start with a Redis schema that has an invalid primary key or validation', async () => {
+  it('should fail to start with a Redis schema that has an invalid primary key, hash tag or validation', async () => {
     const expectedOutputByVariant: Record<string, string> = {
       [RedisSchemaVariant.ConditionalValidationWithoutCondition]:
         'At schema "schemaVariantItem", column "name": the first constraint of a conditional validation must be its condition function.',
+      [RedisSchemaVariant.HashTagOnNonPrimaryColumn]:
+        'At schema "schemaVariantItem", column "name": only one primary key column can be the hash tag.',
       [RedisSchemaVariant.InvalidValidationType]:
         'At schema "schemaVariantItem", column "name": invalid validation type isEmail.',
       [RedisSchemaVariant.PrimaryWithoutOrder]:
-        'At schema "schemaVariantItem", column "id": the field "primaryOrder" is required for primary key columns.'
+        'At schema "schemaVariantItem", column "id": the field "primaryOrder" is required for primary key columns.',
+      [RedisSchemaVariant.TwoHashTagColumns]:
+        'At schema "schemaVariantItem", column "userId": only one primary key column can be the hash tag.'
     };
     for (const variant in expectedOutputByVariant) {
       const { exitCode, output } = await runStartupVariant(

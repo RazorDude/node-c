@@ -31,7 +31,7 @@ sequenceDiagram
   AC-->>C: response
 ```
 
-1. **Authorization middleware** (`HTTPAuthorizationMiddleware`) - lets requests on routes that don't require auth through (anonymous routes), checks API keys, or verifies the bearer token (or the `sid` cookie), renews it if needed and sets `req.locals.user`. A failure ends the request with an empty 401. See [Authentication](../Security/authentication.md).
+1. **Authorization middleware** (`HTTPAuthorizationMiddleware`) - lets requests on routes that don't require auth through (anonymous routes), checks API keys, or verifies the bearer token, renews it if needed and sets `req.locals.user`. A failure ends the request with an empty 401. See [Authentication](../Security/authentication.md).
 2. **Access control interceptor (inbound)** (`HTTPAccessControlInterceptor`) - checks the user's permissions for the module, controller and handler, mutates the request input if a permission says so, and throws a 403 if access is denied. Skipped for anonymous and API-key routes. See [Access Control](../Security/access-control.md).
 3. **Error interceptor** (`HTTPErrorInterceptor`) - wraps the handler and turns any error it throws into a `{ error, statusCode }` response.
 4. **Controller handler** - checks that the route is enabled, validates the body or query string against the route's DTO, builds the private options from the request with `getPrivateOptions(req)`, and calls the domain service with the options and the private options (see [Controllers](./controllers.md#routes)).

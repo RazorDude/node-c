@@ -109,6 +109,8 @@ With `clusterMode`, the host and port env variables are comma-separated lists of
 
 Scans (`individualSearch: false` and `findAll`) run on every master node in turn, so they find the keys of all nodes.
 
+To write several items of a store without `useHashmap` atomically, give one primary key column of the schema `isHashTag`. The repository wraps that column's value in braces when it builds a key, such as `store-cache-cluster-userCourseProgress-{42}-7`, and Redis Cluster takes the hash slot from the text in the braces alone. All items with the same value then share one slot, so a transaction writes them in one `MULTI` block, while the items with other values still spread over the nodes. The reference app's `userCourseProgress` entity uses the `userId` as its hash tag, and saves all of a user's progress items with one forced transaction.
+
 With `sentinelMode`, the host and port env variables list the Sentinel instances, and `sentinelMasterName` is the name the Sentinels monitor (`mymaster` by default). `sentinelRole: 'slave'` connects to a replica: reads work, and every write fails, since replicas are read-only.
 - Typically used through multi-data-service options - e.g. `dataServices: ['cache', 'main']` with `saveAdditionalResultsInFirstService` - see [Multiple data services](../Fundamentals/multiple-data-services.md).
 

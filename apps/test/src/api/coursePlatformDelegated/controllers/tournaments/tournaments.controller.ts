@@ -11,7 +11,7 @@ import { RESTAPIEntityController } from '@node-c/api-rest';
 import { DomainFindResult } from '@node-c/core';
 
 import { DataDBPostgresTournament } from '../../../../data/dbPostgres/entities/tournaments/tournaments.entity.js';
-import { DomainCoursePlatformDelegatedTournamentsService } from '../../../../domain/coursePlatformDelegated/services/tournaments/tournaments.service.js';
+import { BaseDomainCoursePlatformDelegatedTournamentsService } from '../../../../domain/coursePlatformDelegated/services/tournaments/base.tournaments.service.js';
 
 import {
   APICoursePlatformDelegatedTournamentsFindJoinedDto,
@@ -23,10 +23,10 @@ import {
 @Controller('tournaments')
 export class APICoursePlatformDelegatedTournamentsEntityController extends RESTAPIEntityController<
   DataDBPostgresTournament,
-  DomainCoursePlatformDelegatedTournamentsService
+  BaseDomainCoursePlatformDelegatedTournamentsService
 > {
   constructor(
-    domainEntityService: DomainCoursePlatformDelegatedTournamentsService,
+    domainEntityService: BaseDomainCoursePlatformDelegatedTournamentsService,
     reflector: Reflector
   ) {
     super(

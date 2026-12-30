@@ -66,6 +66,7 @@ export interface DataFindOneOptions {
 export interface DataFindOnePrivateOptionsBase {
   processFiltersAllowedFieldsEnabled?: boolean;
   withDeleted?: boolean;
+  withHiddenData?: boolean;
 }
 
 export type DataFindOnePrivateOptions = DataFindOnePrivateOptionsBase &
@@ -86,6 +87,7 @@ export interface DataFindPrivateOptionsBase {
   getTotalCount?: boolean;
   processFiltersAllowedFieldsEnabled?: boolean;
   withDeleted?: boolean;
+  withHiddenData?: boolean;
 }
 
 export type DataFindPrivateOptions = DataFindPrivateOptionsBase & GenericObject;

@@ -30,6 +30,8 @@ export interface EntitySchema {
     [columnName: string]: {
       createDate?: boolean;
       generated?: boolean;
+      // the Redis Cluster hash slot of the item keys comes from this primary key value alone
+      isHashTag?: boolean;
       // this only works with arrays
       isInnerPrimary?: boolean;
       primary?: boolean;

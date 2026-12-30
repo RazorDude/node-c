@@ -12,6 +12,11 @@ export const appConfigProfileLocal: AppConfigProfile = {
       hostname: '0.0.0.0',
       port: 2060
     },
+    coursePlatformMembers: {
+      allowedOrigins: ['localhost'],
+      hostname: '0.0.0.0',
+      port: 2040
+    },
     coursePlatformStandalone: {
       allowedOrigins: ['localhost'],
       hostname: '0.0.0.0',

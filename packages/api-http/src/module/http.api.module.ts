@@ -9,7 +9,6 @@ import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
 import { APIAuthorizationService } from '@node-c/api-common';
 import { ConfigProviderService, loadDynamicModules } from '@node-c/core';
 
-import cookieParser from 'cookie-parser';
 import express, { Response } from 'express';
 
 import { Constants } from '../common/definitions/common.constants.js';
@@ -43,7 +42,6 @@ export class HTTPAPIModule {
     consumer
       .apply(express.json({ verify: HTTPAPIModule.rawBodyBuffer }))
       .forRoutes('*');
-    consumer.apply(cookieParser()).forRoutes('*');
     consumer.apply(HTTPRequestLoggingMiddleware).forRoutes('*');
     consumer.apply(HTTPCORSMiddleware).forRoutes('*');
     consumer.apply(HTTPAuthorizationMiddleware).forRoutes('*');

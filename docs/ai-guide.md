@@ -19,7 +19,7 @@ packages/
   nestjs-pino       - logging
 apps/first-steps    - the smallest complete app (SQLite, no IAM) - built in docs/first-steps.md
 apps/test           - the reference app, used by the e2e tests
-  src/api/<module>/controllers      - coursePlatformDelegated, coursePlatformFederated, coursePlatformStandalone, sso
+  src/api/<module>/controllers      - coursePlatformDelegated, coursePlatformFederated, coursePlatformMembers, coursePlatformStandalone, sso
   src/domain/<module>/services      - one domain service per entity, plus iam
   src/data/<module>/entities        - db, dbConfigs (MySQL), audit (ClickHouse), cache* (Valkey)
   src/data/<module>/migrations, seeds/common

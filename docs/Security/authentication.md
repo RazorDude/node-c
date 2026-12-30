@@ -213,7 +213,7 @@ The service returns changes to these user fields:
 | `mfaTOTPRecoveryCodes` | A JSON array of the recovery codes' HMAC hashes |
 | `mfaTOTPSecret` | The encrypted secret. Before `mfaIsEnabled` is set, it's the secret of an enrollment that isn't confirmed yet |
 
-The reference app also leaves the secret fields out of the users that its users data service returns, unless they're requested (`withSecretFields`).
+The reference app marks the secret fields and the password with `select: false` in its users entity, so that TypeORM leaves them out of every query. The users domain services load them for the login and the authorization by passing the private option `withHiddenData: true` to `findOne`. The members entity hides its `password` column the same way.
 
 In the reference app, the IAM domain (SSO app) and the standalone domain both use TOTP, each with its own settings, and each manages its users separately - a user enrolls in each of them on its own. Both read their users from their own cache first, so the `update` method of each users domain service removes the user from its cache. The federated API passes the MFA fields on to the SSO app, which checks the code.
 
@@ -250,9 +250,12 @@ In the reference app, the apps accept each other's tokens only where they share 
 |---|---|---|
 | `iam` (the IAM app, behind the SSO and delegated APIs) | `iam` | `iam` |
 | `coursePlatformFederated` | `coursePlatformFederated` (its id tokens) | `coursePlatformFederated`, `iam` |
+| `coursePlatformMembers` | `coursePlatformMembers` | `coursePlatformMembers` |
 | `coursePlatformStandalone` | `coursePlatformStandalone` | `coursePlatformStandalone` |
 
 The federated domain accepts `iam`, because it uses the IAM app's access and refresh tokens as its own.
+
+The `coursePlatformMembers` domain logs in the members of the `members` table, whose primary key is the email. Its `defaultUserIdentifierField` is `email`, so its tokens carry the member's email as `data.userId`, and the authorization finds the member by the email too.
 
 ## Authenticating requests
 
@@ -264,7 +267,7 @@ flowchart TD
   K -- yes --> KV{Key and signature valid,<br/>route in allowedApiKeyRoutes?}
   KV -- no --> F403[403, empty body]
   KV -- yes --> AK[locals.isApiKeyRoute = true<br/>access control skipped] --> N
-  K -- no --> B[Bearer token or sid cookie]
+  K -- no --> B[Bearer token]
   B --> V{Access token valid?}
   V -- expired + matching refresh token --> RN[Issue new tokens<br/>in the Authorization header] --> ID
   V -- invalid / expired --> F401[401, empty body]
@@ -276,10 +279,10 @@ flowchart TD
 `HTTPAuthorizationMiddleware` runs on every route of every HTTP API module, **before routing**:
 1. **Anonymous routes** - if the path and method match the module config's `anonymousAccessRoutes`, sets `req.locals.isAnonymous` and continues. Access control is skipped for these.
 2. **API keys** - `Authorization: ApiKey <key> [<signature>]`. The key must equal the module's `apiKey`. If `apiSecret` and `apiSecretAlgorithm` are set, the signature must be the HMAC of the query string (GET), the JSON body or the path. The route must also be in `allowedApiKeyRoutes`, if any are configured. Sets `req.locals.isApiKeyRoute`, and access control is skipped.
-3. **Bearer tokens** - `Authorization: Bearer <accessToken> [<refreshToken>]`, or the `sid` cookie.
+3. **Bearer tokens** - `Authorization: Bearer <accessToken> [<refreshToken>]`. The middleware reads no cookies, so browser clients send the tokens in this header too.
    - The access token is verified. If `checkAccessTokenExistenceLocally` is set, the same token must also be stored for the user in the token store.
    - The user's stored **id token** is looked up by `userId` and merged into the token content - this is where `req.locals.user` comes from.
-   - If the access token has expired and a matching refresh token was sent, new access, refresh and id tokens are issued. With `checkAccessTokenExistenceLocally`, the refresh token must also be stored for the user. The new tokens are returned in the response's `Authorization: Bearer <access> <refresh>` header (and in the `sid` cookie, if a cookie was used). [Renewing tokens](#renewing-tokens) describes who renews them.
+   - If the access token has expired and a matching refresh token was sent, new access, refresh and id tokens are issued. With `checkAccessTokenExistenceLocally`, the refresh token must also be stored for the user. The new tokens are returned in the response's `Authorization: Bearer <access> <refresh>` header. [Renewing tokens](#renewing-tokens) describes who renews them.
    - If the token content has no user and `localSearchForUsersEnabledOnAuthorization` is set, the user is loaded with `getUserWithPermissionsData` on every request instead.
 
 Failures end the request with 401 (403 for API keys) and an **empty body**. This includes requests to routes that don't exist, since the middleware runs before routing.

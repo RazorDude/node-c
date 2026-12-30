@@ -103,7 +103,7 @@ export class DomainCoursePlatformStandaloneUsersService extends DomainEntityServ
             }
           : { dataServices: ['cache'] })
       },
-      { withSecretFields: true }
+      { withHiddenData: true }
     );
     if (!user) {
       return null;

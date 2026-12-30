@@ -1,14 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { DataFindResults, DataUpdateResult } from '@node-c/core';
+import { DataUpdateResult } from '@node-c/core';
 import {
   BulkCreateOptions,
   BulkCreatePrivateOptions,
   Constants,
   CreateOptions,
   CreatePrivateOptions,
-  FindOneOptions,
-  FindOptions,
   UpdateOptions,
   UpdatePrivateOptions
 } from '@node-c/data-rdb';
@@ -22,8 +20,6 @@ import ld from 'lodash';
 import {
   DataDBUsersCreateUserData,
   DataDBUsersDataEntityServiceData,
-  DataDBUsersFindOnePrivateOptions,
-  DataDBUsersFindPrivateOptions,
   DataDBUsersUpdateUserData
 } from './users.definitions.js';
 import { DataDBUser, DataDBUserEntitySchema } from './users.entity.js';
@@ -78,31 +74,6 @@ export class DataDBUsersService extends TypeORMDBEntityService<
         privateOptions
       );
     return ld.omit(createResult, this.secretFields);
-  }
-
-  async find(
-    options: FindOptions,
-    privateOptions?: DataDBUsersFindPrivateOptions
-  ): Promise<DataFindResults<DataDBUser>> {
-    const findResults = await super.find(options, privateOptions);
-    if (privateOptions?.withSecretFields) {
-      return findResults;
-    }
-    return {
-      ...findResults,
-      items: findResults.items.map((item) => ld.omit(item, this.secretFields))
-    };
-  }
-
-  async findOne(
-    options: FindOneOptions,
-    privateOptions?: DataDBUsersFindOnePrivateOptions
-  ): Promise<DataDBUser | null> {
-    const item = await super.findOne(options, privateOptions);
-    if (privateOptions?.withSecretFields) {
-      return item;
-    }
-    return item ? ld.omit(item, this.secretFields) : item;
   }
 
   update(

@@ -1,15 +1,6 @@
-import {
-  DataDefaultData,
-  DataFindOnePrivateOptions,
-  DataFindPrivateOptions,
-  DataRelationItem
-} from '@node-c/core';
+import { DataDefaultData, DataRelationItem } from '@node-c/core';
 
 import { DataDBUser } from './users.entity.js';
-
-export interface DataDBUsersBaseSerachPrivateOptions {
-  withSecretFields?: boolean;
-}
 
 export interface DataDBUsersCreateUserData {
   assignedRoles: DataRelationItem<{ id: number }>[];
@@ -25,12 +16,6 @@ export type DataDBUsersDataEntityServiceData<User> = DataDefaultData<User> & {
   Create: DataDBUsersCreateUserData;
   Update: DataDBUsersUpdateUserData;
 };
-
-export type DataDBUsersFindOnePrivateOptions =
-  DataDBUsersBaseSerachPrivateOptions & DataFindPrivateOptions;
-
-export type DataDBUsersFindPrivateOptions =
-  DataDBUsersBaseSerachPrivateOptions & DataFindOnePrivateOptions;
 
 export interface DataDBUsersUpdateUserData {
   assignedRoles?: DataRelationItem<{ id: number }>[];

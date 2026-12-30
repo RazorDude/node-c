@@ -48,6 +48,12 @@ export const appConfigCommon: AppConfigCommon = {
         '/users/auth/userLocalWrongSecret': [HttpMethod.POST]
       }
     },
+    coursePlatformMembers: {
+      anonymousAccessRoutes: {
+        '/members/auth/userLocal': [HttpMethod.POST]
+      },
+      localSearchForUsersEnabledOnAuthorization: true
+    },
     coursePlatformStandalone: {
       anonymousAccessRoutes: {
         '/users/auth/okta': [
@@ -203,6 +209,27 @@ export const appConfigCommon: AppConfigCommon = {
       // the federated app uses the SSO app's tokens as its own
       jwtAcceptedAudiences: [Constants.DOMAIN_IAM_MODULE_NAME]
     },
+    coursePlatformMembers: {
+      accessTokenExpiryTimeInMinutes: 1,
+      authServiceSettings: {
+        userLocal: {
+          secretKey: {
+            secretKeyHMACAlgorithm: 'sha256'
+          },
+          steps: {
+            complete: {
+              cache: { settings: { inputFieldName: 'options.context.email' } }
+            },
+            initiate: {
+              cache: { settings: { inputFieldName: 'options.context.email' } }
+            }
+          }
+        }
+      },
+      checkAccessTokenExistenceLocally: true,
+      defaultUserIdentifierField: 'email',
+      refreshTokenExpiryTimeInHours: 24
+    },
     coursePlatformStandalone: {
       accessTokenExpiryTimeInMinutes: 1,
       authServiceSettings: {
@@ -287,6 +314,7 @@ export const appConfigCommon: AppConfigCommon = {
             }
           }
         },
+        oauth2NoLocalVerification: { processExternalTokensOnVerify: true },
         oauth2NoRedirect: {
           oauth2: { codeChallengeMethod: 'S256', defaultScope: 'openid' },
           processExternalTokensOnVerify: true
@@ -307,7 +335,7 @@ export const appConfigCommon: AppConfigCommon = {
           },
           processExternalTokensOnVerify: true,
           steps: {
-            complete: {},
+            complete: { stepResultPublicFields: ['valid'] },
             initiate: {
               stepResultPublicFields: ['authorizationCodeRequestURL', 'valid']
             }
@@ -482,7 +510,8 @@ export const appConfigCommon: AppConfigCommon = {
       passwordHashing: { algorithm: 'sha256' },
       relationColumnAliasesDepth: 3,
       settingsPerEntity: {
-        course: { processInputAllowedFieldsEnabled: true }
+        course: { processInputAllowedFieldsEnabled: true },
+        courseRating: { processFiltersAllowedFieldsEnabled: true }
       },
       type: RDBType.MySQL
     },

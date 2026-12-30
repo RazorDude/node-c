@@ -10,7 +10,7 @@ npm run test
 npm run test:report-coverage # deletes the previous report, then writes a text + HTML report to coverage/report
 ```
 
-`npm run test:report-coverage` exits with an error when statements are below 99.18%, branches below 96.19%, functions below 99.56% or lines below 99.18%.
+`npm run test:report-coverage` exits with an error when statements are below 99.35%, branches below 96.78%, functions below 99.57% or lines below 99.35%.
 
 The config is [test/vitest.config.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.config.ts) and the setup is [test/vitest.globalSetup.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.globalSetup.ts).
 
@@ -56,9 +56,11 @@ apps/test/test/e2e/
   11.standalone.loginAndDelegatedParity.e2e.spec.ts
   12.delegated.oktaLogin.e2e.spec.ts
   13.delegated.totpLogin.e2e.spec.ts
+  14.members.loginAndPermissions.e2e.spec.ts
   common/
     e2e.common.ts              - BASE_URL_COURSE_PLATFORM_DELEGATED, BASE_URL_COURSE_PLATFORM_FEDERATED,
-                                 BASE_URL_COURSE_PLATFORM_STANDALONE, BASE_URL_AUTH_MOCK, BASE_URL_SSO, loginUser,
+                                 BASE_URL_COURSE_PLATFORM_MEMBERS, BASE_URL_COURSE_PLATFORM_STANDALONE,
+                                 BASE_URL_AUTH_MOCK, BASE_URL_SSO, loginUser,
                                  findUserByEmail, findCourseAuditLogs, requestCourses, requestCoursesWithBody,
                                  decodeTokenPayload, authorizeWithAuthMock, readEndToEndTestsEnv, signTestToken,
                                  signStoredTestToken, storeTestToken,
@@ -87,6 +89,8 @@ apps/test/test/e2e/
 The framework's login flow doesn't check `isVerified` or `userLoginAllowed` - both users can log in unless the app adds that check.
 
 The initial data seed creates users 2-5 with role 2. The `AdditionalUsersNoAccessChecks` seed then moves user 3 (id 5) to role 3, removes user 1's (id 3) courses and assigns course 4 to user 0 (id 2).
+
+The `Members` seed adds the `members` table's two members, `member0@node-c.com` with the password `User0Password` and `member1@node-c.com` with `User1Password`. Both have role 5 (Member), whose only permission lets a member find their own row through the members API.
 
 The permissions are in the seeds in `apps/test/src/data/db/seeds/common` - see [Access Control](../Security/access-control.md) for how they're evaluated.
 

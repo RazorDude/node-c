@@ -103,10 +103,15 @@ export class HTTPAuthorizationMiddleware implements NestMiddleware {
         HttpStatus.UNAUTHORIZED
       );
     }
-    const { authToken, refreshToken, useCookie } = this.getBearerTokens(req);
+    const { authorization } = req.headers;
+    const [, accessToken, refreshToken] = authorization?.match(
+      NodeCAPICommonConstants.BEARER_AUTHORIZATION_PATTERN
+    )
+      ? authorization.split(' ')
+      : [];
     const { error, newTokens, user, userId } =
       await this.apiAuthorizationService.authorizeTokens({
-        accessToken: authToken,
+        accessToken,
         refreshToken
       });
     if (error) {
@@ -126,9 +131,6 @@ export class HTTPAuthorizationMiddleware implements NestMiddleware {
         'Authorization',
         `Bearer ${newAccessToken}${refreshTokenValue ? ` ${refreshTokenValue}` : ''}`
       );
-      if (useCookie) {
-        res.cookie(NodeCAPICommonConstants.SESSION_COOKIE_NAME, newAccessToken);
-      }
     }
     if (user) {
       req.locals.user = user;
@@ -194,30 +196,6 @@ export class HTTPAuthorizationMiddleware implements NestMiddleware {
         HttpStatus.FORBIDDEN
       );
     }
-  }
-
-  protected getBearerTokens(req: RequestWithLocals<unknown>): {
-    authToken?: string;
-    refreshToken?: string;
-    useCookie: boolean;
-  } {
-    const { authorization } = req.headers;
-    if (
-      typeof authorization === 'string' &&
-      authorization.length > 0 &&
-      authorization.match(NodeCAPICommonConstants.BEARER_AUTHORIZATION_PATTERN)
-    ) {
-      const tokens = authorization.split(' ');
-      return {
-        authToken: tokens[1],
-        refreshToken: tokens[2],
-        useCookie: false
-      };
-    }
-    return {
-      authToken: req.cookies[NodeCAPICommonConstants.SESSION_COOKIE_NAME],
-      useCookie: true
-    };
   }
 
   protected matchesRoute(

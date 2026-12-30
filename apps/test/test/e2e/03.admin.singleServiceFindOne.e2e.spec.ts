@@ -31,6 +31,44 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - single-service findO
     );
     expect(response.status).toEqual(HttpStatus.NOT_FOUND);
   });
+  it('should leave the hidden password and TOTP columns out of the user that findOne returns', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users/item/1`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.id).toEqual(1);
+    expect(responseBody.result).toHaveProperty('email');
+    expect(responseBody.result).not.toHaveProperty('mfaTOTPLastUsedStep');
+    expect(responseBody.result).not.toHaveProperty('mfaTOTPRecoveryCodes');
+    expect(responseBody.result).not.toHaveProperty('mfaTOTPSecret');
+    expect(responseBody.result).not.toHaveProperty('password');
+  });
+  it('should refuse to select the hidden password column of the user in findOne', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users/item/1?select[]=id&select[]=password`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const responseBody = await response.json();
+    expect(responseBody).not.toHaveProperty('result.password');
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody.error).toEqual(
+      "The hidden field password can't be selected."
+    );
+  });
   it("should not find a course in the DB by id if it doesn't exist", async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses/item/100`,

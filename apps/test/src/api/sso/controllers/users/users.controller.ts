@@ -75,8 +75,7 @@ export class SSOUsersEntityController extends RESTAPIEntityController<
     return this.domainAuthenticationManagerService.authenticate({
       ...body,
       auth: { ...body.auth, type: params.authType },
-      mainFilterField: UserIdentifierField.Email,
-      step: AppConfigDomainIAMAuthenticationStep.Initiate
+      mainFilterField: UserIdentifierField.Email
     });
   }
 

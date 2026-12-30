@@ -30,6 +30,15 @@ export interface TestCoursePageResponseBody {
   };
 }
 
+export interface TestCourseRating {
+  courseId: number;
+  createdAt?: string;
+  deletedAt?: string | null;
+  rating: number;
+  updatedAt?: string;
+  userId: number;
+}
+
 export interface TestCourseWithCourseType extends TestCourse {
   courseType: { name: string };
 }
@@ -50,6 +59,14 @@ export interface TestEntityAuditLog {
   requestId: string | null;
   source: string | null;
   userId: number | string | null;
+}
+
+export interface TestMember {
+  email: string;
+  firstName: string;
+  lastName: string;
+  password?: string;
+  roleId: number;
 }
 
 export interface TestRedisModuleCase {
@@ -137,6 +154,12 @@ export interface TestUser {
   lastName: string;
   phoneNumber: string | null;
   profileImageKey: string | null;
+}
+
+export interface TestUserCourseProgress {
+  courseId: number;
+  progress: number;
+  userId: number;
 }
 
 // userId is a 64-bit integer in ClickHouse, so it may be returned as a string

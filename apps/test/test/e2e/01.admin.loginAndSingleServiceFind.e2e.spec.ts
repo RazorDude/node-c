@@ -531,11 +531,15 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     await cacheAuthClient.quit();
     expect(storedRefreshTokens).toEqual([]);
   });
-  it("should return an error with status 401 when the access token's external token belongs to an auth service without the audiences or the issuer to verify it", async () => {
+  it("should return an error with status 401 when the access token's external token belongs to an auth service without the audiences, the issuer or the local verification to verify it", async () => {
     const envVars = await readEndToEndTestsEnv();
     const { aud, iss } = decodeTokenPayload(adminAccessToken);
     const now = Math.floor(Date.now() / 1000);
-    const authServiceNames = ['oauth2NoRedirect', 'oauth2NoUrls'];
+    const authServiceNames = [
+      'oauth2NoLocalVerification',
+      'oauth2NoRedirect',
+      'oauth2NoUrls'
+    ];
     for (const authServiceName of authServiceNames) {
       const accessToken = signTestToken(
         {
@@ -1035,6 +1039,64 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     for (let i = 1; i <= 6; i++) {
       expect(responseBody.result.items[i - 1].id).toEqual(i);
     }
+  });
+  it('should leave the hidden password and TOTP columns out of the users that find returns', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=1`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.result.items).toHaveLength(1);
+    const user = responseBody.result.items[0];
+    expect(user.id).toEqual(1);
+    expect(user).toHaveProperty('email');
+    expect(user).not.toHaveProperty('mfaTOTPLastUsedStep');
+    expect(user).not.toHaveProperty('mfaTOTPRecoveryCodes');
+    expect(user).not.toHaveProperty('mfaTOTPSecret');
+    expect(user).not.toHaveProperty('password');
+  });
+  it('should refuse to select the hidden password column of the users in find', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=1&select[]=id&select[]=password`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const responseBody = await response.json();
+    expect(responseBody).not.toHaveProperty('result.items.0.password');
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody.error).toEqual(
+      "The hidden field password can't be selected."
+    );
+  });
+  it('should refuse to select the hidden password column of the users included in the courses', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[id]=1&include[]=users&select[]=id&select[]=users.password`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const responseBody = await response.json();
+    expect(responseBody).not.toHaveProperty('result.items.0.users.0.password');
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody.error).toEqual(
+      "The hidden field users.password can't be selected."
+    );
   });
   it('should find users in the DB (pagination, page 1 - implicitly set)', async () => {
     const response = await fetch(
@@ -3398,9 +3460,9 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     }
     expect(responseBody.result.items).toEqual(expectedItems);
   });
-  it('should throw an error when trying to find login logs of the admin user with specific fields selected (not implemented for ClickHouse)', async () => {
+  it('should find login logs of the admin user with only the selected fields', async () => {
     const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?select[]=datetime`,
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/userLoginLogs?findAll=true&orderBy[datetime]=asc&orderBy[requestId]=asc&select[]=datetime&select[]=userId`,
       {
         headers: {
           authorization: `Bearer ${adminAccessToken}`,
@@ -3409,14 +3471,16 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
         method: HttpMethod.GET
       }
     );
+    expect(response.status).toEqual(HttpStatus.OK);
     const responseBody = await response.json();
-    expect(response.status).toEqual(400);
-    expect(responseBody).toHaveProperty('error');
-    expect(responseBody.error).toEqual(
-      'Method ClickHouseSelectQueryBuilder.select not implemented.'
-    );
-    expect(responseBody).toHaveProperty('statusCode');
-    expect(responseBody.statusCode).toEqual(400);
+    const expectedItems: Partial<TestUserLoginLog>[] = [];
+    for (const adminLoginLog of adminLoginLogs) {
+      expectedItems.push({
+        datetime: adminLoginLog.datetime,
+        userId: adminLoginLog.userId
+      });
+    }
+    expect(responseBody.result.items).toEqual(expectedItems);
   });
   it('should throw an error when trying to find login logs of the admin user with included relations (not implemented for ClickHouse)', async () => {
     const response = await fetch(

@@ -47,7 +47,7 @@ Turns the exports of an index file (`import * as FolderData from './entities/db.
 
 - Names starting with `base` are skipped.
 - Anything else (interfaces, constants, schemas like `DataCacheCourseEntitySchema`) is ignored.
-- A controller or service with a static `injectionToken` is also registered under that token.
+- A controller or service with a static `injectionToken` is also registered under that token, and the token gives the same instance as the class itself. The token can be any NestJS injection token. An abstract base class that the service extends works best, because the classes of other modules can then inject the service by its type, without `@Inject`. Keep the abstract class out of the index file, or name it so that it doesn't end with `Service`, because the loader would otherwise try to register it.
 - `options.moduleRegisterOptions` / `options.registerOptionsPerModule[exportName]` are passed to the modules' `register`.
 
 ## `httpRequest(url, data)`

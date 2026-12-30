@@ -527,8 +527,11 @@ export class IAMAuthenticationManagerService<
     if (!options?.localSearchEnabled) {
       return {};
     }
+    const { defaultUserIdentifierField } = this.configProvider.config.domain[
+      this.moduleName
+    ] as AppConfigDomainIAM;
     const user = await domainUsersEntityService?.getUserWithPermissionsData({
-      filters: { id: userId }
+      filters: { [defaultUserIdentifierField]: userId }
     });
     if (!user) {
       logger.error('Missing user data in the session.');

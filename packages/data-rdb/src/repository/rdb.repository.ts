@@ -24,7 +24,11 @@ export type RDBEntityTarget<Entity> =
 
 export abstract class RDBRepository<Entity extends GenericObject<unknown>> {
   metadata: {
-    columns?: { databaseName: string; propertyName: string }[];
+    columns?: {
+      databaseName: string;
+      isSelect?: boolean;
+      propertyName: string;
+    }[];
     deleteDateColumn?: { databaseName: string; propertyName: string };
     manyToManyRelations?: {
       isOwning: boolean;

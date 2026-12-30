@@ -10,7 +10,7 @@
 | `APIAccessControlBase` | The abstract base class of `HTTPAccessControlInterceptor`. It finds the access control module name, resource context and resource of a handler. |
 | `@AccessControlContext` and `@AccessControlResource` | The decorators that set the resource context of a controller class, and the resource of a handler. The `AccessControlContextValue` type describes the value of `@AccessControlContext`. |
 | `APIAuthorizationService` | The service that checks the bearer tokens of a request and finds the user that they belong to. The HTTP API module provides it, and the authorization middleware uses it. |
-| `Constants` | The tokens that the API modules use to get the IAM services, `API_MODULE_AUTHORIZATION_SERVICE` and `API_MODULE_AUTHENTICATION_MANAGER_SERVICE`, the name of the session cookie and the pattern of a bearer authorization header. |
+| `Constants` | The tokens that the API modules use to get the IAM services, `API_MODULE_AUTHORIZATION_SERVICE` and `API_MODULE_AUTHENTICATION_MANAGER_SERVICE`, and the pattern of a bearer authorization header. |
 | `APIEntityMethod` | The enum of the entity methods: `bulkCreate`, `create`, `delete`, `find`, `findOne` and `update`. |
 | `BulkCreateDto`, `CreateDto`, `DeleteDto`, `FindDto`, `FindOneDto`, `UpdateDto`, `UploadFileDto` and their base and options DTOs | The default DTOs of the entity methods. Apps extend them to change the validation of one entity. |
 | `DefaultDtos`, `APIEntityDtos`, `BulkCreateBody`, `CreateBody`, `UpdateBody` and the matching options types | The types of the DTO objects and request bodies. |

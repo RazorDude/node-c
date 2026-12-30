@@ -20,6 +20,7 @@ export interface ClickHouseDBEntitySchemaColumnOptions {
   generated?: boolean;
   nullable?: boolean;
   primary?: boolean;
+  select?: boolean;
   type?: ClickHouseDBEntitySchemaColumnType;
   updateDate?: boolean;
 }

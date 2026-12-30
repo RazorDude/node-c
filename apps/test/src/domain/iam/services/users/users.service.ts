@@ -66,7 +66,7 @@ export class DomainIAMUsersService extends IAMUsersService<
             }
           : { dataServices: ['cache'] })
       },
-      { withSecretFields: true }
+      { withHiddenData: true }
     );
     if (!user) {
       return null;

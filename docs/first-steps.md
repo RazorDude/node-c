@@ -20,7 +20,7 @@ mkdir my-tasks && cd my-tasks
 npm init -y
 npm pkg set type=module
 npm install @nestjs/common @nestjs/core @node-c/core @node-c/api-http @node-c/api-rest @node-c/data-rdb @node-c/data-typeorm \
-  better-sqlite3 class-transformer class-validator cookie-parser express rxjs typeorm
+  better-sqlite3 class-transformer class-validator express rxjs typeorm
 npm install --save-dev typescript
 ```
 

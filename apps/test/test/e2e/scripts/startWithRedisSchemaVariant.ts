@@ -134,6 +134,18 @@ const variants: Partial<Record<string, EntitySchema>> = {
     storeKey: 'schemaVariantItems'
   },
   [RedisSchemaVariant.DoNothingOnConflict]: basicSchema,
+  [RedisSchemaVariant.HashTagOnNonPrimaryColumn]: {
+    columns: {
+      id: {
+        primary: true,
+        primaryOrder: 0,
+        type: EntitySchemaColumnType.Integer
+      },
+      name: { isHashTag: true, type: EntitySchemaColumnType.String }
+    },
+    name: 'schemaVariantItem',
+    storeKey: 'schemaVariantItems'
+  },
   [RedisSchemaVariant.InvalidOnConflict]: basicSchema,
   [RedisSchemaVariant.InvalidTTL]: basicSchema,
   // the types can't stop a validation type that comes from JSON, like a schema loaded from a file
@@ -159,6 +171,24 @@ const variants: Partial<Record<string, EntitySchema>> = {
     columns: {
       id: { primary: true, type: EntitySchemaColumnType.Integer },
       name: { type: EntitySchemaColumnType.String }
+    },
+    name: 'schemaVariantItem',
+    storeKey: 'schemaVariantItems'
+  },
+  [RedisSchemaVariant.TwoHashTagColumns]: {
+    columns: {
+      courseId: {
+        isHashTag: true,
+        primary: true,
+        primaryOrder: 1,
+        type: EntitySchemaColumnType.Integer
+      },
+      userId: {
+        isHashTag: true,
+        primary: true,
+        primaryOrder: 0,
+        type: EntitySchemaColumnType.Integer
+      }
     },
     name: 'schemaVariantItem',
     storeKey: 'schemaVariantItems'

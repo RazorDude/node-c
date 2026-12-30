@@ -4,11 +4,13 @@ export enum RedisSchemaVariant {
   ConditionalValidationWithoutCondition = 'conditionalValidationWithoutCondition',
   DateColumns = 'dateColumns',
   DoNothingOnConflict = 'doNothingOnConflict',
+  HashTagOnNonPrimaryColumn = 'hashTagOnNonPrimaryColumn',
   InvalidOnConflict = 'invalidOnConflict',
   InvalidTTL = 'invalidTTL',
   InvalidValidationType = 'invalidValidationType',
   IsArrayWithoutInnerPrimary = 'isArrayWithoutInnerPrimary',
   PrimaryWithoutOrder = 'primaryWithoutOrder',
+  TwoHashTagColumns = 'twoHashTagColumns',
   UnrecognizedGeneratedPrimaryKeyType = 'unrecognizedGeneratedPrimaryKeyType'
 }
 

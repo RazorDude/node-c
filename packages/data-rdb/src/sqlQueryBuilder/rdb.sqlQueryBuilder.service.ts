@@ -18,7 +18,10 @@ import {
   OrmBaseQueryBuilder,
   OrmSelectQueryBuilder
 } from '../ormQueryBuilder/rdb.ormQueryBuilder.js';
-import { RDBEntityManager } from '../repository/rdb.repository.js';
+import {
+  RDBEntityManager,
+  RDBRepository
+} from '../repository/rdb.repository.js';
 
 import {
   BuildQueryOptions,
@@ -294,26 +297,10 @@ export class SQLQueryBuilderService {
     entityManager: RDBEntityManager;
     entityPath: string;
   }): string | undefined {
-    const { currentEntityName, entityManager } = options;
-    const entityPath = options.entityPath.split('.');
-    let currentEntity = entityManager.getRepository(currentEntityName);
+    const currentEntity = this.getRepositoryForEntityPath(options);
     let deletedAtColumnName: string | undefined;
-    for (const i in entityPath) {
-      const { relations } = currentEntity.metadata;
-      if (!relations) {
-        break;
-      }
-      const entityPathItem = entityPath[i];
-      const relationPathItem = relations.find(
-        (relationItem) => relationItem.propertyName === entityPathItem
-      );
-      if (!relationPathItem) {
-        break;
-      }
-      currentEntity = entityManager.getRepository(relationPathItem.type);
-    }
     if (
-      currentEntity.target !== currentEntityName &&
+      currentEntity.target !== options.currentEntityName &&
       currentEntity.metadata.deleteDateColumn
     ) {
       deletedAtColumnName =
@@ -439,6 +426,31 @@ export class SQLQueryBuilderService {
       );
     }
     return innerOperator;
+  }
+
+  getRepositoryForEntityPath(options: {
+    currentEntityName: string;
+    entityManager: RDBEntityManager;
+    entityPath: string;
+  }): RDBRepository<GenericObject<unknown>> {
+    const { currentEntityName, entityManager } = options;
+    const entityPath = options.entityPath.split('.');
+    let currentEntity = entityManager.getRepository(currentEntityName);
+    for (const i in entityPath) {
+      const { relations } = currentEntity.metadata;
+      if (!relations) {
+        break;
+      }
+      const entityPathItem = entityPath[i];
+      const relationPathItem = relations.find(
+        (relationItem) => relationItem.propertyName === entityPathItem
+      );
+      if (!relationPathItem) {
+        break;
+      }
+      currentEntity = entityManager.getRepository(relationPathItem.type);
+    }
+    return currentEntity;
   }
 
   protected getValueForFilter(options: {
