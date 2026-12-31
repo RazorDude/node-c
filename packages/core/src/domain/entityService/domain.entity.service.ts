@@ -332,14 +332,10 @@ export class DomainEntityService<
     filterByFirstServiceResultFields: Record<string, string>
   ): GenericObject {
     const filters: GenericObject<unknown[]> = {};
-    // the first service's result is null when findOne doesn't find anything
-    const resultItems: (GenericObject | null)[] = (
+    const resultItems: GenericObject[] = (
       firstServiceResult as { items?: GenericObject[] }
     ).items || [firstServiceResult as GenericObject];
     resultItems.forEach((resultItem) => {
-      if (!resultItem) {
-        return;
-      }
       for (const sourceFieldName in filterByFirstServiceResultFields) {
         const fieldValue = resultItem[sourceFieldName];
         const targetFieldName =
@@ -362,16 +358,7 @@ export class DomainEntityService<
     optionsOverrides: GenericObject
   ): unknown[] {
     const serviceMethodArgs = ld.cloneDeep(methodArgs);
-    const optionsArgValue = serviceMethodArgs[optionsArgIndex];
-    if (typeof optionsArgValue === 'undefined') {
-      if (optionsArgIndex > serviceMethodArgs.length - 1) {
-        serviceMethodArgs.push(optionsOverrides);
-      } else {
-        serviceMethodArgs[optionsArgIndex] = optionsOverrides;
-      }
-      return serviceMethodArgs;
-    }
-    const existingOptions = optionsArgValue as GenericObject;
+    const existingOptions = serviceMethodArgs[optionsArgIndex] as GenericObject;
     const serviceMethodOptions: GenericObject = {
       ...existingOptions,
       ...ld.omit(optionsOverrides, ['filters'])
@@ -441,14 +428,6 @@ export class DomainEntityService<
         `No additional DataEntityServices exist for DomainEntityService ${this.dataEntityService.getEntityName()}.`
       );
     }
-    if (
-      Object.keys(optionsOverridesByService).length > 0 &&
-      (optionsArgIndex < 0 || optionsArgIndex > methodArgs.length - 1)
-    ) {
-      throw new ApplicationError(
-        `Invalid optionsArgIndex value ${optionsArgIndex} provided for DomainEntityService ${this.dataEntityService.getEntityName()}.`
-      );
-    }
     for (const i in serviceNames) {
       const serviceName = serviceNames[i];
       // getDataService throws if the service doesn't exist
@@ -460,7 +439,7 @@ export class DomainEntityService<
         runOnNoFirstServiceResultOnly,
         ...actualMethodOptionsOverrides
       } = serviceMethodOptionsOverrides;
-      // be extra careful when working with data that has TTL as the main service,
+      // be extra careful when working with data that has TTL in the main service,
       // since there is no way to check for limited results here.
       if (runOnNoFirstServiceResultOnly !== false && hasFirstServiceResult) {
         continue;

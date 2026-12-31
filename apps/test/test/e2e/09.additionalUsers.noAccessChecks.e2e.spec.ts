@@ -4,18 +4,15 @@ import { HttpMethod } from '@node-c/core';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { TestCourse } from './common/e2e.common.definitions.js';
 import {
   BASE_URL_COURSE_PLATFORM_DELEGATED,
   loginUser
 } from './common/e2e.common.js';
 
 describe('NodeC.Apps.Test.CoursePlatformDelegated - additional users - no access checks', () => {
-  let adminAccessToken = '';
   let user1AccessToken = '';
   let user3AccessToken = '';
   beforeAll(async () => {
-    adminAccessToken = await loginUser('admin@node-c.com', 'AdminPassword');
     user1AccessToken = await loginUser('user1@node-c.com', 'User1Password');
     user3AccessToken = await loginUser('user3@node-c.com', 'User3Password');
   });
@@ -94,42 +91,6 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - additional users - no access
     expect(response.status).toEqual(HttpStatus.FORBIDDEN);
     const responseBody = await response.json();
     expect(responseBody).not.toHaveProperty('result');
-  });
-  it('should find premium courses as user 1 with the forbidden included relations removed from the input data', async () => {
-    // courseTypeId 3 fails the free courses permission and course 4 isn't assigned to user 1, so the non-free courses
-    // one fails too - the premium courses permission applies, and since category matches its forbidden input data,
-    // the whole include field is removed (courseType included)
-    const response = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId]=3&filters[id]=4&` +
-        'include[]=courseType&include[]=category',
-      {
-        headers: {
-          authorization: `Bearer ${user1AccessToken}`,
-          'content-type': 'application/json'
-        },
-        method: HttpMethod.GET
-      }
-    );
-    expect(response.status).toEqual(HttpStatus.OK);
-    const responseBody = await response.json();
-    const adminResponse = await fetch(
-      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId]=3&filters[id]=4`,
-      {
-        headers: {
-          authorization: `Bearer ${adminAccessToken}`,
-          'content-type': 'application/json'
-        },
-        method: HttpMethod.GET
-      }
-    );
-    const adminResponseBody = await adminResponse.json();
-    expect(responseBody).toHaveProperty('result');
-    expect(responseBody.result).toEqual(adminResponseBody.result);
-    const items: TestCourse[] = responseBody.result.items;
-    for (const i in items) {
-      expect(items[i]).not.toHaveProperty('category');
-      expect(items[i]).not.toHaveProperty('courseType');
-    }
   });
   // ----
   // -- end of user 1 cases

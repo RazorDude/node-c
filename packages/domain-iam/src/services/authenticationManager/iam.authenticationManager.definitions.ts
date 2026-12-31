@@ -13,6 +13,15 @@ import {
 import { IAMMFAType } from '../mfa/iam.mfa.definitions.js';
 import { IAMUserWithPermissionsData } from '../users/iam.users.definitions.js';
 
+export interface IAMAuthenticationManagerAuthenticateCompleteReturnData<
+  UserData
+> {
+  accessToken: string;
+  idToken: string;
+  refreshToken?: string;
+  user: UserData;
+}
+
 export interface IAMAuthenticationManagerAuthenticateOptions<
   AuthData = unknown
 > {
@@ -27,12 +36,7 @@ export interface IAMAuthenticationManagerAuthenticateOptions<
 }
 
 export type IAMAuthenticationManagerAuthenticateReturnData<UserData> =
-  | {
-      accessToken: string;
-      idToken: string;
-      refreshToken?: string;
-      user: UserData;
-    }
+  | IAMAuthenticationManagerAuthenticateCompleteReturnData<UserData>
   | { nextStepsRequired: boolean };
 
 export type IAMAuthenticationManagerExecuteStepData<AuthData = unknown> = Omit<

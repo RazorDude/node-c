@@ -12,9 +12,13 @@ import {
   DomainDeleteResult,
   DomainEntityService,
   DomainEntityServiceDefaultData,
+  DomainFindOptions,
+  DomainFindPrivateOptions,
+  DomainFindResult,
   DomainUpdateOptions,
   DomainUpdatePrivateOptions,
   DomainUpdateResult,
+  type GenericObject,
   getNested
 } from '@node-c/core';
 import { CreateOptions } from '@node-c/data-rdb';
@@ -48,6 +52,8 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
     cacheSentinelReplica: DataCacheSentinelReplicaCoursesEntityService;
   }
 > {
+  protected static readonly ESCAPED_RELATION_FILTER_REGEX = /^\$.+\..+\$$/u;
+
   // oxlint-disable-next-line eslint/max-params -- DI in constructor.
   constructor(
     protected cache: DataCacheCoursesEntityService,
@@ -183,6 +189,34 @@ export class DomainCoursePlatformDelegatedCoursesService extends DomainEntitySer
       { forceTransaction: true }
     );
     return this.omitUnrequestedOriginalItems(deleteResult, options);
+  }
+
+  async find(
+    options: DomainFindOptions,
+    privateOptions?: DomainFindPrivateOptions
+  ): Promise<DomainFindResult<DataDBCourse>> {
+    const { filters } = options;
+    if (!filters) {
+      return await super.find(options, privateOptions);
+    }
+    const normalizedFilters: GenericObject = {};
+    for (const key in filters) {
+      if (
+        DomainCoursePlatformDelegatedCoursesService.ESCAPED_RELATION_FILTER_REGEX.test(
+          key
+        )
+      ) {
+        normalizedFilters[key.slice(1, -1)] = getNested(filters, key, {
+          removeNestedFieldEscapeSign: false
+        }).unifiedValue;
+        continue;
+      }
+      normalizedFilters[key] = filters[key];
+    }
+    return await super.find(
+      { ...options, filters: normalizedFilters },
+      privateOptions
+    );
   }
 
   // This is only being done this way in order to use the getPrimaryKeys method for test coverage.

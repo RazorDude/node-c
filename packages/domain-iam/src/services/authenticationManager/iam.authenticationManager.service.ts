@@ -41,6 +41,7 @@ import { IAMUserWithPermissionsData } from '../users/iam.users.definitions.js';
 import { IAMUsersService } from '../users/iam.users.service.js';
 
 import {
+  IAMAuthenticationManagerAuthenticateCompleteReturnData,
   IAMAuthenticationManagerAuthenticateOptions,
   IAMAuthenticationManagerAuthenticateReturnData,
   IAMAuthenticationManagerExecuteStepData,
@@ -124,6 +125,14 @@ export class IAMAuthenticationManagerService<
     }
   }
 
+  authenticate<AuthData = unknown>(
+    options: IAMAuthenticationManagerAuthenticateOptions<AuthData> & {
+      step: AppConfigDomainIAMAuthenticationStep.Complete;
+    }
+  ): Promise<IAMAuthenticationManagerAuthenticateCompleteReturnData<User>>;
+  authenticate<AuthData = unknown>(
+    options: IAMAuthenticationManagerAuthenticateOptions<AuthData>
+  ): Promise<IAMAuthenticationManagerAuthenticateReturnData<User>>;
   async authenticate<AuthData = unknown>(
     options: IAMAuthenticationManagerAuthenticateOptions<AuthData>
   ): Promise<IAMAuthenticationManagerAuthenticateReturnData<User>> {

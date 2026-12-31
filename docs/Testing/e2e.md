@@ -10,7 +10,7 @@ npm run test
 npm run test:report-coverage # deletes the previous report, then writes a text + HTML report to coverage/report
 ```
 
-`npm run test:report-coverage` exits with an error when statements are below 99.38%, branches below 97.13%, functions below 99.58% or lines below 99.38%.
+`npm run test:report-coverage` exits with an error when statements are below 99.50%, branches below 97.70%, functions below 99.58% or lines below 99.50%.
 
 The config is [test/vitest.config.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.config.ts) and the setup is [test/vitest.globalSetup.ts](https://github.com/RazorDude/node-c/blob/master/test/vitest.globalSetup.ts).
 
@@ -50,7 +50,7 @@ apps/test/test/e2e/
   05.admin.multiServiceFindOne.e2e.spec.ts
   06.admin.update.e2e.spec.ts
   07.admin.delete.e2e.spec.ts
-  08.user0.loginAndPermissions.e2e.spec.ts
+  08.users.loginAndPermissions.e2e.spec.ts
   09.additionalUsers.noAccessChecks.e2e.spec.ts
   10.federated.loginAndDelegatedParity.e2e.spec.ts
   11.standalone.loginAndDelegatedParity.e2e.spec.ts
@@ -112,7 +112,7 @@ The TOTP logins use the same `authMock` API as the user's authenticator app (`Do
 
 A code is only valid during its 30-second time step (and one step before and after), so call `waitForFreshTOTPStep()` before a test that depends on the exact step of a code. A code is also only accepted if it's newer than the last accepted one, so a second successful code login in the same time step needs the code of the next step (`offsetSteps: 1`). `waitForFreshTOTPStep()` waits for up to 6 seconds, so the tests that call it need a longer timeout than vitest's default 5 seconds. Every TOTP completion step uses up the cache entry of its initiation step, so each completion attempt needs a new `initiateTOTPLogin` call. Until the enrollment is confirmed, every initiation step also generates a new secret, so its otpauth URI has to be registered with the auth mock again.
 
-The `authMock` API also stands in for a NodeC provider app that answers wrongly. `PUT /nodeC/users/tokens` answers a renewal with `{}`, without new tokens (`DomainAuthMockNodeCService`). The federated app's `userLocalRenewalWithoutTokens` consumer renews through it, and `10.federated.loginAndDelegatedParity` checks that the renewal then fails with 401 and deletes the stored refresh token. The consumer is registered only in the federated token manager, because a renewal finds its consumer by the `authService` name in the forged tokens. `POST /nodeC/users/auth` returns signed tokens whose id token omits `data.user`. The federated app's `userLocalWithoutUserData` consumer logs in through it, and `10.federated.loginAndDelegatedParity` checks that the login fails with `Authentication failed.`. The same spec file also initiates an Okta login through the federated app's `oktaNoRedirect` consumer, which omits `redirectUri` so that the SSO app supplies its own registered redirect URI.
+The `authMock` API also stands in for a NodeC provider app that answers wrongly. `PUT /nodeC/users/tokens` answers a renewal with `{}`, without new tokens (`DomainAuthMockNodeCService`). The federated app's `userLocalRenewalWithoutTokens` consumer renews through it, and `10.federated.loginAndDelegatedParity` checks that the renewal then fails with 401 and deletes the stored refresh token. The consumer is registered only in the federated token manager, because a renewal finds its consumer by the `authService` name in the forged tokens. `POST /nodeC/users/auth` returns signed tokens whose id token omits `data.user`. The federated app's `userLocalWithoutUserData` consumer logs in through it, and `10.federated.loginAndDelegatedParity` checks that the login fails with `Authentication failed.`. The same spec file also initiates an Okta login through the federated app's `oktaNoRedirect` consumer, which omits `redirectUri` so that the SSO app supplies its own registered redirect URI. In addition, `authMock` serves `GET /health` with an `x-service-name` header and returns 503 when `fail=true`, which the SSO app's API-key `GET /health/upstream` route calls to verify `returnFullResponse: true` and `throwOnError: true`.
 
 ### Forged tokens
 

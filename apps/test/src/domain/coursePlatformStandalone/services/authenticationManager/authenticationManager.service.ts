@@ -1,10 +1,8 @@
 import { Injectable } from '@nestjs/common';
 
+import { AppConfigDomainIAMAuthenticationStep } from '@node-c/core';
 import {
-  AppConfigDomainIAMAuthenticationStep,
-  ApplicationError
-} from '@node-c/core';
-import {
+  IAMAuthenticationManagerAuthenticateCompleteReturnData,
   IAMAuthenticationManagerAuthenticateOptions,
   IAMAuthenticationManagerAuthenticateReturnData,
   IAMAuthenticationManagerService,
@@ -56,6 +54,16 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
     );
   }
 
+  authenticate<AuthData = IAMAuthenticationPassthroughCompleteData>(
+    options: IAMAuthenticationManagerAuthenticateOptions<AuthData> & {
+      step: AppConfigDomainIAMAuthenticationStep.Complete;
+    }
+  ): Promise<
+    IAMAuthenticationManagerAuthenticateCompleteReturnData<DataDBUser>
+  >;
+  authenticate<AuthData = IAMAuthenticationPassthroughCompleteData>(
+    options: IAMAuthenticationManagerAuthenticateOptions<AuthData>
+  ): Promise<IAMAuthenticationManagerAuthenticateReturnData<DataDBUser>>;
   async authenticate<AuthData = IAMAuthenticationPassthroughCompleteData>(
     options: IAMAuthenticationManagerAuthenticateOptions<AuthData>
   ): Promise<IAMAuthenticationManagerAuthenticateReturnData<DataDBUser>> {
@@ -70,38 +78,28 @@ export class DomainCoursePlatformStandaloneAuthenticationManagerService extends 
     ) {
       return authenticateResult;
     }
-    if ('accessToken' in authenticateResult && authenticateResult.accessToken) {
-      // Here, the local tokens are intentionally set as "external", so that they're used as such by the
-      // passthrough provider. It'll then decode them and find the user based on the idToken data.
-      const passthroughResult = await this.authenticate({
-        auth: {
-          externalAccessToken: authenticateResult.accessToken,
-          externalIdToken: authenticateResult.idToken,
-          externalRefreshToken: authenticateResult.refreshToken,
-          type: Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_PASSTHROUGH_SERVICE_NAME
-        },
-        filters: { email: authenticateResult.user.email },
-        mainFilterField: UserIdentifierField.Email,
-        step: AppConfigDomainIAMAuthenticationStep.Complete
-      });
-      if ('user' in passthroughResult) {
-        return {
-          ...ld.omit(authenticateResult, [
-            'accessToken',
-            'idToken',
-            'refreshToken',
-            'user'
-          ]),
-          ...passthroughResult,
-          user: ld.merge(authenticateResult.user, passthroughResult.user)
-        };
-      }
-      throw new ApplicationError(
-        `Authentication failed (type ${Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_PASSTHROUGH_SERVICE_NAME}).`
-      );
-    }
-    throw new ApplicationError(
-      `Authentication failed (type ${options.auth.type}).`
-    );
+    // Here, the local tokens are intentionally set as "external", so that they're used as such by the
+    // passthrough provider. It'll then decode them and find the user based on the idToken data.
+    const passthroughResult = await this.authenticate({
+      auth: {
+        externalAccessToken: authenticateResult.accessToken,
+        externalIdToken: authenticateResult.idToken,
+        externalRefreshToken: authenticateResult.refreshToken,
+        type: Constants.DOMAIN_COURSE_PLATFORM_STANDALONE_AUTH_PASSTHROUGH_SERVICE_NAME
+      },
+      filters: { email: authenticateResult.user.email },
+      mainFilterField: UserIdentifierField.Email,
+      step: AppConfigDomainIAMAuthenticationStep.Complete
+    });
+    return {
+      ...ld.omit(authenticateResult, [
+        'accessToken',
+        'idToken',
+        'refreshToken',
+        'user'
+      ]),
+      ...passthroughResult,
+      user: ld.merge(authenticateResult.user, passthroughResult.user)
+    };
   }
 }

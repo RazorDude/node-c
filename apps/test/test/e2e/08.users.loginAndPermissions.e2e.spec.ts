@@ -35,7 +35,7 @@ import {
   signStoredTestToken
 } from './common/e2e.common.js';
 
-describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full range of permissions tests', () => {
+describe('NodeC.Apps.Test.CoursePlatformDelegated - users - login and full range of permissions tests', () => {
   let adminAccessToken = '';
   let adminUserId = 0;
   let user0AccessToken = '';
@@ -1428,5 +1428,70 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - user 0 - login and full rang
     for (const assignedCourse of assignedCourses) {
       expect(existingCourseIds[assignedCourse.id]).toEqual(true);
     }
+  });
+  it('should find premium courses as user 1 with the forbidden included relations removed from the input data', async () => {
+    const user1AccessToken = await loginUser('user1@node-c.com', 'User1Password');
+    // courseTypeId 3 fails the free courses permission and course 4 isn't assigned to user 1, so the non-free courses
+    // one fails too - the premium courses permission applies, and since category matches its forbidden input data,
+    // the whole include field is removed (courseType included)
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId]=3&filters[id]=4&` +
+        'include[]=courseType&include[]=category',
+      {
+        headers: {
+          authorization: `Bearer ${user1AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    const adminResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseTypeId]=3&filters[id]=4`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const adminResponseBody = await adminResponse.json();
+    expect(responseBody).toHaveProperty('result');
+    expect(responseBody.result).toEqual(adminResponseBody.result);
+    const items: TestCourse[] = responseBody.result.items;
+    for (const i in items) {
+      expect(items[i]).not.toHaveProperty('category');
+      expect(items[i]).not.toHaveProperty('courseType');
+    }
+  });
+  it('should find course tags as user 2 with deduplicated assigned course type values', async () => {
+    const user2AccessToken = await loginUser('user2@node-c.com', 'User2Password');
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?include[]=courses`,
+      {
+        headers: {
+          authorization: `Bearer ${user2AccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const adminResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courseTags?include[]=courses&filters[courses.courseTypeId]=1`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    const adminResponseBody = await adminResponse.json();
+    expect(responseBody).toHaveProperty('result');
+    expect(responseBody.result).toEqual(adminResponseBody.result);
   });
 });

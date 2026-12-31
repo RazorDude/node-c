@@ -3643,4 +3643,32 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
+  it('should find courses as the admin user when filtering with an escaped relation field name', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[$courseType.name$]=Free&include[]=courseType`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    const plainResponse = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/courses?filters[courseType.name]=Free&include[]=courseType`,
+      {
+        headers: {
+          authorization: `Bearer ${adminAccessToken}`,
+          'content-type': 'application/json'
+        },
+        method: HttpMethod.GET
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    const plainResponseBody = await plainResponse.json();
+    expect(responseBody).toHaveProperty('result');
+    expect(responseBody.result.items.length).toBeGreaterThan(0);
+    expect(responseBody.result).toEqual(plainResponseBody.result);
+  });
 });

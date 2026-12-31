@@ -133,8 +133,9 @@ export abstract class RDBEntityService<
     this.columNames = [];
     this.columnValueTypes = {};
     for (const columnName in columns) {
-      const { deleteDate, name, primary, select, type } =
-        columns[columnName] || {};
+      const { deleteDate, name, primary, select, type } = columns[
+        columnName
+      ] as NonNullable<(typeof columns)[string]>;
       this.columNames.push(columnName);
       this.columnValueTypes[name || columnName] =
         typeof type === 'string'
@@ -158,10 +159,9 @@ export abstract class RDBEntityService<
     this.primaryKeys = primaryKeys;
     this.relationItems = [];
     for (const relationName in relations) {
-      const relationsItem = relations[relationName];
-      if (!relationsItem) {
-        continue;
-      }
+      const relationsItem = relations[relationName] as NonNullable<
+        (typeof relations)[string]
+      >;
       this.relationItems.push({
         propertyName: relationName,
         type: relationsItem.target
@@ -236,13 +236,10 @@ export abstract class RDBEntityService<
         );
       }) as Promise<Entity[]>;
     }
-    const savedItems = await this.save<GenericObject[], Entity[]>(
-      itemsData,
-      transactionManager,
-      {
-        processObjectAllowedFieldsEnabled: processInputAllowedFieldsEnabled
-      }
-    );
+    const savedItems = await this.save<GenericObject[], Entity[]>(itemsData, {
+      processObjectAllowedFieldsEnabled: processInputAllowedFieldsEnabled,
+      transactionManager
+    });
     for (
       let itemIndex = 0;
       itemIndex < itemsManyToManyData.length;
@@ -328,7 +325,7 @@ export abstract class RDBEntityService<
       return 0;
     }
     this.qb.buildQuery<Entity>(queryBuilder, {
-      currentEntityName: this.getEntityTarget()!,
+      currentEntityName: this.getEntityTarget(),
       deletedColumnName: this.deletedColumnName,
       entityManager: this.entityManager,
       include,
@@ -361,14 +358,11 @@ export abstract class RDBEntityService<
         );
       }) as Promise<Entity>;
     }
-    const saveResult = await this.save<GenericObject, Entity>(
-      dataToSave,
-      transactionManager,
-      {
-        processObjectAllowedFieldsEnabled:
-          actualPrivateOptions.processInputAllowedFieldsEnabled
-      }
-    );
+    const saveResult = await this.save<GenericObject, Entity>(dataToSave, {
+      processObjectAllowedFieldsEnabled:
+        actualPrivateOptions.processInputAllowedFieldsEnabled,
+      transactionManager
+    });
     if (hasRelationData) {
       await this.processManyToManyForItems(
         [saveResult],
@@ -453,7 +447,7 @@ export abstract class RDBEntityService<
       return { ...originalItemsData, count: 0 };
     }
     this.qb.buildQuery<Entity>(queryBuilder, {
-      currentEntityName: this.getEntityTarget()!,
+      currentEntityName: this.getEntityTarget(),
       deletedColumnName: this.deletedColumnName,
       entityManager: this.entityManager,
       throwErrorOnForbiddenInclude: true,
@@ -463,7 +457,7 @@ export abstract class RDBEntityService<
       const result = await queryBuilder.execute();
       return {
         ...originalItemsData,
-        count: typeof result.affected === 'number' ? result.affected : undefined
+        count: result.affected as number | undefined
       };
     } catch (e) {
       throw this.processDBError(e);
@@ -490,7 +484,7 @@ export abstract class RDBEntityService<
       .update()
       .set(dataToUpdate);
     this.qb.buildQuery<Entity>(queryBuilder, {
-      currentEntityName: this.getEntityTarget()!,
+      currentEntityName: this.getEntityTarget(),
       deletedColumnName: this.deletedColumnName,
       entityManager: this.entityManager,
       throwErrorOnForbiddenInclude: true,
@@ -501,8 +495,7 @@ export abstract class RDBEntityService<
       if (!returnData) {
         const result = await queryBuilder.execute();
         return {
-          count:
-            typeof result.affected === 'number' ? result.affected : undefined
+          count: result.affected
         };
       }
       await queryBuilder.execute();
@@ -616,7 +609,7 @@ export abstract class RDBEntityService<
       }
     );
     this.qb.buildQuery<Entity>(queryBuilder, {
-      currentEntityName: this.getEntityTarget()!,
+      currentEntityName: this.getEntityTarget(),
       deletedColumnName: this.deletedColumnName,
       entityManager: this.entityManager,
       include,
@@ -782,7 +775,7 @@ export abstract class RDBEntityService<
       return null;
     }
     this.qb.buildQuery<Entity>(queryBuilder, {
-      currentEntityName: this.getEntityTarget()!,
+      currentEntityName: this.getEntityTarget(),
       deletedColumnName: this.deletedColumnName,
       entityManager: this.entityManager,
       include,
@@ -802,15 +795,8 @@ export abstract class RDBEntityService<
     return this.columNames;
   }
 
-  getEntityTarget(): string | undefined {
-    const target = this.repository.target;
-    if (typeof target === 'string') {
-      return target;
-    }
-    if (typeof target === 'object' && target !== null) {
-      return (target as { options?: { name?: string } }).options?.name;
-    }
-    return undefined;
+  getEntityTarget(): string {
+    return this.repository.metadata.name;
   }
 
   // a selection that names a hidden column loads it, so the client's own selection must not name one
@@ -831,7 +817,7 @@ export abstract class RDBEntityService<
     if (!select) {
       return selection;
     }
-    const currentEntityName = this.getEntityTarget()!;
+    const currentEntityName = this.getEntityTarget();
     for (const field of select) {
       const fieldPath = field.split('.');
       const fieldName = fieldPath.pop();
@@ -1211,11 +1197,13 @@ export abstract class RDBEntityService<
 
   protected async save<DataToSave = unknown, ReturnData = unknown>(
     data: DataToSave,
-    transactionManager?: RDBEntityManager,
-    options?: { processObjectAllowedFieldsEnabled?: boolean }
+    options: {
+      processObjectAllowedFieldsEnabled: boolean | undefined;
+      transactionManager?: RDBEntityManager;
+    }
   ): Promise<ReturnData> {
     const { repository } = this;
-    const { processObjectAllowedFieldsEnabled } = options || {};
+    const { processObjectAllowedFieldsEnabled, transactionManager } = options;
     const dataToSave: DataToSave | DataToSave[] =
       await this.processObjectAllowedFields<DataToSave>(data, {
         isEnabled: processObjectAllowedFieldsEnabled,

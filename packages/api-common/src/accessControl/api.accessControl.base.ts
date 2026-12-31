@@ -52,7 +52,7 @@ export abstract class APIAccessControlBase {
     if (typeof resourceContextData === 'string') {
       return {
         resource: resource || contextHandler.name,
-        resourceContext: resourceContextData || contextClass.name
+        resourceContext: resourceContextData
       };
     }
     return {

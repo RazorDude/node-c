@@ -15,6 +15,7 @@ export const appConfigCommon: AppConfigCommon = {
   api: {
     authMock: {
       anonymousAccessRoutes: {
+        '/health': [HttpMethod.GET],
         '/nodeC/users/auth': [HttpMethod.POST],
         '/nodeC/users/tokens': [HttpMethod.PUT],
         // no methods, so it makes no route anonymous - it's here so that routes with parameters are checked
@@ -73,6 +74,7 @@ export const appConfigCommon: AppConfigCommon = {
     sso: {
       allowedApiKeyRoutes: {
         '/health': [HttpMethod.POST],
+        '/health/upstream': [HttpMethod.GET],
         '/users/auth/passthrough': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/tokens': [HttpMethod.PUT]
       },

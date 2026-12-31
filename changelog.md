@@ -8,7 +8,7 @@
     - `@node-c/data-redis`: `RedisEntityService(repository)`, `RedisEntityRepositoryService(schema, store)` and `RedisStoreService(client)`.
     - `@node-c/api-rest`: `RESTAPIEntityController(domainEntityService, dtos, reflector, defaultRouteMethods?)`.
     - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
-  - The coverage thresholds are 99.38% (statements), 97.13% (branches), 99.58% (functions) and 99.38% (lines).
+  - The coverage thresholds are 99.50% (statements), 97.70% (branches), 99.58% (functions) and 99.50% (lines).
   - Moved the TODO comments to `tmp/todo.md`.
 - `apps/first-steps`
   - Uses Express 5, and the entity schema is now `DataDBTaskEntitySchema`.
@@ -43,6 +43,9 @@
   - More e2e tests and startup variants, which bring the coverage close to 100%.
   - The auth mock serves `POST /nodeC/users/auth`, which returns signed tokens whose id token omits the user object for the federated `userLocalWithoutUserData` consumer, and the federated app adds the `oktaNoRedirect` consumer, which initiates Okta logins without a consumer redirect URI.
   - The SSO app serves an API-key `POST /health` route, and the users domain services in `iam` and `coursePlatformStandalone` always query both `cache` and `Main` in `getUserWithPermissionsData`.
+  - The auth mock serves `GET /health` with an `x-service-name` header and a `fail=true` option that returns 503, and the SSO app exposes an API-key `GET /health/upstream` route that calls it through `DomainIAMHealthService` with `returnFullResponse: true` and `throwOnError: true`.
+  - The delegated courses domain service translates escaped `$relation.field$` filter keys with `getNested` using `removeNestedFieldEscapeSign: false`, and user 2 now has course 2 assigned together with a `courseTags` permission that matches `assignedCourses.courseTypeId`.
+  - `DomainCoursePlatformStandaloneAuthenticationManagerService.authenticate` adds the complete-step overload and removes the unreachable fallback throws.
   - The app no longer catches the errors of closing the apps on `SIGINT`, so that such a failure surfaces instead of an exit with status 0.
 - `packages/api-common`
   - New package with the API code that the HTTP and REST packages share: the DTOs, `UpdatableValidationPipe`, the DTO transformers, `APIEntityBase`, the access control and the new `APIAuthorizationService`.
@@ -50,6 +53,7 @@
   - `processNestedValidations` takes an optional `filtersDto`, and validates the `filters` with it in a separate call, with the validation options of that DTO. Its `data` parameter is now typed as `InputData`, and it reads `data.optionsOverridesByService` without an extra object check.
   - BREAKING: The values of `APIEntityDtos` are DTO classes, `dtoTransformBoolean` returns `undefined` for a missing value, and `DeleteDto` and `UpdateDto` require `filters`.
   - BREAKING: Removed `SESSION_COOKIE_NAME` from `Constants`, because the APIs no longer read cookies.
+  - BREAKING: `APIEntityBase` requires `defaultMethods` in its constructor. `getResourceData` no longer falls back to `contextClass.name` for an empty string context, and `APIAuthorizationService.authorizeTokens` reads `configProvider.config.api[moduleName]` without defaulting to `{}`.
 - `packages/api-http`
   - BREAKING: Uses Express 5, which leaves `req.body` undefined for a request without a body.
   - BREAKING: `HTTPAPIModule` no longer registers a global `ValidationPipe`, so a controller that doesn't extend `RESTAPIEntityController` needs `@UsePipes(UpdatableValidationPipe)`.
@@ -79,6 +83,7 @@
   - `loadDynamicModules` accepts any NestJS injection token as a static `injectionToken`, such as an abstract class, and the token now gives the same instance as the class instead of a second one.
   - The config provider uses `parseEnv` of `node:util` instead of `dotenv`, `NodeCApp.start` takes dynamic modules and closes the started apps when the startup fails, and the request ids are v7 UUIDs.
   - The constants moved to `*.constants.ts` files with the same export names, and `DomainEntityService` no longer deep-clones the arguments of its additional services.
+  - Removed unreachable checks for `null` first-service result items, empty options slots, and out-of-bounds `optionsArgIndex` values from `DomainEntityService`.
 - `packages/data-clickhouse`
   - BREAKING: `ClickHouseDBEntitySchemaColumnType.UUID` is replaced by `UUIDV4` and `UUIDV7`.
   - BREAKING: The `isCreationDate`, `isDeletionDate` and `isUpdateDate` column options are now `createDate`, `deleteDate` and `updateDate`, the same as in the RDB schemas, so `delete` is a soft delete on an entity with a `deleteDate` column.
@@ -104,6 +109,7 @@
   - Fixed `delete`, `update` and `count` with filters that build no condition, such as `{ datetime: {} }`, which deleted, updated or counted every row. They now throw the same error as a call without filters.
   - Fixed the `Date` values in the filters, which the query builder turned into numbers, and the `totalCount` of `find` with `withDeleted`, which left out the deleted rows.
   - BREAKING: A filter with an empty list, also under `$not`, now matches nothing, and the methods skip the query. Before, the filter was dropped, so `delete` and `update` changed every row. In an `$or`, a branch with an empty list is left out.
+  - `RDBEntityService.getEntityTarget` now returns `this.repository.metadata.name`, `save` takes `transactionManager` and the required `processObjectAllowedFieldsEnabled` property inside its required `options` parameter, `delete` and `executeUpdate` assign `result.affected` directly, and the constructor reads schema columns and relations without redundant fallbacks.
 - `packages/data-redis`
   - BREAKING: Renamed to the data layer names: `RedisEntityModule`, `RedisEntityRepositoryModule`, `RedisEntityRepositoryService`, `EntityRepositoryFind*` and `REDIS_ENTITY_REPOSITORY_SCHEMA`.
   - BREAKING: `isArray` entities save and delete single inner items, which they match by the now required `isInnerPrimary` columns. Removed `experimentalDeletionEnabled`.
@@ -131,6 +137,7 @@
   - Added the renewal of external tokens, the `purgeOldFromData` option, the userinfo call of `IAMAuthenticationOAuth2Service`, `IAMAuthenticationManagerService.getAuthorizedUser` and `IAMAuthorizationService.filterOutputData`.
   - Fixed the renewals, the token store check, the lookup of the last id token and `verifyToken` in ESM. The failed token checks and renewals log the error's message and stack.
   - `getAuthorizedUser` finds the user by the module's `defaultUserIdentifierField`, so a domain whose users have another identifier than `id`, such as the email, authorizes them too.
+  - `IAMAuthenticationManagerService.authenticate` adds an overload for `step: AppConfigDomainIAMAuthenticationStep.Complete` that returns `IAMAuthenticationManagerAuthenticateCompleteReturnData<User>`, and `IAMAuthorizationService.matchUserFieldToInput` passes `arrayItemsShouldBeUnique: true` when reading user field values with `getNested`.
 - `packages/domain-iam-okta`
   - `IAMAuthenticationOktaService.refreshExternalAccessToken` renews Okta's tokens.
   - BREAKING: `getUserDataFromExternalTokenPayloads` reads `userData.data.user` and returns `null` only without an `email` and a `name`. The `email`, `firstName` and `lastName` result fields are optional.

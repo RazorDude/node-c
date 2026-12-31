@@ -78,7 +78,7 @@ export class APIAuthorizationService {
     }
     const {
       localSearchForUsersEnabledOnAuthorization
-    }: AppConfigCommonAPIHTTP = configProvider.config.api[moduleName] || {};
+    }: AppConfigCommonAPIHTTP = configProvider.config.api[moduleName]!;
     const { errorCode, user } = await authenticationManager.getAuthorizedUser(
       tokenContent,
       { localSearchEnabled: localSearchForUsersEnabledOnAuthorization }

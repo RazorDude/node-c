@@ -447,6 +447,7 @@ export class IAMAuthorizationService<
       }
     );
     const { unifiedValue: userFieldValue } = getNested(user, userFieldName, {
+      arrayItemsShouldBeUnique: true,
       removeNestedFieldEscapeSign: true
     });
     if (typeof userFieldValue === 'undefined') {

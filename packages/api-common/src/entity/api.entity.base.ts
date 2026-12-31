@@ -55,11 +55,11 @@ export abstract class APIEntityBase<
 
   constructor(
     protected domainEntityService: EntityDomainService,
-    protected defaultMethods?: string[]
+    // might need to become an optional parameter in the future, depending on what inherits this class
+    protected defaultMethods: string[]
   ) {
-    const actualDefaultMethods = defaultMethods || [];
     const inUseDefaultMethods: GenericObject<boolean> = {};
-    for (const method of actualDefaultMethods) {
+    for (const method of defaultMethods) {
       inUseDefaultMethods[method] = true;
     }
     this.inUseDefaultMethods = inUseDefaultMethods;

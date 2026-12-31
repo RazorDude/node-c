@@ -490,6 +490,41 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     expect(response.status).toEqual(HttpStatus.OK);
     expect(await response.json()).toEqual({ ok: true });
   });
+  it('should return the full upstream health response for an API-key GET health/upstream check', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update('/health/upstream')
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/health/upstream`, {
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`
+      }
+    });
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(await response.json()).toEqual({
+      ok: true,
+      serviceName: 'authMock',
+      status: 200
+    });
+  });
+  it('should throw an error when the upstream health check fails', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update('fail=true')
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/health/upstream?fail=true`, {
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`
+      }
+    });
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual(
+      'An httpRequest error with statusCode 503 has occurred.'
+    );
+  });
   it('should fail to log a user in through the passthrough initiation step of the SSO app, since it skips the completion step and finds no user', async () => {
     const envVars = await readEndToEndTestsEnv();
     const body = JSON.stringify({
