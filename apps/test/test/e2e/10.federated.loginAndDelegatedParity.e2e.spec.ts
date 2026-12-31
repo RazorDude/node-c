@@ -885,4 +885,32 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     expect(delegatedResponse.status).toEqual(HttpStatus.OK);
     expect(delegatedResponse.body.result.items).toEqual([]);
   });
+  it('should introspect a valid access token statelessly through the federated API', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/tokens/introspect`,
+      {
+        body: JSON.stringify({ token: adminFederatedAccessToken }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    const responseBody = await response.json();
+    expect(responseBody.valid).toEqual(true);
+    expect(responseBody.tokenContent.data.userId).toEqual(
+      decodeTokenPayload(adminFederatedAccessToken).data.userId
+    );
+  });
+  it('should report an invalid access token as invalid through the federated introspection endpoint', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/tokens/introspect`,
+      {
+        body: JSON.stringify({ token: 'invalid.token.value' }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(await response.json()).toEqual({ valid: false });
+  });
 });

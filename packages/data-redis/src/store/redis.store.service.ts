@@ -313,12 +313,11 @@ export class RedisStoreService {
   }
 
   async delete(
-    handle: string | string[],
+    handles: string[],
     options?: StoreDeleteOptions
   ): Promise<number> {
     const { client, clusterMode, storeKey, useHashmap } = this;
     const { transactionId } = options || ({} as StoreDeleteOptions);
-    const handles = Array.isArray(handle) ? handle : [handle];
     if (transactionId) {
       const transactionValues = this.getTransaction(transactionId).values;
       // the transaction runs in endTransaction, so the count is of the entries that exist when the command is queued
@@ -569,11 +568,9 @@ export class RedisStoreService {
     options: ScanOptions
   ): Promise<{ cursor: number; nodeIndex: number; values: Values }> {
     const {
-      count,
       cursor: optCursor,
       nodeIndex: optNodeIndex,
       parseToJSON,
-      scanAll,
       withValues
     } = options;
     const { client, useHashmap } = this;
@@ -594,9 +591,9 @@ export class RedisStoreService {
     const values: ScanValue[] = [];
     let cursor = 0;
     let nodeIndex = 0;
-    if (scanAll) {
+    if (options.scanAll) {
       // the non-hashmap full scan doesn't use COUNT
-      const scanAllCount = useHashmap ? count : undefined;
+      const scanAllCount = useHashmap ? options.count : undefined;
       for (const scanClient of scanClients) {
         do {
           const stepData = await this.scanStep({
@@ -612,11 +609,7 @@ export class RedisStoreService {
         } while (cursor !== 0);
       }
     } else {
-      if (typeof count === 'undefined') {
-        throw new ApplicationError(
-          'The "count" options is required when the "findAll" options is not positive.'
-        );
-      }
+      const { count } = options;
       nodeIndex = optNodeIndex || 0;
       let stepData = await this.scanStep({
         client: scanClients[nodeIndex],

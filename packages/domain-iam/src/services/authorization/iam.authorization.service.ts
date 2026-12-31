@@ -4,7 +4,6 @@ import crypto from 'node:crypto';
 import { Inject } from '@nestjs/common';
 
 import {
-  ApplicationError,
   GenericObject,
   LoggerService,
   getNested,
@@ -178,11 +177,6 @@ export class IAMAuthorizationService<
     options: IAMAuthorizationStaticCheckAccessOptions
   ): IAMAuthorizationStaticCheckAccessResult {
     const { moduleName, resourceContext, resource } = options;
-    if (resource && !resourceContext) {
-      throw new ApplicationError(
-        '[IAMAuthorizationService.checkAccess]: A resourceContext is required when providing a resource value.'
-      );
-    }
     const hasResource = Boolean(resource);
     // check the access to the found permissions
     const mutatedInputData = ld.cloneDeep(inputData);

@@ -22,9 +22,9 @@ export class DomainIAMModule {
           useValue: options.moduleName
         },
         ...(options.providers || []),
-        ...(services || [])
+        ...services
       ],
-      exports: [...(services || []), ...(options.exports || [])]
+      exports: [...services, ...(options.exports || [])]
     };
   }
 }

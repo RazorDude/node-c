@@ -90,9 +90,7 @@ export class IAMAuthenticationManagerService<
         object
       >;
     } & {
-      [serviceName: string]:
-        | IAMAuthenticationService<object, object>
-        | undefined;
+      [serviceName: string]: IAMAuthenticationService<object, object>;
     },
     protected dataUsersAuthCacheService?: DataEntityService<GenericObject>,
     public domainUsersEntityService?: IAMUsersService<
@@ -555,14 +553,13 @@ export class IAMAuthenticationManagerService<
   protected getAuthService(
     authType: string
   ): IAMAuthenticationService<User, User> {
-    const authService = this.authServices[authType];
-    if (!authService) {
+    if (!Object.hasOwn(this.authServices, authType)) {
       this.logger.info(
         `[Domain.${this.moduleName}.AuthenticationManager][${authType}]: No authService ${authType} found.`
       );
       throw new ApplicationError('Authentication failed.');
     }
-    return authService;
+    return this.authServices[authType];
   }
 
   protected async getCacheValuesToRestore(data: {
@@ -874,9 +871,6 @@ export class IAMAuthenticationManagerService<
     const publicUser = { ...user };
     const authServiceList = Object.values(this.authServices);
     for (const authService of authServiceList) {
-      if (!authService) {
-        continue;
-      }
       const fieldNames = authService.getUserSecretFields();
       for (const fieldName of fieldNames) {
         Reflect.deleteProperty(publicUser, fieldName);

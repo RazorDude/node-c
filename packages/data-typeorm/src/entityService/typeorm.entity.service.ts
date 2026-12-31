@@ -39,7 +39,7 @@ export class TypeORMDBEntityService<
    */
   protected processDBError(e: unknown): unknown {
     const error = e as Record<string, unknown>;
-    const errorMessage = (error.message as string) || '';
+    const errorMessage = error.message as string;
     if (
       !TypeORMDBEntityService.handledErrorCodes.has(`${String(error.code)}`)
     ) {
@@ -56,7 +56,7 @@ export class TypeORMDBEntityService<
       );
     }
     return new ApplicationError(
-      `[RBDEntityService][${String(error.code)}]: ${errorMessage}${errorMessage.endsWith('.') ? '' : '.'}`,
+      `[RBDEntityService][${String(error.code)}]: ${errorMessage}.`,
       {
         cause: e,
         statusCode: HttpStatus.BAD_REQUEST

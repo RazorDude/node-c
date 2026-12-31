@@ -43,14 +43,21 @@ export interface RedisStoreTransaction {
   values: Map<string, string | null>;
 }
 
-export interface ScanOptions {
-  count?: number;
+export type ScanOptions = {
   cursor?: number;
   nodeIndex?: number;
   parseToJSON?: boolean;
-  scanAll?: boolean;
   withValues?: boolean;
-}
+} & (
+  | {
+      count?: number;
+      scanAll: true;
+    }
+  | {
+      count: number;
+      scanAll?: false;
+    }
+);
 
 export interface ScanValue {
   field: string;

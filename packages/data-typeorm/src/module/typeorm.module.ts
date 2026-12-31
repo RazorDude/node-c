@@ -124,11 +124,11 @@ export class TypeORMDBModule {
         }),
         SQLQueryBuilderModule.register({ dataModuleName: moduleName }),
         ...(importsPostORM || []),
-        ...(modules || []),
+        ...modules,
         ...(importsAtEnd || [])
       ],
       providers: [...(options.providers || [])],
-      exports: [...(modules || []), ...(options.exports || [])]
+      exports: [...modules, ...(options.exports || [])]
     };
   }
 }

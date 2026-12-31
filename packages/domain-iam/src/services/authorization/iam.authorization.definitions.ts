@@ -6,11 +6,17 @@ export enum IAMAuthorizationCheckErrorCode {
   RBACNoAccessToResource = 'RBAC_NO_ACCESS_TO_RESOURCE'
 }
 
-export interface IAMAuthorizationStaticCheckAccessOptions {
-  moduleName: string;
-  resource?: string;
-  resourceContext?: string;
-}
+export type IAMAuthorizationStaticCheckAccessOptions =
+  | {
+      moduleName: string;
+      resource: string;
+      resourceContext: string;
+    }
+  | {
+      moduleName: string;
+      resource?: undefined;
+      resourceContext?: string;
+    };
 
 export interface IAMAuthorizationStaticCheckAccessResult {
   errorCode?: IAMAuthorizationCheckErrorCode;

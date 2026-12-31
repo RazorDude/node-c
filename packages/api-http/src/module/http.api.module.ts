@@ -88,13 +88,13 @@ export class HTTPAPIModule {
         APIAuthorizationService,
         HTTPClientErrorListener,
         ...(options.providers || []),
-        ...(services || [])
+        ...services
       ],
       controllers: [
-        ...(controllers || []),
+        ...controllers,
         ...(options.controllers || [])
       ] as unknown as ModuleMetadata['controllers'],
-      exports: [...(services || []), ...(options.exports || [])]
+      exports: [...services, ...(options.exports || [])]
     };
   }
 }

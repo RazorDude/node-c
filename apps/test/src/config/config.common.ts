@@ -35,6 +35,7 @@ export const appConfigCommon: AppConfigCommon = {
     coursePlatformFederated: {
       localSearchForUsersEnabledOnAuthorization: true,
       anonymousAccessRoutes: {
+        '/tokens/introspect': [HttpMethod.POST],
         '/users/auth/okta': [
           // special allowance for testing the oauth2 callback directly, since we don't have a UI
           HttpMethod.GET,

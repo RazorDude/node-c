@@ -22,8 +22,8 @@ const { services } = loadDynamicModules(FolderData);
       provide: NodeCCoreConstants.DOMAIN_MODULE_NAME,
       useValue: Constants.DOMAIN_COURSE_PLATFORM_FEDERATED_MODULE_NAME
     },
-    ...services!
+    ...services
   ],
-  exports: [...services!]
+  exports: [...services]
 })
 export class DomainCoursePlatformFederatedModule {}

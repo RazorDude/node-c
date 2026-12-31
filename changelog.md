@@ -8,7 +8,7 @@
     - `@node-c/data-redis`: `RedisEntityService(repository)`, `RedisEntityRepositoryService(schema, store)` and `RedisStoreService(client)`.
     - `@node-c/api-rest`: `RESTAPIEntityController(domainEntityService, dtos, reflector, defaultRouteMethods?)`.
     - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
-  - The coverage thresholds are 99.58% (statements), 98.14% (branches), 99.59% (functions) and 99.58% (lines).
+  - The coverage thresholds are 99.62% (statements), 98.42% (branches), 99.59% (functions) and 99.62% (lines).
   - Moved the TODO comments to `tmp/todo.md`.
 - `apps/first-steps`
   - Uses Express 5, and the entity schema is now `DataDBTaskEntitySchema`.
@@ -48,6 +48,7 @@
   - `DomainCoursePlatformStandaloneAuthenticationManagerService.authenticate` adds the complete-step overload and removes the unreachable fallback throws.
   - The app no longer catches the errors of closing the apps on `SIGINT`, so that such a failure surfaces instead of an exit with status 0.
   - The delegated users controller accepts `withDeleted` and `withDeletedPerRelation`, which only the `CourseSupport` role may pass, and the `authMock` API serves an anonymous `GET /users` route on its SQLite `users` entity.
+  - The federated API serves an anonymous `POST /tokens/introspect` route that calls `DomainCoursePlatformFederatedAuthorizationService.authorizeBearer` without options to verify access tokens statelessly.
 - `packages/api-common`
   - New package with the API code that the HTTP and REST packages share: the DTOs, `UpdatableValidationPipe`, the DTO transformers, `APIEntityBase`, the access control and the new `APIAuthorizationService`.
   - Fixed `UpdatableValidationPipe`, which let concurrent requests share their options. Its options default to `{ whitelist: true }`.
@@ -80,6 +81,7 @@
   - Fixed `setNested`, which didn't pass its options on to the items of an array.
   - New IAM config options: `purgeOldFromData`, `jwtAudience`, `jwtAcceptedAudiences`, `providerJwtAccessSecret`, `providerJwtIdSecret` and `oauth2.userInfoUrl`.
   - `DataFindPrivateOptionsBase` and `DataFindOnePrivateOptionsBase` have the new `withHiddenData` option, which asks the data service for the data that its schema hides, such as passwords. `DataCountPrivateOptionsBase`, `DataFindOnePrivateOptionsBase` and `DataFindPrivateOptionsBase` also have the `withDeletedPerRelation` option.
+  - BREAKING: `loadDynamicModules` now always returns arrays for `controllers`, `entities`, `modules` and `services` instead of `undefined` for empty categories.
   - Added `DomainActionSource`, `DomainBasePrivateOptions`, `LoggerService.getRequestId`, `DomainEntityService.omitUnrequestedOriginalItems` and `isGenericObject`.
   - DEPRECATED: `loadDynamicModules` warns about the exports that end with `Entity`. Rename them to `*EntitySchema`.
   - `loadDynamicModules` accepts any NestJS injection token as a static `injectionToken`, such as an abstract class, and the token now gives the same instance as the class instead of a second one.
@@ -128,10 +130,13 @@
   - Fixed `findOne` and `delete` of `RedisEntityService`, which searched with the unprocessed filters, so a filter that isn't a column of the entity reached the search.
   - Fixed the module-level `validationSettings.isEnabled`, which had no effect. An entity's own `isEnabled` comes first, so an explicit `false` turns the validation off for that entity.
   - BREAKING: `RedisEntityRepositoryService.save`, `filterItem` and `getValuesFromResults` now require their `options` parameter.
+  - BREAKING: `RedisStoreService.delete` requires `handles: string[]`, and `ScanOptions` is now a discriminated union requiring `count` when `scanAll` is not `true`.
 - `packages/data-typeorm`
   - Maps the MySQL, SQLite and Postgres errors to 400 errors, and provides the `RDB_ENTITY_MANAGER` token.
+  - `TypeORMDBEntityService.processDBError` now reads `error.message` without defaulting to an empty string and appends a full stop directly without checking whether the message already ends with one.
 - `packages/domain-iam`
   - BREAKING: `IAMAuthenticationService`, `IAMMFAService`, `IAMUsersService` and `IAMAuthenticationPassthroughConsumerService` are abstract.
+  - BREAKING: `IAMAuthorizationStaticCheckAccessOptions` now requires `resourceContext` whenever `resource` is provided, and `IAMAuthenticationManagerService` types its `authServices` index signature without `| undefined` (using `Object.hasOwn` in `getAuthService`).
   - BREAKING: The id tokens use `jwtIdSecret`, and the provider's tokens are verified with `providerJwtAccessSecret` and `providerJwtIdSecret`.
   - BREAKING: The tokens have an `aud` claim (`jwtAudience`, by default the module name) and an `authService` claim, which replaces `externalTokenAuthService`. Tokens from before the update are refused.
   - BREAKING: `TokenEntity` has a `createdAt` date, and the tokens domain service must enable `find`.

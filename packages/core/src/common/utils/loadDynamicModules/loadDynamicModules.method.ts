@@ -25,10 +25,6 @@ function getModule(
     : moduleClass;
 }
 
-function getNonEmptyItems<Item>(items: Item[]): Item[] | undefined {
-  return items.length > 0 ? items : undefined;
-}
-
 function getProviders(item: ProviderWithInjectionToken): Provider[] {
   if (!item.injectionToken) {
     return [item];
@@ -43,10 +39,10 @@ export const loadDynamicModules = (
     registerOptionsPerModule?: GenericObject;
   }
 ): {
-  controllers?: Provider[];
-  entities?: unknown[];
-  modules?: DynamicModule[];
-  services?: Provider[];
+  controllers: Provider[];
+  entities: unknown[];
+  modules: DynamicModule[];
+  services: Provider[];
 } => {
   const { moduleRegisterOptions, registerOptionsPerModule } = options || {};
   const controllers: Provider[] = [];
@@ -92,9 +88,9 @@ export const loadDynamicModules = (
     }
   }
   return {
-    controllers: getNonEmptyItems(controllers),
-    entities: getNonEmptyItems(entities),
-    modules: getNonEmptyItems(modules),
-    services: getNonEmptyItems(services)
+    controllers,
+    entities,
+    modules,
+    services
   };
 };

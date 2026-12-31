@@ -30,11 +30,11 @@ export class RedisEntityModule {
         ...(importsPreStore || []),
         RedisStoreModule.register({ dataModuleName: moduleName }),
         ...(importsPostStore || []),
-        ...(modules || []),
+        ...modules,
         ...(importsAtEnd || [])
       ],
       providers: [...(options.providers || [])],
-      exports: [...(modules || []), ...(options.exports || [])]
+      exports: [...modules, ...(options.exports || [])]
     };
   }
 }
