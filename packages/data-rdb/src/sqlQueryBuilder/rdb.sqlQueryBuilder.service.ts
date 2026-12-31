@@ -107,7 +107,7 @@ export class SQLQueryBuilderService {
       currentEntityName: string;
       entityManager: RDBEntityManager;
       include: IncludeItems;
-      withDeletedPerRelation?: GenericObject<boolean>;
+      withDeletedPerRelation?: GenericObject;
     }
   ): void {
     const cqs = this.columnQuotesSymbol;
@@ -164,10 +164,7 @@ export class SQLQueryBuilderService {
   ): void {
     let isFirst = true;
     for (const fieldName in where) {
-      const whereItem = where[fieldName];
-      if (!whereItem || whereItem.query.length === 0) {
-        continue;
-      }
+      const whereItem = where[fieldName]!;
       if (isFirst) {
         ormQueryBuilder.where(`(${whereItem.query})`, whereItem.params);
         isFirst = false;
@@ -191,7 +188,6 @@ export class SQLQueryBuilderService {
       include,
       orderBy,
       select,
-      throwErrorOnForbiddenInclude,
       withDeleted,
       withDeletedPerRelation
     } = options;
@@ -201,20 +197,15 @@ export class SQLQueryBuilderService {
       if (withDeleted) {
         ormQueryBuilder.withDeleted();
       }
-      if (include) {
-        this.applyIncludeJoins(ormQueryBuilder, {
-          currentEntityName,
-          entityManager,
-          include,
-          withDeletedPerRelation
-        });
-      }
+      this.applyIncludeJoins(ormQueryBuilder, {
+        currentEntityName,
+        entityManager,
+        include,
+        withDeletedPerRelation
+      });
       if (select?.length) {
         ormQueryBuilder.select(
-          this.parseSelect(currentEntityName, select, {
-            include,
-            throwErrorOnForbiddenInclude
-          })
+          this.parseSelect(currentEntityName, select, { include })
         );
       }
     } else if (withDeleted === false && deletedColumnName) {
@@ -616,10 +607,10 @@ export class SQLQueryBuilderService {
     }
     const arrayParamNameBase = `${entityName}___${actualFieldAlias}_${fieldUniqueIteration}`;
     const arrayData = this.parseArrayOfFilters(fieldValue, arrayParamNameBase);
-    if (arrayData.isArray && arrayData.isSimple && !arrayData.paramsCount) {
-      return { ...noFilterResult, matchesNothing: true };
-    }
-    if (arrayData.isSimple) {
+    if (arrayData.isArray && arrayData.isSimple) {
+      if (!arrayData.paramsCount) {
+        return { ...noFilterResult, matchesNothing: true };
+      }
       return {
         fieldUniqueIteration: fieldUniqueIteration + 1,
         include: {},
@@ -978,10 +969,9 @@ export class SQLQueryBuilderService {
     },
     options: {
       allowedInclude: string[];
-      throwErrorOnForbiddenInclude?: boolean;
     }
   ): IncludeItems {
-    const { allowedInclude, throwErrorOnForbiddenInclude } = options;
+    const { allowedInclude } = options;
     const { currentInclude, newIncludeItems, unparsedInclude } = data;
     const allowedIncludeMap: GenericObject<boolean> = {};
     const resultInclude: IncludeItems = { ...currentInclude };
@@ -1002,12 +992,9 @@ export class SQLQueryBuilderService {
             includeItemPath.replace(/__/gu, '.').replace(`${entityName}.`, '')
           ]
         ) {
-          if (throwErrorOnForbiddenInclude) {
-            throw new ApplicationError(
-              `[SQLQueryBuilder][${entityName}]: Forbidden include item ${includeItemPath} (${includeItemAlias}).`
-            );
-          }
-          continue;
+          throw new ApplicationError(
+            `[SQLQueryBuilder][${entityName}]: Forbidden include item ${includeItemPath} (${includeItemAlias}).`
+          );
         }
         resultInclude[includeItemPath] = includeItemAlias;
       }
@@ -1015,12 +1002,9 @@ export class SQLQueryBuilderService {
     if (unparsedInclude) {
       unparsedInclude.forEach((includeItem) => {
         if (!allowedIncludeMap[includeItem]) {
-          if (throwErrorOnForbiddenInclude) {
-            throw new ApplicationError(
-              `[SQLQueryBuilder][${entityName}]: Forbidden include item ${includeItem}.`
-            );
-          }
-          return;
+          throw new ApplicationError(
+            `[SQLQueryBuilder][${entityName}]: Forbidden include item ${includeItem}.`
+          );
         }
         const includeData = includeItem.split('.');
         let entityAlias = `${entityName}`;
@@ -1039,13 +1023,11 @@ export class SQLQueryBuilderService {
   parseSelect(
     entityName: string,
     selectFields: string[],
-    options?: {
-      include?: IncludeItems;
-      throwErrorOnForbiddenInclude?: boolean;
+    options: {
+      include: IncludeItems;
     }
   ): string[] {
-    const { include, throwErrorOnForbiddenInclude } = options || {};
-    const actualInclude = include || {};
+    const { include } = options;
     const parsedSelect: string[] = [];
     selectFields.forEach((item) => {
       const itemData = item.split('.');
@@ -1061,14 +1043,11 @@ export class SQLQueryBuilderService {
         parentAlias += `__${itemData[i]}`;
       }
       const includeItemPath = `${parentAlias}.${relationName}`;
-      const includeItemAlias = actualInclude[includeItemPath];
+      const includeItemAlias = include[includeItemPath];
       if (!includeItemAlias) {
-        if (throwErrorOnForbiddenInclude) {
-          throw new ApplicationError(
-            `[SQLQueryBuilder][${entityName}]: Forbidden include item ${includeItemPath}.`
-          );
-        }
-        return;
+        throw new ApplicationError(
+          `[SQLQueryBuilder][${entityName}]: Forbidden include item ${includeItemPath}.`
+        );
       }
       parsedSelect.push(`${includeItemAlias}.${fieldName}`);
     });
@@ -1077,7 +1056,7 @@ export class SQLQueryBuilderService {
 
   protected parseSimpleArrayFilter(options: {
     actualFieldAlias: string;
-    arrayData: ParsedArrayOfFilters;
+    arrayData: Extract<ParsedArrayOfFilters, { isArray: true }>;
     arrayParamNameBase: string;
     entityName: string;
     fieldName: string;
@@ -1127,7 +1106,7 @@ export class SQLQueryBuilderService {
       params: arrayData.paramsForQuery,
       query:
         `${cqs}${entityName}${cqs}.${cqs}${actualFieldAlias}${cqs}${isNot ? ' not ' : ' '}` +
-        `in (${(arrayData.queryTemplateParamNames || '').replace(regExps.commaSpace, '')})`
+        `in (${arrayData.queryTemplateParamNames.replace(regExps.commaSpace, '')})`
     };
   }
 }

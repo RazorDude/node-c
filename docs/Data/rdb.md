@@ -24,7 +24,7 @@ data: {
 
 ## Behaviour
 
-- **Soft delete.** For entities with a deleted column (e.g. `deletedAt`), `delete` soft-deletes by default (`softDelete` defaults to `true`; pass `false` for a hard delete). Finds, counts and updates exclude soft-deleted rows unless the private option `withDeleted: true` is passed (not available through the REST API). Relation joins also exclude soft-deleted related rows, unless the relation is listed in `withDeletedPerRelation`.
+- **Soft delete.** For entities with a deleted column (e.g. `deletedAt`), `delete` soft-deletes by default (`softDelete` defaults to `true`; pass `false` for a hard delete). Finds, counts and updates exclude soft-deleted rows unless the private option `withDeleted: true` is passed (not available through the REST API). Relation joins also exclude soft-deleted related rows, unless the relation is listed in the `withDeletedPerRelation` private option of `count`, `find` or `findOne`.
 - **Hidden columns.** A column with `select: false` in the entity schema, such as a password, is left out of every query. `find` and `findOne` add the hidden columns of the entity to the selection with `addSelect` when the private option `withHiddenData: true` is passed, so the `select` option and the included relations stay as they are. Without `withHiddenData`, a `select` option that names a hidden column of the entity or of an included relation, such as `password` or `users.password`, throws `The hidden field <field> can't be selected.` (400 through the REST API), because a selection that names a hidden column loads it.
 - **Update and delete** require at least one filter (`At least one filter field for update is required.` / `... for deletion is required.`), and update also needs at least one field to update: a column or a many-to-many field (see [Many-to-many fields](#many-to-many-fields)).
   - When the filters use relation fields, `returnOriginalItems` is set, or an update has many-to-many fields, they first find the matching rows and then run the update/delete filtered by the found primary keys. If nothing matches, they return early with `count: 0` (and empty `items`/`originalItems`, if requested).
@@ -34,7 +34,7 @@ data: {
 
 ## Transactions
 
-All RDB methods accept an optional `transactionManager` (a TypeORM `EntityManager`) in their options, and `forceTransaction: true` to open one if none is given.
+All RDB methods except `count` accept an optional `transactionManager` (a TypeORM `EntityManager`) in their options, and `forceTransaction: true` to open one if none is given. `count` accepts only `transactionManager`, because a single `SELECT COUNT(*)` statement reads one consistent snapshot without a transaction of its own.
 
 To run the operations of several data services in one transaction, a domain service opens it with the `transaction(run)` method of one of its RDB data services and passes the `transactionManager` to each data service call. `transaction` passes the manager to `run`, commits when `run` succeeds and rolls back when `run` throws. The manager works with every data service of the same data module. Combining the writes of several data services is business logic, so it belongs in the domain service. Data services never inject each other (see [Layers and modules](../Overview/layers.md#encapsulation)). From the delegated courses domain service of the reference app, which creates the new lessons of a course in the course's transaction:
 

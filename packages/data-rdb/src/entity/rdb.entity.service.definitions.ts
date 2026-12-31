@@ -26,7 +26,8 @@ export type BulkCreateOptions = BaseOptions;
 
 export type BulkCreatePrivateOptions = DataBulkCreatePrivateOptions;
 
-export interface CountOptions extends BaseOptions, DataCountOptions {}
+export interface CountOptions
+  extends Pick<BaseOptions, 'transactionManager'>, DataCountOptions {}
 
 export type CountPrivateOptions = DataCountPrivateOptions;
 

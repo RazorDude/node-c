@@ -265,23 +265,15 @@ export abstract class RDBEntityService<
     const {
       filters,
       findAll,
-      forceTransaction,
       include: optInclude,
       transactionManager
     } = options;
     const actualPrivateOptions = privateOptions || {};
-    if (!transactionManager && forceTransaction) {
-      return this.entityManager.transaction((tm) => {
-        return this.count(
-          { ...options, transactionManager: tm },
-          actualPrivateOptions
-        );
-      }) as Promise<number>;
-    }
     const {
       allowCountWithoutFilters,
       processFiltersAllowedFieldsEnabled,
-      withDeleted = false
+      withDeleted = false,
+      withDeletedPerRelation
     } = actualPrivateOptions;
     const entityName = this.repository.metadata.name;
     const queryBuilder =
@@ -319,7 +311,7 @@ export abstract class RDBEntityService<
         unparsedInclude: optInclude,
         newIncludeItems: includeFromFilters
       },
-      { allowedInclude: optInclude || [], throwErrorOnForbiddenInclude: true }
+      { allowedInclude: optInclude || [] }
     );
     if (matchesNothing) {
       return 0;
@@ -329,9 +321,9 @@ export abstract class RDBEntityService<
       deletedColumnName: this.deletedColumnName,
       entityManager: this.entityManager,
       include,
-      throwErrorOnForbiddenInclude: true,
       where,
-      withDeleted
+      withDeleted,
+      withDeletedPerRelation
     });
     return await queryBuilder.getCount();
   }
@@ -450,7 +442,7 @@ export abstract class RDBEntityService<
       currentEntityName: this.getEntityTarget(),
       deletedColumnName: this.deletedColumnName,
       entityManager: this.entityManager,
-      throwErrorOnForbiddenInclude: true,
+      include: {},
       where
     });
     try {
@@ -487,7 +479,7 @@ export abstract class RDBEntityService<
       currentEntityName: this.getEntityTarget(),
       deletedColumnName: this.deletedColumnName,
       entityManager: this.entityManager,
-      throwErrorOnForbiddenInclude: true,
+      include: {},
       where,
       withDeleted
     });
@@ -578,6 +570,7 @@ export abstract class RDBEntityService<
     const {
       getTotalCount = true,
       withDeleted = false,
+      withDeletedPerRelation,
       withHiddenData
     } = actualPrivateOptions;
     const page = optPage
@@ -615,9 +608,9 @@ export abstract class RDBEntityService<
       include,
       orderBy,
       select: options.select,
-      throwErrorOnForbiddenInclude: true,
       where,
-      withDeleted
+      withDeleted,
+      withDeletedPerRelation
     });
     queryBuilder.addSelect(
       this.getHiddenColumnSelection({ select: options.select, withHiddenData })
@@ -638,7 +631,11 @@ export abstract class RDBEntityService<
       if (getTotalCount) {
         findResults.totalCount = await this.count(
           { ...options, filters: processedFilters },
-          { allowCountWithoutFilters: true, withDeleted }
+          {
+            allowCountWithoutFilters: true,
+            withDeleted,
+            withDeletedPerRelation
+          }
         );
       }
     }
@@ -746,7 +743,11 @@ export abstract class RDBEntityService<
         );
       }) as Promise<Entity | null>;
     }
-    const { withDeleted = false, withHiddenData } = actualPrivateOptions;
+    const {
+      withDeleted = false,
+      withDeletedPerRelation,
+      withHiddenData
+    } = actualPrivateOptions;
     const entityName = this.repository.metadata.name;
     const queryBuilder =
       this.getRepository(transactionManager).createQueryBuilder(entityName);
@@ -781,9 +782,9 @@ export abstract class RDBEntityService<
       include,
       orderBy,
       select: options.select,
-      throwErrorOnForbiddenInclude: true,
       where,
-      withDeleted
+      withDeleted,
+      withDeletedPerRelation
     });
     queryBuilder.addSelect(
       this.getHiddenColumnSelection({ select: options.select, withHiddenData })
@@ -991,8 +992,7 @@ export abstract class RDBEntityService<
           newIncludeItems: include
         },
         {
-          allowedInclude: optRelations || [],
-          throwErrorOnForbiddenInclude: true
+          allowedInclude: optRelations || []
         }
       ),
       matchesNothing,

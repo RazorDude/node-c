@@ -202,7 +202,7 @@ export class RESTAPIEntityController<
 
   // the requests with an API key come from other systems, and the rest from users, including anonymous ones
   protected getPrivateOptions(
-    req: RequestWithLocals<unknown>
+    req: RequestWithLocals<unknown, unknown>
   ): DomainBasePrivateOptions {
     const { id, locals } = req;
     return {

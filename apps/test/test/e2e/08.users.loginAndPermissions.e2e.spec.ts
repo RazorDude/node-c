@@ -1429,6 +1429,54 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - users - login and full range
       expect(existingCourseIds[assignedCourse.id]).toEqual(true);
     }
   });
+  it('should include the soft-deleted courses in the included assigned courses of a user only for the support role when withDeletedPerRelation is set', async () => {
+    const supportAccessToken = await loginUser(
+      'support@node-c.com',
+      'SupportPassword1'
+    );
+    const url =
+      `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?filters[id]=${user0Id}` +
+      '&include[]=assignedCourses&withDeleted=true&withDeletedPerRelation[user.assignedCourses]=true';
+    const adminResponse = await fetch(url, {
+      headers: {
+        authorization: `Bearer ${adminAccessToken}`,
+        'content-type': 'application/json'
+      },
+      method: HttpMethod.GET
+    });
+    expect(adminResponse.status).toEqual(HttpStatus.OK);
+    const [adminUser0]: TestUserWithAssignedCourses[] = (
+      await adminResponse.json()
+    ).result.items;
+    let adminDeletedCourse: TestCourse | undefined;
+    const adminAssignedCourses = adminUser0.assignedCourses;
+    for (const assignedCourse of adminAssignedCourses) {
+      if (assignedCourse.id === 1) {
+        adminDeletedCourse = assignedCourse;
+      }
+    }
+    expect(adminDeletedCourse).toBeUndefined();
+    const supportResponse = await fetch(url, {
+      headers: {
+        authorization: `Bearer ${supportAccessToken}`,
+        'content-type': 'application/json'
+      },
+      method: HttpMethod.GET
+    });
+    expect(supportResponse.status).toEqual(HttpStatus.OK);
+    const [supportUser0]: TestUserWithAssignedCourses[] = (
+      await supportResponse.json()
+    ).result.items;
+    let supportDeletedCourse: TestCourse | undefined;
+    const supportAssignedCourses = supportUser0.assignedCourses;
+    for (const assignedCourse of supportAssignedCourses) {
+      if (assignedCourse.id === 1) {
+        supportDeletedCourse = assignedCourse;
+      }
+    }
+    expect(supportDeletedCourse).toBeDefined();
+    expect(supportDeletedCourse?.deletedAt).not.toBeNull();
+  });
   it('should find premium courses as user 1 with the forbidden included relations removed from the input data', async () => {
     const user1AccessToken = await loginUser('user1@node-c.com', 'User1Password');
     // courseTypeId 3 fails the free courses permission and course 4 isn't assigned to user 1, so the non-free courses

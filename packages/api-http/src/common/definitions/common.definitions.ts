@@ -1,6 +1,9 @@
 import { Request } from 'express';
 
-export interface RequestWithLocals<User> extends Request {
+export interface RequestWithLocals<User, Query = Request['query']> extends Omit<
+  Request,
+  'query'
+> {
   locals?: {
     isAnonymous?: boolean;
     isApiKeyRoute?: boolean;
@@ -8,5 +11,6 @@ export interface RequestWithLocals<User> extends Request {
     userId?: number | string;
     [fieldName: string]: unknown;
   };
+  query: Query;
   rawBody?: string;
 }

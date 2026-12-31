@@ -2237,6 +2237,25 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - admin - login and single-ser
     expect(responseBody).toHaveProperty('statusCode');
     expect(responseBody.statusCode).toEqual(400);
   });
+  it('should throw an error when using the $contains operator on a SQLite entity find route', async () => {
+    const findAllResponse = await fetch(
+      `${BASE_URL_AUTH_MOCK}/users?findAll=true`
+    );
+    expect(findAllResponse.status).toEqual(HttpStatus.OK);
+    const findAllBody = await findAllResponse.json();
+    expect(findAllBody.result.items.length).toBeGreaterThan(0);
+    const response = await fetch(
+      `${BASE_URL_AUTH_MOCK}/users?filters[name][$contains]=Admin`
+    );
+    const responseBody = await response.json();
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    expect(responseBody).toHaveProperty('error');
+    expect(responseBody.error).toEqual(
+      '[SQLQueryBuilderService][user]: The $contains operator is not supported for SQLite.'
+    );
+    expect(responseBody).toHaveProperty('statusCode');
+    expect(responseBody.statusCode).toEqual(HttpStatus.BAD_REQUEST);
+  });
   it('should find all users in the DB if findAll is set to true', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_DELEGATED}/users?findAll=true`,

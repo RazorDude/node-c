@@ -85,8 +85,14 @@ export class HTTPAuthorizationMiddleware implements NestMiddleware {
       next();
       return;
     }
-    if (req.headers.authorization?.match(this.regExps.apiKey)) {
-      await this.authorizeApiKey({ originalUrl, req, requestMethod });
+    const authorizationHeader = req.headers.authorization;
+    if (authorizationHeader?.match(this.regExps.apiKey)) {
+      await this.authorizeApiKey({
+        authorizationHeader,
+        originalUrl,
+        req,
+        requestMethod
+      });
       req.locals.isApiKeyRoute = true;
       next();
       return;
@@ -126,10 +132,9 @@ export class HTTPAuthorizationMiddleware implements NestMiddleware {
     const { accessToken: newAccessToken, refreshToken: newRefreshToken } =
       newTokens;
     if (newAccessToken) {
-      const refreshTokenValue = newRefreshToken || refreshToken;
       res.setHeader(
         'Authorization',
-        `Bearer ${newAccessToken}${refreshTokenValue ? ` ${refreshTokenValue}` : ''}`
+        `Bearer ${newAccessToken} ${newRefreshToken}`
       );
     }
     if (user) {
@@ -140,12 +145,13 @@ export class HTTPAuthorizationMiddleware implements NestMiddleware {
   }
 
   protected async authorizeApiKey(data: {
+    authorizationHeader: string;
     originalUrl: string;
     req: RequestWithLocals<unknown>;
     requestMethod: string;
   }): Promise<void> {
     const { authorizationService, logger, moduleConfig } = this;
-    const { originalUrl, req, requestMethod } = data;
+    const { authorizationHeader, originalUrl, req, requestMethod } = data;
     if (!authorizationService) {
       logger.error('No authorizationService set up for a non-anonymous route.');
       throw new HttpException(
@@ -157,9 +163,9 @@ export class HTTPAuthorizationMiddleware implements NestMiddleware {
       );
     }
     const { allowedApiKeyRoutes } = moduleConfig;
-    const [apiKeyFromHeader, requestSignature] =
-      req.headers.authorization?.replace(this.regExps.apiKey, '').split(' ') ||
-      [];
+    const [apiKeyFromHeader, requestSignature] = authorizationHeader
+      .replace(this.regExps.apiKey, '')
+      .split(' ');
     const { valid } = await authorizationService.authorizeApiKey(
       {
         apiKey: apiKeyFromHeader,

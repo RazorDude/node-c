@@ -247,13 +247,12 @@ export class RedisEntityRepositoryService<Entity> {
   protected filterItem<Item>(
     item: Item,
     filters: GenericObject<unknown>,
-    options?: FilterItemOptions
+    options: FilterItemOptions
   ): boolean {
     if (typeof item === 'undefined' || item === null) {
       return false;
     }
-    const { keysToCheck, keysToSkip, skippableKeysToForceCheck } =
-      options || {};
+    const { keysToCheck, keysToSkip, skippableKeysToForceCheck } = options;
     const keys = Object.keys(keysToCheck || filters);
     let filterResult = true;
     for (const key of keys) {
@@ -623,12 +622,12 @@ export class RedisEntityRepositoryService<Entity> {
 
   protected getValuesFromResults<ResultItem>(
     inputData: ResultItem[],
-    options?: GetValuesFromResultsOptions
+    options: GetValuesFromResultsOptions
   ): { resultItems: ResultItem[] } {
     const { primaryKeysMap, schema } = this;
     const { isArray, nestedObjectContainerPath } = schema;
     const { filters, hasNonPrimaryKeyFilters, primaryKeyFiltersToForceCheck } =
-      options || {};
+      options;
     const filteredResults: ResultItem[] = [];
     let initialResults = [...inputData];
     if (nestedObjectContainerPath) {
@@ -852,11 +851,10 @@ export class RedisEntityRepositoryService<Entity> {
 
   async save<ResultItem extends Entity | string = Entity>(
     data: Partial<Entity> | Partial<Entity>[],
-    options?: SaveOptions
+    options: SaveOptions
   ): Promise<ResultItem[]> {
     const { defaultTTL, schema, store, storeDelimiter } = this;
     const { isArray, storeKey: entityStoreKey } = schema;
-    const actualOptions = options || ({} as SaveOptions);
     const {
       delete: optDelete,
       generatePrimaryKeys,
@@ -864,7 +862,7 @@ export class RedisEntityRepositoryService<Entity> {
       transactionId,
       ttl,
       validate: performValidation
-    } = actualOptions;
+    } = options;
     const actualData = Array.isArray(data) ? data : [data];
     if (optDelete) {
       const prepareOptions: PrepareOptions = {
@@ -892,10 +890,7 @@ export class RedisEntityRepositoryService<Entity> {
       return deleteKeys as ResultItem[];
     }
     if (isArray) {
-      return (await this.saveInnerItems(
-        actualData,
-        actualOptions
-      )) as ResultItem[];
+      return (await this.saveInnerItems(actualData, options)) as ResultItem[];
     }
     const prepareOptions: PrepareOptions = {
       checkConflicts: true,

@@ -24,7 +24,8 @@ export const appConfigCommon: AppConfigCommon = {
         '/oauth2/token': [HttpMethod.POST],
         '/oauth2/userinfo': [HttpMethod.GET],
         '/totp/codes': [HttpMethod.POST],
-        '/totp/enrollments': [HttpMethod.POST]
+        '/totp/enrollments': [HttpMethod.POST],
+        '/users': [HttpMethod.GET]
       }
     },
     coursePlatformDelegated: {

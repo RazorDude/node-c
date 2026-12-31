@@ -17,6 +17,7 @@ export interface DataCountPrivateOptionsBase {
   allowCountWithoutFilters?: boolean;
   processFiltersAllowedFieldsEnabled?: boolean;
   withDeleted?: boolean;
+  withDeletedPerRelation?: GenericObject;
 }
 
 export type DataCountPrivateOptions = DataCountPrivateOptionsBase &
@@ -66,6 +67,7 @@ export interface DataFindOneOptions {
 export interface DataFindOnePrivateOptionsBase {
   processFiltersAllowedFieldsEnabled?: boolean;
   withDeleted?: boolean;
+  withDeletedPerRelation?: GenericObject;
   withHiddenData?: boolean;
 }
 
@@ -87,6 +89,7 @@ export interface DataFindPrivateOptionsBase {
   getTotalCount?: boolean;
   processFiltersAllowedFieldsEnabled?: boolean;
   withDeleted?: boolean;
+  withDeletedPerRelation?: GenericObject;
   withHiddenData?: boolean;
 }
 

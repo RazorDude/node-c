@@ -8,7 +8,7 @@
     - `@node-c/data-redis`: `RedisEntityService(repository)`, `RedisEntityRepositoryService(schema, store)` and `RedisStoreService(client)`.
     - `@node-c/api-rest`: `RESTAPIEntityController(domainEntityService, dtos, reflector, defaultRouteMethods?)`.
     - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
-  - The coverage thresholds are 99.50% (statements), 97.70% (branches), 99.58% (functions) and 99.50% (lines).
+  - The coverage thresholds are 99.58% (statements), 98.14% (branches), 99.59% (functions) and 99.58% (lines).
   - Moved the TODO comments to `tmp/todo.md`.
 - `apps/first-steps`
   - Uses Express 5, and the entity schema is now `DataDBTaskEntitySchema`.
@@ -47,6 +47,7 @@
   - The delegated courses domain service translates escaped `$relation.field$` filter keys with `getNested` using `removeNestedFieldEscapeSign: false`, and user 2 now has course 2 assigned together with a `courseTags` permission that matches `assignedCourses.courseTypeId`.
   - `DomainCoursePlatformStandaloneAuthenticationManagerService.authenticate` adds the complete-step overload and removes the unreachable fallback throws.
   - The app no longer catches the errors of closing the apps on `SIGINT`, so that such a failure surfaces instead of an exit with status 0.
+  - The delegated users controller accepts `withDeleted` and `withDeletedPerRelation`, which only the `CourseSupport` role may pass, and the `authMock` API serves an anonymous `GET /users` route on its SQLite `users` entity.
 - `packages/api-common`
   - New package with the API code that the HTTP and REST packages share: the DTOs, `UpdatableValidationPipe`, the DTO transformers, `APIEntityBase`, the access control and the new `APIAuthorizationService`.
   - Fixed `UpdatableValidationPipe`, which let concurrent requests share their options. Its options default to `{ whitelist: true }`.
@@ -63,6 +64,7 @@
   - BREAKING: Removed `cleanUpAxiosError`, because `httpRequest` uses `fetch`. `HTTPErrorInterceptor` and `HttpExceptionFilter` log the error as it is.
   - `HTTPErrorInterceptor` no longer checks whether an `ApplicationError` has `data`, because it always has.
   - `HTTPAPIModule` sets up Express instead of `NodeCApp` and registers `express.text()` for `text/plain` request bodies, the middleware stores the user's id in `req.locals.userId`, and the package exports `ErrorCodes`.
+  - `HTTPAuthorizationMiddleware` passes the narrowed API-key header directly to `authorizeApiKey`, and writes renewed tokens directly as `Bearer ${newAccessToken} ${newRefreshToken}`.
 - `packages/api-rest`
   - BREAKING: Removed `RESTAPIEntityControllerWithoutDto`. A disabled route returns 404 before it validates the input.
   - BREAKING: The routes take the request after the body or the query and pass the private options to the domain service, so a route override must pass `req` to `super`.
@@ -77,7 +79,7 @@
   - BREAKING: `getNested`, `setNested` and `parseEscapedFieldName` remove the `$` signs of an escaped name by default. Pass `removeNestedFieldEscapeSign: false` to keep them.
   - Fixed `setNested`, which didn't pass its options on to the items of an array.
   - New IAM config options: `purgeOldFromData`, `jwtAudience`, `jwtAcceptedAudiences`, `providerJwtAccessSecret`, `providerJwtIdSecret` and `oauth2.userInfoUrl`.
-  - `DataFindPrivateOptionsBase` and `DataFindOnePrivateOptionsBase` have the new `withHiddenData` option, which asks the data service for the data that its schema hides, such as passwords.
+  - `DataFindPrivateOptionsBase` and `DataFindOnePrivateOptionsBase` have the new `withHiddenData` option, which asks the data service for the data that its schema hides, such as passwords. `DataCountPrivateOptionsBase`, `DataFindOnePrivateOptionsBase` and `DataFindPrivateOptionsBase` also have the `withDeletedPerRelation` option.
   - Added `DomainActionSource`, `DomainBasePrivateOptions`, `LoggerService.getRequestId`, `DomainEntityService.omitUnrequestedOriginalItems` and `isGenericObject`.
   - DEPRECATED: `loadDynamicModules` warns about the exports that end with `Entity`. Rename them to `*EntitySchema`.
   - `loadDynamicModules` accepts any NestJS injection token as a static `injectionToken`, such as an abstract class, and the token now gives the same instance as the class instead of a second one.
@@ -110,6 +112,7 @@
   - Fixed the `Date` values in the filters, which the query builder turned into numbers, and the `totalCount` of `find` with `withDeleted`, which left out the deleted rows.
   - BREAKING: A filter with an empty list, also under `$not`, now matches nothing, and the methods skip the query. Before, the filter was dropped, so `delete` and `update` changed every row. In an `$or`, a branch with an empty list is left out.
   - `RDBEntityService.getEntityTarget` now returns `this.repository.metadata.name`, `save` takes `transactionManager` and the required `processObjectAllowedFieldsEnabled` property inside its required `options` parameter, `delete` and `executeUpdate` assign `result.affected` directly, and the constructor reads schema columns and relations without redundant fallbacks.
+  - BREAKING: `RDBEntityService.count` no longer accepts `forceTransaction`, `SQLQueryBuilderService.buildQuery` requires `options.include`, `SQLQueryBuilderService` removes `throwErrorOnForbiddenInclude` (forbidden includes always throw), `parseSelect` requires `options` and `options.include`, `applyWhere` drops its empty-item skip, and `ParsedArrayOfFilters` is now a discriminated union on `isArray`. `RDBEntityService` now forwards `withDeletedPerRelation` from private options to `SQLQueryBuilderService.buildQuery` and `count`.
 - `packages/data-redis`
   - BREAKING: Renamed to the data layer names: `RedisEntityModule`, `RedisEntityRepositoryModule`, `RedisEntityRepositoryService`, `EntityRepositoryFind*` and `REDIS_ENTITY_REPOSITORY_SCHEMA`.
   - BREAKING: `isArray` entities save and delete single inner items, which they match by the now required `isInnerPrimary` columns. Removed `experimentalDeletionEnabled`.
@@ -124,6 +127,7 @@
   - Fixed filters with an empty list of primary key values, which matched every item or threw. Now they don't build the store keys, and they match no item.
   - Fixed `findOne` and `delete` of `RedisEntityService`, which searched with the unprocessed filters, so a filter that isn't a column of the entity reached the search.
   - Fixed the module-level `validationSettings.isEnabled`, which had no effect. An entity's own `isEnabled` comes first, so an explicit `false` turns the validation off for that entity.
+  - BREAKING: `RedisEntityRepositoryService.save`, `filterItem` and `getValuesFromResults` now require their `options` parameter.
 - `packages/data-typeorm`
   - Maps the MySQL, SQLite and Postgres errors to 400 errors, and provides the `RDB_ENTITY_MANAGER` token.
 - `packages/domain-iam`

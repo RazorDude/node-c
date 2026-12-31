@@ -6,13 +6,12 @@ export interface BuildQueryOptions {
   currentEntityName: string;
   deletedColumnName?: string;
   entityManager: RDBEntityManager;
-  include?: IncludeItems;
+  include: IncludeItems;
   orderBy?: DataOrderBy[];
   select?: string[];
-  throwErrorOnForbiddenInclude?: boolean;
   where?: GenericObject<ParsedFilter | undefined>;
   withDeleted?: boolean;
-  withDeletedPerRelation?: GenericObject<boolean>;
+  withDeletedPerRelation?: GenericObject;
 }
 
 export enum ColumnValueType {
@@ -31,14 +30,18 @@ export interface InnerFiltersMode {
   isOr: boolean;
 }
 
-export interface ParsedArrayOfFilters {
-  hasNullValues?: boolean;
-  isArray?: boolean;
-  isSimple?: boolean;
-  paramsCount?: number;
-  paramsForQuery?: GenericObject;
-  queryTemplateParamNames?: string;
-}
+export type ParsedArrayOfFilters =
+  | {
+      hasNullValues: boolean;
+      isArray: true;
+      isSimple: boolean;
+      paramsCount: number;
+      paramsForQuery: GenericObject;
+      queryTemplateParamNames: string;
+    }
+  | {
+      isArray: false;
+    };
 
 export interface ParsedFilter {
   params?: GenericObject<unknown>;
