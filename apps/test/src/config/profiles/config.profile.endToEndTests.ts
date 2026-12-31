@@ -46,6 +46,11 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
             redirectUri: 'http://localhost:2081/users/auth/okta'
           }
         },
+        oktaNoRedirect: {
+          nodeC: {
+            baseUrl: 'http://localhost:2081'
+          }
+        },
         userLocal: {
           nodeC: {
             baseUrl: 'http://localhost:2081'
@@ -74,6 +79,11 @@ export const appConfigProfileEndToEndTests: AppConfigProfile = {
         userLocalUnreachable: {
           nodeC: {
             baseUrl: 'http://127.0.0.1:1'
+          }
+        },
+        userLocalWithoutUserData: {
+          nodeC: {
+            baseUrl: 'http://localhost:2091'
           }
         },
         userLocalWrongIdSecret: {

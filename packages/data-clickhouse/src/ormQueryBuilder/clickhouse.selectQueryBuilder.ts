@@ -95,8 +95,7 @@ export class ClickHouseSelectQueryBuilder<Entity extends GenericObject<unknown>>
         `${this.addDeletedToWhereClause()} ${orderByClause} ${limitClause} ${offsetClause}`,
       this.queryParams
     );
-    const count = Number.parseInt(result.data[0]?.['count()'], 10);
-    return Number.isNaN(count) ? 0 : count;
+    return Number.parseInt(result.data[0]['count()'], 10);
   }
 
   async getMany(): Promise<Entity[]> {

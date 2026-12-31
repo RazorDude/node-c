@@ -53,7 +53,8 @@ const appConfigCommon: AppConfigCommon = {
   }
 };
 const configProviderOptions: ConfigProviderModuleOptions = {
-  appConfigs: { appConfigCommon }
+  appConfigs: { appConfigCommon },
+  useEnvFile: false
 };
 // loadConfig throws for an env file category that isn't in envKeysParentNames
 const configProviderOptionsWithEnv: ConfigProviderModuleOptions = {

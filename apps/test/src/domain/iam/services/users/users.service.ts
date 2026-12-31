@@ -56,15 +56,11 @@ export class DomainIAMUsersService extends IAMUsersService<
       {
         ...options,
         include,
-        ...(options.filters.id
-          ? {
-              dataServices: ['cache', DomainDataEntityServiceType.Main],
-              saveAdditionalResultsInFirstService: {
-                serviceName: DomainDataEntityServiceType.Main,
-                useResultsForFirstServiceReturnData: true
-              }
-            }
-          : { dataServices: ['cache'] })
+        dataServices: ['cache', DomainDataEntityServiceType.Main],
+        saveAdditionalResultsInFirstService: {
+          serviceName: DomainDataEntityServiceType.Main,
+          useResultsForFirstServiceReturnData: true
+        }
       },
       { withHiddenData: true }
     );

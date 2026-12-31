@@ -27,14 +27,10 @@ export class HTTPErrorInterceptor implements NestInterceptor {
           if (error.message) {
             message = error.message;
           }
-          if (error.data) {
-            if ('errorCode' in error.data) {
-              status = error.data.errorCode as number;
-            } else if ('statusCode' in error.data) {
-              status = error.data.statusCode as number;
-            } else {
-              status = HttpStatus.BAD_REQUEST;
-            }
+          if ('errorCode' in error.data) {
+            status = error.data.errorCode as number;
+          } else if ('statusCode' in error.data) {
+            status = error.data.statusCode as number;
           } else {
             status = HttpStatus.BAD_REQUEST;
           }

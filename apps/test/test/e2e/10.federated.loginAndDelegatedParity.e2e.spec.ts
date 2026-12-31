@@ -252,9 +252,46 @@ describe('NodeC.Apps.Test.CoursePlatformFederated - login and parity with the de
     );
     expect(responseBody).not.toHaveProperty('accessToken');
   });
+  it('should fail to log the admin user in through a federated consumer when the provider returns an id token without user data', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/userLocalWithoutUserData`,
+      {
+        body: JSON.stringify({
+          auth: { password: 'AdminPassword' },
+          filters: { email: 'admin@node-c.com' }
+        }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.BAD_REQUEST);
+    const responseBody = await response.json();
+    expect(responseBody.error).toEqual('Authentication failed.');
+    expect(responseBody).not.toHaveProperty('accessToken');
+  });
   it('should return the authorization code request URL of the SSO app when initiating an Okta login through the federated API', async () => {
     const response = await fetch(
       `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/okta`,
+      {
+        body: JSON.stringify({ auth: {} }),
+        headers: { 'content-type': 'application/json' },
+        method: HttpMethod.POST
+      }
+    );
+    expect(response.status).toEqual(HttpStatus.CREATED);
+    const responseBody = await response.json();
+    expect(responseBody).not.toHaveProperty('accessToken');
+    const url = new URL(responseBody.authorizationCodeRequestURL);
+    expect(`${url.origin}${url.pathname}`).toEqual(
+      `${BASE_URL_AUTH_MOCK}/oauth2/authorize`
+    );
+    expect(url.searchParams.get('redirect_uri')).toEqual(
+      `${BASE_URL_SSO}/users/auth/okta`
+    );
+  });
+  it('should return the authorization code request URL with the SSO redirect URI when initiating an Okta login without a consumer redirect URI', async () => {
+    const response = await fetch(
+      `${BASE_URL_COURSE_PLATFORM_FEDERATED}/users/auth/oktaNoRedirect`,
       {
         body: JSON.stringify({ auth: {} }),
         headers: { 'content-type': 'application/json' },

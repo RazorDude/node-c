@@ -16,7 +16,8 @@ export class AppModuleBase {
   static readonly configProviderModuleRegisterOptions: ConfigProviderModuleOptions =
     {
       appConfigs:
-        AppConfigs as unknown as ConfigProviderModuleOptions['appConfigs']
+        AppConfigs as unknown as ConfigProviderModuleOptions['appConfigs'],
+      useEnvFile: false
     };
 }
 

@@ -15,6 +15,7 @@ export const appConfigCommon: AppConfigCommon = {
   api: {
     authMock: {
       anonymousAccessRoutes: {
+        '/nodeC/users/auth': [HttpMethod.POST],
         '/nodeC/users/tokens': [HttpMethod.PUT],
         // no methods, so it makes no route anonymous - it's here so that routes with parameters are checked
         '/oauth2/:endpoint': [],
@@ -38,12 +39,14 @@ export const appConfigCommon: AppConfigCommon = {
           // only the initiate step here is needed, since the complete step is via the GET above
           HttpMethod.POST
         ],
+        '/users/auth/oktaNoRedirect': [HttpMethod.POST],
         '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalCreateUser': [HttpMethod.POST],
         '/users/auth/userLocalFindUserBeforeAuth': [HttpMethod.POST],
         '/users/auth/userLocalGet': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalNoBaseUrl': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/auth/userLocalUnreachable': [HttpMethod.PATCH, HttpMethod.POST],
+        '/users/auth/userLocalWithoutUserData': [HttpMethod.POST],
         '/users/auth/userLocalWrongIdSecret': [HttpMethod.POST],
         '/users/auth/userLocalWrongSecret': [HttpMethod.POST]
       }
@@ -62,12 +65,14 @@ export const appConfigCommon: AppConfigCommon = {
           // only the initiate step here is needed, since the complete step is via the GET above
           HttpMethod.POST
         ],
+        '/users/auth/oktaNoRedirect': [HttpMethod.POST],
         '/users/auth/userLocal': [HttpMethod.PATCH, HttpMethod.POST]
       },
       localSearchForUsersEnabledOnAuthorization: true
     },
     sso: {
       allowedApiKeyRoutes: {
+        '/health': [HttpMethod.POST],
         '/users/auth/passthrough': [HttpMethod.PATCH, HttpMethod.POST],
         '/users/tokens': [HttpMethod.PUT]
       },
@@ -113,6 +118,13 @@ export const appConfigCommon: AppConfigCommon = {
           },
           oauth2: { verifyTokensLocally: true },
           processExternalTokensOnVerify: true
+        },
+        oktaNoRedirect: {
+          nodeC: {
+            initiateEndpoint: '/users/auth/okta',
+            initiateEndpointMethod: HttpMethod.POST
+          },
+          oauth2: {}
         },
         userLocal: {
           nodeC: {
@@ -185,6 +197,14 @@ export const appConfigCommon: AppConfigCommon = {
             completeEndpoint: '/users/auth/userLocal',
             completeEndpointMethod: HttpMethod.PATCH,
             initiateEndpoint: '/users/auth/userLocal'
+          }
+        },
+        userLocalWithoutUserData: {
+          nodeC: {
+            completeEndpoint: '/nodeC/users/auth',
+            completeEndpointMethod: HttpMethod.POST,
+            initiateEndpoint: '/nodeC/users/auth',
+            initiateEndpointMethod: HttpMethod.POST
           }
         },
         userLocalWrongIdSecret: {

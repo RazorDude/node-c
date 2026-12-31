@@ -457,6 +457,39 @@ describe('NodeC.Apps.Test.CoursePlatformStandalone - login and parity with the d
     });
     expect(response.status).toEqual(HttpStatus.FORBIDDEN);
   });
+  it('should return 200 for an API-key POST health check without a body', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update('/health')
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/health`, {
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`
+      },
+      method: HttpMethod.POST
+    });
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(await response.json()).toEqual({ ok: true });
+  });
+  it('should return 200 for an API-key POST health check with a text/plain body', async () => {
+    const envVars = await readEndToEndTestsEnv();
+    const body = 'ping';
+    const signature = crypto
+      .createHmac('sha256', envVars.API_SSO_API_SECRET)
+      .update(body)
+      .digest('hex');
+    const response = await fetch(`${BASE_URL_SSO}/health`, {
+      body,
+      headers: {
+        authorization: `ApiKey ${envVars.API_SSO_API_KEY} ${signature}`,
+        'content-type': 'text/plain'
+      },
+      method: HttpMethod.POST
+    });
+    expect(response.status).toEqual(HttpStatus.OK);
+    expect(await response.json()).toEqual({ ok: true });
+  });
   it('should fail to log a user in through the passthrough initiation step of the SSO app, since it skips the completion step and finds no user', async () => {
     const envVars = await readEndToEndTestsEnv();
     const body = JSON.stringify({

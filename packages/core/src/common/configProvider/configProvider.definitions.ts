@@ -468,6 +468,6 @@ export interface LoadConfigOptions {
   envKeys?: AppConfigFromEnvKeys;
   envKeysParentNames?: AppConfigFromEnvKeysParentNames;
   envName?: AppEnvironment;
-  useEnvFile?: boolean;
+  useEnvFile: boolean;
   useEnvFileWithPriority?: boolean;
 }

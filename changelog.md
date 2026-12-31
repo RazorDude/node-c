@@ -8,7 +8,7 @@
     - `@node-c/data-redis`: `RedisEntityService(repository)`, `RedisEntityRepositoryService(schema, store)` and `RedisStoreService(client)`.
     - `@node-c/api-rest`: `RESTAPIEntityController(domainEntityService, dtos, reflector, defaultRouteMethods?)`.
     - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
-  - The coverage thresholds are 99.35% (statements), 96.78% (branches), 99.57% (functions) and 99.35% (lines).
+  - The coverage thresholds are 99.38% (statements), 97.13% (branches), 99.58% (functions) and 99.38% (lines).
   - Moved the TODO comments to `tmp/todo.md`.
 - `apps/first-steps`
   - Uses Express 5, and the entity schema is now `DataDBTaskEntitySchema`.
@@ -41,10 +41,13 @@
   - The app no longer depends on `cookie-parser`.
   - The SSO app's login initiate route no longer passes `step`, so that the e2e tests cover a login without a step, which the IAM authentication manager treats as the initiate step. The federated and standalone login initiate routes still pass `step: Initiate`. The SSO app's Okta completion step returns `valid`, like its initiate step.
   - More e2e tests and startup variants, which bring the coverage close to 100%.
+  - The auth mock serves `POST /nodeC/users/auth`, which returns signed tokens whose id token omits the user object for the federated `userLocalWithoutUserData` consumer, and the federated app adds the `oktaNoRedirect` consumer, which initiates Okta logins without a consumer redirect URI.
+  - The SSO app serves an API-key `POST /health` route, and the users domain services in `iam` and `coursePlatformStandalone` always query both `cache` and `Main` in `getUserWithPermissionsData`.
+  - The app no longer catches the errors of closing the apps on `SIGINT`, so that such a failure surfaces instead of an exit with status 0.
 - `packages/api-common`
   - New package with the API code that the HTTP and REST packages share: the DTOs, `UpdatableValidationPipe`, the DTO transformers, `APIEntityBase`, the access control and the new `APIAuthorizationService`.
   - Fixed `UpdatableValidationPipe`, which let concurrent requests share their options. Its options default to `{ whitelist: true }`.
-  - `processNestedValidations` takes an optional `filtersDto`, and validates the `filters` with it in a separate call, with the validation options of that DTO.
+  - `processNestedValidations` takes an optional `filtersDto`, and validates the `filters` with it in a separate call, with the validation options of that DTO. Its `data` parameter is now typed as `InputData`, and it reads `data.optionsOverridesByService` without an extra object check.
   - BREAKING: The values of `APIEntityDtos` are DTO classes, `dtoTransformBoolean` returns `undefined` for a missing value, and `DeleteDto` and `UpdateDto` require `filters`.
   - BREAKING: Removed `SESSION_COOKIE_NAME` from `Constants`, because the APIs no longer read cookies.
 - `packages/api-http`
@@ -54,7 +57,8 @@
   - BREAKING: The access control decorators and `API_MODULE_AUTHORIZATION_SERVICE` moved to `@node-c/api-common`, where `AUTHORIZATION_MIDDLEWARE_AUTHENTICATION_MANAGER_SERVICE` is now `API_MODULE_AUTHENTICATION_MANAGER_SERVICE`. Removed the unused `AUTHORIZATION_INTERCEPTOR`, `ERROR_INTERCEPTOR` and `HTTP_EXCEPTION_FILTER` constants.
   - BREAKING: Removed the support for session cookies. `HTTPAuthorizationMiddleware` reads the tokens only from the `Authorization` header, and returns renewed tokens only in that header. `HTTPAPIModule` no longer registers `cookie-parser`, the package no longer depends on it, and the middleware no longer has `getBearerTokens`.
   - BREAKING: Removed `cleanUpAxiosError`, because `httpRequest` uses `fetch`. `HTTPErrorInterceptor` and `HttpExceptionFilter` log the error as it is.
-  - `HTTPAPIModule` sets up Express instead of `NodeCApp`, the middleware stores the user's id in `req.locals.userId`, and the package exports `ErrorCodes`.
+  - `HTTPErrorInterceptor` no longer checks whether an `ApplicationError` has `data`, because it always has.
+  - `HTTPAPIModule` sets up Express instead of `NodeCApp` and registers `express.text()` for `text/plain` request bodies, the middleware stores the user's id in `req.locals.userId`, and the package exports `ErrorCodes`.
 - `packages/api-rest`
   - BREAKING: Removed `RESTAPIEntityControllerWithoutDto`. A disabled route returns 404 before it validates the input.
   - BREAKING: The routes take the request after the body or the query and pass the private options to the domain service, so a route override must pass `req` to `super`.
@@ -64,6 +68,8 @@
   - BREAKING: The CRUD methods of `DataEntityService` are abstract, with the new abstract `transaction`, `getPrimaryKeys` and `getColumnNames`. `ProcessObjectAllowedFieldsOptions` no longer has `allowedFields`.
   - BREAKING: The IAM config requires `jwtIdSecret`, and `DomainRunMethodInAdditionalServicesOptions` requires `methodArgs` and `optionsArgIndex`.
   - BREAKING: `DataEntityService.count` returns `Promise<number>` instead of `Promise<number | undefined>`.
+  - BREAKING: `ApplicationError.data` is required in its type, because the constructor always sets it.
+  - BREAKING: `ConfigProviderService.loadConfig` requires `options`, and `LoadConfigOptions.useEnvFile` must be set to `true` or `false`.
   - BREAKING: `getNested`, `setNested` and `parseEscapedFieldName` remove the `$` signs of an escaped name by default. Pass `removeNestedFieldEscapeSign: false` to keep them.
   - Fixed `setNested`, which didn't pass its options on to the items of an array.
   - New IAM config options: `purgeOldFromData`, `jwtAudience`, `jwtAcceptedAudiences`, `providerJwtAccessSecret`, `providerJwtIdSecret` and `oauth2.userInfoUrl`.
@@ -79,7 +85,8 @@
   - `delete` works now. `ClickHouseSelectQueryBuilder.softDelete` returns the new `ClickHouseSoftDeleteQueryBuilder`, which runs a lightweight `UPDATE`, and `ClickHouseSelectQueryBuilder.delete` returns the new `ClickHouseDeleteQueryBuilder`, which runs a lightweight `DELETE FROM`. Both extend the new `ClickHouseWriteQueryBuilder`, which extends the new `ClickHouseBaseQueryBuilder`. Both need a `MergeTree` table, and the soft delete also needs the `enable_block_number_column` and `enable_block_offset_column` table settings.
   - The new `ClickHouseConnectionService` removes the `forwardRef` between the repository and the entity manager, and has a `command` method for the statements that return no rows.
   - `save` returns the inserted rows and fills the dates and the generated UUIDs. Added the `nullable` option, the `Double` type and `ClickHouseDBRepository.query`.
-  - Fixed `getPrimaryKeys`, which returned `undefined`, and `getCount`, which returned `NaN` instead of 0 when ClickHouse returned no row.
+  - Fixed `getPrimaryKeys`, which returned `undefined`.
+  - `getCount` returns the parsed count of ClickHouse's `select count()` as it is, because that query always returns one row.
   - `select` works now, and the new `addSelect` adds columns to the selection. `ClickHouseSelectQueryBuilder` reads only the selected columns instead of `*`, and every column of the schema by default. The new `select: false` column option leaves a column out of the default selection.
   - Fixed `ClickHouseDBRepository`, which never set its `target`, so a selection got `undefined` as the entity's alias.
 - `packages/data-rdb`

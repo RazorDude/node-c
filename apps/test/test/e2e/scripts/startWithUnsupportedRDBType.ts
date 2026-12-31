@@ -40,7 +40,8 @@ const appConfigs = { appConfigCommon, appConfigProfileEndToEndTests };
       envKeysParentNames: {
         DATA: { children: { UNSUPPORTED_DB: dataModuleName }, name: 'data' }
       },
-      envName: AppEnvironment.Test
+      envName: AppEnvironment.Test,
+      useEnvFile: false
     }),
     LoggerModule.register(),
     SQLQueryBuilderModule.register({ dataModuleName })

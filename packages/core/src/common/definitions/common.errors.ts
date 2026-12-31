@@ -1,7 +1,7 @@
 import { GenericObject } from './common.definitions.js';
 
 export class ApplicationError extends Error {
-  data?: { errorCode?: number } | GenericObject;
+  data: { errorCode?: number } | GenericObject;
   message: string;
   name: string;
 

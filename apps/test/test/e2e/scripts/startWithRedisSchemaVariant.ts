@@ -257,7 +257,8 @@ class DataRedisSchemaVariantModule {}
           name: 'data'
         }
       },
-      envName: AppEnvironment.Test
+      envName: AppEnvironment.Test,
+      useEnvFile: false
     }),
     LoggerModule.register(),
     RedisEntityModule.register({

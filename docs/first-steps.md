@@ -407,7 +407,8 @@ import { DomainTasksModule } from './domain/tasks/tasks.module.js';
 // the generateDatasourceFiles script reads the config options from AppModuleBase in dist/app.module.js
 export class AppModuleBase {
   static readonly configProviderModuleRegisterOptions: ConfigProviderModuleOptions = {
-    appConfigs: AppConfigs as unknown as ConfigProviderModuleOptions['appConfigs']
+    appConfigs: AppConfigs as unknown as ConfigProviderModuleOptions['appConfigs'],
+    useEnvFile: false
   };
 }
 

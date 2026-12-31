@@ -42,6 +42,9 @@ export class HTTPAPIModule {
     consumer
       .apply(express.json({ verify: HTTPAPIModule.rawBodyBuffer }))
       .forRoutes('*');
+    consumer
+      .apply(express.text({ verify: HTTPAPIModule.rawBodyBuffer }))
+      .forRoutes('*');
     consumer.apply(HTTPRequestLoggingMiddleware).forRoutes('*');
     consumer.apply(HTTPCORSMiddleware).forRoutes('*');
     consumer.apply(HTTPAuthorizationMiddleware).forRoutes('*');

@@ -44,7 +44,7 @@ Each source overrides the previous one:
 
 1. **Common config** (`appConfigCommon`) - everything that's the same in every environment: API module options, IAM settings, data module types.
 2. **Profile** (`appConfigProfile<Env>`) - per-environment values such as hostnames, ports and URLs. The environment is `options.envName`, else `NODE_ENV`, else `local`. The profile export name is that value with its first letter capitalized (`endToEndTests` → `appConfigProfileEndToEndTests`). The possible values are listed in `AppEnvironment`: `development`, `local`, `production`, `staging`, `endToEndTests`.
-3. **Environment variables** - secrets and connection details. With `useEnvFile: true`, `envFiles/.<env>.env` (under `general.projectRootPath`) is read as well. With `useEnvFileWithPriority: true`, the file wins over the process environment.
+3. **Environment variables** - secrets and connection details. `useEnvFile` is required and must be `true` or `false`. With `useEnvFile: true`, `envFiles/.<env>.env` (under `general.projectRootPath`) is read as well. With `useEnvFileWithPriority: true`, the file wins over the process environment.
 
 The config files are passed to `ConfigProviderModule.register({ appConfigs, ... })` as one object - typically `import * as AppConfigs from './config/config.js'`, an index file that re-exports the common config and every profile.
 

@@ -17,11 +17,7 @@ import {
 import { Constants } from './common/definitions/common.constants.js';
 
 async function closeApps(apps: INestApplication[]): Promise<void> {
-  try {
-    await Promise.all(apps.map((app) => app.close()));
-  } catch (error) {
-    console.error(error);
-  }
+  await Promise.all(apps.map((app) => app.close()));
   process.exit(0);
 }
 

@@ -214,10 +214,9 @@ export class ConfigProviderService<
     AppConfigToLoad extends AppConfigDefault = AppConfigDefault
   >(
     appConfigs: LoadConfigAppConfigs,
-    options?: LoadConfigOptions
+    options: LoadConfigOptions
   ): Promise<AppConfigToLoad> {
-    const { useEnvFile, useEnvFileWithPriority, ...optionsData } =
-      options || ({} as LoadConfigOptions);
+    const { useEnvFile, useEnvFileWithPriority, ...optionsData } = options;
     const envKeys = optionsData.envKeys || APP_CONFIG_FROM_ENV_KEYS_DEFAULT;
     const envKeysParentNames =
       optionsData.envKeysParentNames ||
@@ -276,7 +275,7 @@ export class ConfigProviderService<
   protected static async loadEnvVars(data: {
     envName: string;
     projectRootPath: string;
-    useEnvFile?: boolean;
+    useEnvFile: boolean;
     useEnvFileWithPriority?: boolean;
   }): Promise<Record<string, unknown>> {
     const { envName, projectRootPath, useEnvFile, useEnvFileWithPriority } =

@@ -106,7 +106,7 @@ export abstract class APIEntityBase<
       optionsOverridesByService?: GenericObject<BaseAdditionalServiceOptionsOverridesDto> | null;
     }
   >(
-    data: unknown,
+    data: InputData,
     options: ProcessNestedValidationsOptions
   ): Promise<InputData> {
     const { validationPipe } = this;
@@ -122,9 +122,7 @@ export abstract class APIEntityBase<
         { metatype: filtersDto, type: dtoType }
       );
     }
-    const optionsOverridesByService = isGenericObject(data)
-      ? data.optionsOverridesByService
-      : undefined;
+    const optionsOverridesByService: unknown = data.optionsOverridesByService;
     if (
       !isGenericObject(optionsOverridesByService) ||
       optionsOverridesByService instanceof Date
