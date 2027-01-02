@@ -2,7 +2,6 @@ import { DataOrderByDirection } from '@node-c/core';
 
 export abstract class OrmBaseQueryBuilder<Entity> {
   abstract andWhere(..._args: unknown[]): OrmBaseQueryBuilder<Entity>;
-  abstract orWhere(..._args: unknown[]): OrmBaseQueryBuilder<Entity>;
   abstract where(..._args: unknown[]): OrmBaseQueryBuilder<Entity>;
 }
 

@@ -570,6 +570,11 @@ describe('NodeC.Apps.Test.CoursePlatformDelegated - general checks', () => {
       'No listener configuration found'
     );
   }, 30000);
+  it('should fail to start an API module that has a hostname without a port', async () => {
+    expect(await runAppVariant(AppVariant.APINoPort)).toContain(
+      'No listener configuration found'
+    );
+  }, 30000);
   it('should start an API module whose port comes from the environment as a string', async () => {
     expect(await runAppVariant(AppVariant.APIStringPort)).toContain(
       'Server listening at 127.0.0.1:2098'

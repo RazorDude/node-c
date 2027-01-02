@@ -9,7 +9,7 @@ import {
 
 import ld from 'lodash';
 
-import { IAMAuthenticationService } from '../authentication/iam.authentication.service.js';
+import { IAMExternalAuthenticationService } from '../authenticationExternal/iam.authenticationExternal.service.js';
 
 import {
   IAMAuthenticationConsumerCompleteData,
@@ -35,12 +35,7 @@ import {
 export class IAMAuthenticationConsumerService<
   CompleteContext extends object,
   InitiateContext extends object
-> extends IAMAuthenticationService<CompleteContext, InitiateContext> {
-  constructor(serviceName: string) {
-    super(serviceName);
-    this.isLocal = false;
-  }
-
+> extends IAMExternalAuthenticationService<CompleteContext, InitiateContext> {
   async complete(
     data: IAMAuthenticationConsumerCompleteData,
     options: IAMAuthenticationConsumerCompleteOptions<CompleteContext>

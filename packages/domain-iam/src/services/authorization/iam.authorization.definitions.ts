@@ -32,8 +32,8 @@ export interface IAMAuthorizationUser<PermissionId> {
 
 export interface IAMAuthorizeApiKeyData {
   apiKey: string;
-  signature?: string;
-  signatureContent?: string;
+  signature: string;
+  signatureContent: string;
 }
 
 export interface IAMAuthorizeApiKeyOptions {

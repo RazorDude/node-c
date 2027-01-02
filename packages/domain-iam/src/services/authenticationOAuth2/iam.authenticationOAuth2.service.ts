@@ -13,7 +13,7 @@ import {
 import ld from 'lodash';
 
 import { Constants } from '../../common/definitions/common.constants.js';
-import { IAMAuthenticationService } from '../authentication/iam.authentication.service.js';
+import { IAMExternalAuthenticationService } from '../authenticationExternal/iam.authenticationExternal.service.js';
 
 import {
   IAMAuthenticationOAuth2AccessTokenProviderResponseData,
@@ -59,12 +59,7 @@ import {
 export class IAMAuthenticationOAuth2Service<
   CompleteContext extends object,
   InitiateContext extends object
-> extends IAMAuthenticationService<CompleteContext, InitiateContext> {
-  constructor(serviceName: string) {
-    super(serviceName);
-    this.isLocal = false;
-  }
-
+> extends IAMExternalAuthenticationService<CompleteContext, InitiateContext> {
   /**
    * 6. IAMAuthenticationOAuth2Service.complete:
    *

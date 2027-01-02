@@ -23,13 +23,8 @@ import jwt from 'jsonwebtoken';
 import ld from 'lodash';
 
 import { Constants } from '../../common/definitions/common.constants.js';
-import {
-  IAMAuthenticationRefreshExternalAccessTokenResult,
-  IAMAuthenticationType
-} from '../authentication/iam.authentication.definitions.js';
-import { IAMAuthenticationService } from '../authentication/iam.authentication.service.js';
-import { IAMAuthenticationOAuth2Service } from '../authenticationOAuth2/iam.authenticationOAuth2.service.js';
-import { IAMAuthenticationUserLocalService } from '../authenticationUserLocal/iam.authenticationUserLocal.service.js';
+import { IAMAuthenticationRefreshExternalAccessTokenResult } from '../authentication/iam.authentication.definitions.js';
+import { IAMExternalAuthenticationService } from '../authenticationExternal/iam.authenticationExternal.service.js';
 
 import {
   DecodedTokenContent,
@@ -62,16 +57,9 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
   protected moduleName: string;
 
   constructor(
-    protected authServices: {
-      [IAMAuthenticationType.OAuth2]?: IAMAuthenticationOAuth2Service<
-        object,
-        object
-      >;
-      [IAMAuthenticationType.UserLocal]?: IAMAuthenticationUserLocalService<
-        object,
-        object
-      >;
-    } & { [serviceName: string]: IAMAuthenticationService<object, object> },
+    protected externalAuthServices: {
+      [serviceName: string]: IAMExternalAuthenticationService<object, object>;
+    },
     public domainTokensEntityService?: DomainEntityService<
       TokenEntity<TokenEntityFields>,
       DataEntityService<TokenEntity<TokenEntityFields>>
@@ -338,7 +326,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
   protected async isExternalAccessTokenExpired(
     content?: DecodedTokenContent<TokenEntityFields>
   ): Promise<boolean> {
-    const { authServices, configProvider, moduleName } = this;
+    const { configProvider, externalAuthServices, moduleName } = this;
     const { authServiceSettings } = configProvider.config.domain[
       moduleName
     ] as AppConfigDomainIAM;
@@ -351,12 +339,12 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     ) {
       return false;
     }
-    if (!Object.hasOwn(authServices, authServiceName)) {
+    if (!Object.hasOwn(externalAuthServices, authServiceName)) {
       throw new ApplicationError(
         `[IAMTokenManagerService.verifyAccessToken]: Auth service ${authServiceName} not configured.`
       );
     }
-    const { error } = await authServices[
+    const { error } = await externalAuthServices[
       authServiceName
     ].verifyExternalAccessToken({
       accessToken: tokenPayload.externalToken
@@ -503,11 +491,9 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
       this.logger.error(errorMessageToLog);
       throw new ApplicationError('Expired access token.');
     }
-    const authService = this.authServices[authServiceName];
+    const authService = this.externalAuthServices[authServiceName];
     const useReturnedTokensAsLocal =
-      authService.getUserAuthenticationConfig()[
-        AppConfigDomainIAMAuthenticationStep.Complete
-      ]?.useReturnedTokensAsLocal;
+      this.usesExternalTokensAsLocal(authServiceName);
     // the local tokens of an auth service that uses the provider's tokens as local are the external ones
     const accessToken = useReturnedTokensAsLocal
       ? token
@@ -661,10 +647,7 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
     // tokens that are the provider's own can only be renewed by the provider, whichever of them expired
     if (
       externalRenewEnabled ||
-      (authServiceName &&
-        this.authServices[authServiceName].getUserAuthenticationConfig()[
-          AppConfigDomainIAMAuthenticationStep.Complete
-        ]?.useReturnedTokensAsLocal)
+      (authServiceName && this.usesExternalTokensAsLocal(authServiceName))
     ) {
       const {
         externalAccessToken,
@@ -731,6 +714,17 @@ export class IAMTokenManagerService<TokenEntityFields extends object> {
       }),
       newRefreshToken: refreshTokenResult.token
     };
+  }
+
+  protected usesExternalTokensAsLocal(authServiceName: string): boolean {
+    if (!Object.hasOwn(this.externalAuthServices, authServiceName)) {
+      return false;
+    }
+    return Boolean(
+      this.externalAuthServices[authServiceName].getUserAuthenticationConfig()[
+        AppConfigDomainIAMAuthenticationStep.Complete
+      ]?.useReturnedTokensAsLocal
+    );
   }
 
   protected verify(

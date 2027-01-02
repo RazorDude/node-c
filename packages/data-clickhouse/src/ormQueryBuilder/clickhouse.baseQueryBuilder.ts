@@ -35,11 +35,6 @@ export abstract class ClickHouseBaseQueryBuilder<
     return this;
   }
 
-  orWhere(query: string, params?: GenericObject<unknown>): this {
-    this.whereClause += ` or (${this.parseWhereClause(query, params)})`;
-    return this;
-  }
-
   protected parseWhereClause(
     query: string,
     params?: GenericObject<unknown>

@@ -1060,10 +1060,9 @@ export class RedisEntityRepositoryService<Entity> {
   ): Promise<void> {
     const { store } = this;
     const incrementKey = this.getIncrementKey(columnName);
-    const currentMaxValue =
-      (await store.get<number>(incrementKey, {
-        parseToJSON: true
-      })) || 0;
+    const currentMaxValue = Number(
+      (await store.get<string | null>(incrementKey)) || 0
+    );
     if (currentMaxValue < Number(value)) {
       await store.set(incrementKey, value);
     }

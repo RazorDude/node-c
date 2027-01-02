@@ -9,8 +9,6 @@ import { DomainIAMAuthenticationOAuth2NoRedirectService } from '../authenticatio
 import { DomainIAMAuthenticationOAuth2NoScopeService } from '../authenticationOAuth2NoScope/authenticationOAuth2NoScope.service.js';
 import { DomainIAMAuthenticationOAuth2NoUrlsService } from '../authenticationOAuth2NoUrls/authenticationOAuth2NoUrls.service.js';
 import { DomainIAMAuthenticationOktaService } from '../authenticationOkta/authenticationOkta.service.js';
-import { DomainIAMAuthenticationPassthroughService } from '../authenticationPassthrough/authenticationPassthrough.service.js';
-import { DomainIAMAuthenticationUserLocalService } from '../authenticationUserLocal/authenticationUserLocal.service.js';
 import { DomainIAMTokensService } from '../tokens/tokens.service.js';
 
 @Injectable()
@@ -22,8 +20,6 @@ export class DomainIAMTokenManagerService extends IAMTokenManagerService<DataCac
     protected authenticationOAuth2NoScopeService: DomainIAMAuthenticationOAuth2NoScopeService,
     protected authenticationOAuth2NoUrlsService: DomainIAMAuthenticationOAuth2NoUrlsService,
     protected authenticationOktaService: DomainIAMAuthenticationOktaService,
-    protected authenticationPassthroughService: DomainIAMAuthenticationPassthroughService,
-    protected authenticationUserLocalService: DomainIAMAuthenticationUserLocalService,
     domainTokensEntityService: DomainIAMTokensService
   ) {
     super(
@@ -36,12 +32,7 @@ export class DomainIAMTokenManagerService extends IAMTokenManagerService<DataCac
           authenticationOAuth2NoScopeService,
         [Constants.DOMAIN_IAM_AUTH_OAUTH2_NO_URLS_SERVICE_NAME]:
           authenticationOAuth2NoUrlsService,
-        [Constants.DOMAIN_IAM_AUTH_OKTA_SERVICE_NAME]:
-          authenticationOktaService,
-        [Constants.DOMAIN_IAM_AUTH_PASSTHROUGH_SERVICE_NAME]:
-          authenticationPassthroughService,
-        [Constants.DOMAIN_IAM_AUTH_USER_LOCAL_SERVICE_NAME]:
-          authenticationUserLocalService
+        [Constants.DOMAIN_IAM_AUTH_OKTA_SERVICE_NAME]: authenticationOktaService
       },
       domainTokensEntityService
     );

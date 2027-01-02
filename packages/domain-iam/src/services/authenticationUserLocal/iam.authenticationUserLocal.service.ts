@@ -45,17 +45,12 @@ export class IAMAuthenticationUserLocalService<
     data: IAMAuthenticationUserLocalCompleteData,
     options: IAMAuthenticationUserLocalCompleteOptions<CompleteContext>
   ): Promise<IAMAuthenticationUserLocalCompleteResult> {
-    const { configProvider, logger, moduleName, mfaServices, serviceName } =
-      this;
-    const { defaultUserIdentifierField } = configProvider.config.domain[
-      moduleName
-    ] as AppConfigDomainIAM;
+    const { logger, moduleName, mfaServices, serviceName } = this;
     const { mfaType } = data;
-    const { context, initiateStepResult, mfaOptions } = options;
-    const userIdentifierField =
-      options.contextIdentifierField || defaultUserIdentifierField;
+    const { context, contextIdentifierField, initiateStepResult, mfaOptions } =
+      options;
     const userIdentifierValue =
-      context[userIdentifierField as keyof CompleteContext];
+      context[contextIdentifierField as keyof CompleteContext];
     // the password is checked in the initiation step, so on its own the completion step is only valid as the MFA step
     if (!mfaType) {
       if (initiateStepResult) {
@@ -159,12 +154,11 @@ export class IAMAuthenticationUserLocalService<
     const {
       context,
       context: { password: userPassword },
+      contextIdentifierField,
       mfaOptions
     } = options;
-    const userIdentifierField =
-      options.contextIdentifierField || moduleConfig.defaultUserIdentifierField;
     const userIdentifierValue =
-      context[userIdentifierField as keyof InitiateContext];
+      context[contextIdentifierField as keyof InitiateContext];
     let wrongPassword = false;
     if (secretKeyHMACAlgorithm && hashingSecret && userPassword) {
       const computedPassword = crypto

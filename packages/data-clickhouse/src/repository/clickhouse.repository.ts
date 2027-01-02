@@ -62,13 +62,6 @@ export class ClickHouseDBRepository<
     return new ClickHouseSelectQueryBuilder(this.connection, this.entitySchema);
   }
 
-  query<ReturnData = unknown>(
-    query: string,
-    params?: { field: string; value: unknown }[]
-  ): Promise<ReturnData> {
-    return this.connection.query<ReturnData>(query, params);
-  }
-
   async save(
     data: Partial<Entity> | Partial<Entity[]>,
     _options?: unknown

@@ -7,8 +7,8 @@
     - `@node-c/data-rdb`, `@node-c/data-typeorm` and `@node-c/data-clickhouse`: the entity services take `(repository, schema)`, and `SQLQueryBuilderService` takes `(dbConfigPath)`.
     - `@node-c/data-redis`: `RedisEntityService(repository)`, `RedisEntityRepositoryService(schema, store)` and `RedisStoreService(client)`.
     - `@node-c/api-rest`: `RESTAPIEntityController(domainEntityService, dtos, reflector, defaultRouteMethods?)`.
-    - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(authServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
-  - The coverage thresholds are 99.62% (statements), 98.42% (branches), 99.59% (functions) and 99.62% (lines).
+    - `@node-c/domain-iam` and `@node-c/domain-iam-okta`: the authentication services take `(serviceName)`, the local user services `(serviceName, mfaServices?)`, `IAMAuthorizationService` `(tokenManager?)`, `IAMTokenManagerService` `(externalAuthServices, domainTokensEntityService?)` and `IAMAuthenticationManagerService` `(authServices, dataUsersAuthCacheService?, domainUsersEntityService?, tokenManager?)`. Their module must provide the `DOMAIN_MODULE_NAME` token.
+  - The coverage thresholds are 99.69% (statements), 98.58% (branches), 100% (functions) and 99.69% (lines).
   - Moved the TODO comments to `tmp/todo.md`.
 - `apps/first-steps`
   - Uses Express 5, and the entity schema is now `DataDBTaskEntitySchema`.
@@ -49,6 +49,8 @@
   - The app no longer catches the errors of closing the apps on `SIGINT`, so that such a failure surfaces instead of an exit with status 0.
   - The delegated users controller accepts `withDeleted` and `withDeletedPerRelation`, which only the `CourseSupport` role may pass, and the `authMock` API serves an anonymous `GET /users` route on its SQLite `users` entity.
   - The federated API serves an anonymous `POST /tokens/introspect` route that calls `DomainCoursePlatformFederatedAuthorizationService.authorizeBearer` without options to verify access tokens statelessly.
+  - Added the `APINoPort` startup variant in `startWithAppVariant.ts` and `00.general.e2e.spec.ts` to cover an API module configured with a hostname and no port.
+  - Updated `DataAuditUserLoginLogsService.getStatistics` to run raw ClickHouse queries through `this.entityManager.query`, and removed non-external authentication services from the `Domain*TokenManagerService` classes.
 - `packages/api-common`
   - New package with the API code that the HTTP and REST packages share: the DTOs, `UpdatableValidationPipe`, the DTO transformers, `APIEntityBase`, the access control and the new `APIAuthorizationService`.
   - Fixed `UpdatableValidationPipe`, which let concurrent requests share their options. Its options default to `{ whitelist: true }`.
@@ -98,6 +100,8 @@
   - `getCount` returns the parsed count of ClickHouse's `select count()` as it is, because that query always returns one row.
   - `select` works now, and the new `addSelect` adds columns to the selection. `ClickHouseSelectQueryBuilder` reads only the selected columns instead of `*`, and every column of the schema by default. The new `select: false` column option leaves a column out of the default selection.
   - Fixed `ClickHouseDBRepository`, which never set its `target`, so a selection got `undefined` as the entity's alias.
+  - BREAKING: Removed the duplicate `ClickHouseDBRepository.query` method, and narrowed `ClickHouseDBEntityService.entityManager` to `ClickHouseEntityManager` so that raw ClickHouse queries go through `entityManager.query`.
+  - BREAKING: Removed `orWhere` from `ClickHouseBaseQueryBuilder` and `OrmBaseQueryBuilder`.
 - `packages/data-rdb`
   - BREAKING: `RDBEntityService` is abstract, its subclasses implement `processDBError`, and its `handledErrorCodes` moved to `TypeORMDBEntityService`. It injects the entity manager from the new `RDB_ENTITY_MANAGER` token, and `RDBRepository` no longer has `manager`.
   - BREAKING: Removed the protected `buildUpdateQuery`, `getEmptyUpdateResult` and `getUnchangedItemsUpdateResult`. `executeUpdate` takes the data to update.
@@ -131,6 +135,7 @@
   - Fixed the module-level `validationSettings.isEnabled`, which had no effect. An entity's own `isEnabled` comes first, so an explicit `false` turns the validation off for that entity.
   - BREAKING: `RedisEntityRepositoryService.save`, `filterItem` and `getValuesFromResults` now require their `options` parameter.
   - BREAKING: `RedisStoreService.delete` requires `handles: string[]`, and `ScanOptions` is now a discriminated union requiring `count` when `scanAll` is not `true`.
+  - `RedisEntityRepositoryService.syncIncrementIndex` now reads the increment key with `RedisStoreService.get` without options and parses the plain counter string with `Number`.
 - `packages/data-typeorm`
   - Maps the MySQL, SQLite and Postgres errors to 400 errors, and provides the `RDB_ENTITY_MANAGER` token.
   - `TypeORMDBEntityService.processDBError` now reads `error.message` without defaulting to an empty string and appends a full stop directly without checking whether the message already ends with one.
@@ -147,6 +152,8 @@
   - Fixed the renewals, the token store check, the lookup of the last id token and `verifyToken` in ESM. The failed token checks and renewals log the error's message and stack.
   - `getAuthorizedUser` finds the user by the module's `defaultUserIdentifierField`, so a domain whose users have another identifier than `id`, such as the email, authorizes them too.
   - `IAMAuthenticationManagerService.authenticate` adds an overload for `step: AppConfigDomainIAMAuthenticationStep.Complete` that returns `IAMAuthenticationManagerAuthenticateCompleteReturnData<User>`, and `IAMAuthorizationService.matchUserFieldToInput` passes `arrayItemsShouldBeUnique: true` when reading user field values with `getNested`.
+  - BREAKING: `IAMAuthenticationUserLocalCompleteOptions` and `IAMAuthenticationUserLocalInitiateOptions` require `contextIdentifierField` (removing the `defaultUserIdentifierField` fallbacks in `IAMAuthenticationUserLocalService`), and `IAMAuthorizeApiKeyData` requires `signature` and `signatureContent` (removing the missing `signatureContent` check in `IAMAuthorizationService.authorizeApiKey`).
+  - BREAKING: Added the abstract `IAMExternalAuthenticationService` class with abstract `refreshExternalAccessToken` and `verifyExternalAccessToken` methods, moved both methods off `IAMAuthenticationService`, updated `IAMAuthenticationOAuth2Service` and `IAMAuthenticationConsumerService` to extend it, and renamed `IAMTokenManagerService`'s `authServices` map to `externalAuthServices` and narrowed it to `IAMExternalAuthenticationService` instances (adding `usesExternalTokensAsLocal`).
 - `packages/domain-iam-okta`
   - `IAMAuthenticationOktaService.refreshExternalAccessToken` renews Okta's tokens.
   - BREAKING: `getUserDataFromExternalTokenPayloads` reads `userData.data.user` and returns `null` only without an `email` and a `name`. The `email`, `firstName` and `lastName` result fields are optional.

@@ -11,8 +11,11 @@ import {
 export type IAMAuthenticationUserLocalCompleteData =
   IAMAuthenticationCompleteData;
 
-export type IAMAuthenticationUserLocalCompleteOptions<Context extends object> =
-  IAMAuthenticationCompleteOptions<Context>;
+export interface IAMAuthenticationUserLocalCompleteOptions<
+  Context extends object
+> extends IAMAuthenticationCompleteOptions<Context> {
+  contextIdentifierField: string;
+}
 
 export type IAMAuthenticationUserLocalCompleteResult =
   IAMAuthenticationCompleteResult;
@@ -24,10 +27,13 @@ export interface IAMAuthenticationUserLocalInitiateData extends IAMAuthenticatio
   password: string;
 }
 
-export type IAMAuthenticationUserLocalInitiateOptions<Context extends object> =
-  IAMAuthenticationInitiateOptions<
-    { mfaIsEnabled?: boolean; password: string } & Context
-  >;
+export interface IAMAuthenticationUserLocalInitiateOptions<
+  Context extends object
+> extends IAMAuthenticationInitiateOptions<
+  { mfaIsEnabled?: boolean; password: string } & Context
+> {
+  contextIdentifierField: string;
+}
 
 export type IAMAuthenticationUserLocalInitiateResult =
   IAMAuthenticationInitiateResult;

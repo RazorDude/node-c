@@ -5,6 +5,7 @@ export * from './services/authentication/iam.authentication.definitions.js';
 export * from './services/authentication/iam.authentication.service.js';
 export * from './services/authenticationConsumer/iam.authenticationConsumer.definitions.js';
 export * from './services/authenticationConsumer/iam.authenticationConsumer.service.js';
+export * from './services/authenticationExternal/iam.authenticationExternal.service.js';
 export * from './services/authenticationManager/iam.authenticationManager.definitions.js';
 export * from './services/authenticationManager/iam.authenticationManager.service.js';
 export * from './services/authenticationOAuth2/iam.authenticationOAuth2.definitions.js';

@@ -95,10 +95,6 @@ export class IAMAuthorizationService<
         logger.error('Missing authorization signature.');
         return { valid: false };
       }
-      if (!signatureContent) {
-        logger.error('Missing authorization signature content.');
-        return { valid: false };
-      }
       const calcualtedSignature = crypto
         .createHmac(apiSecretAlgorithm, apiSecret)
         .update(signatureContent)

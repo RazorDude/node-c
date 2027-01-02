@@ -13,6 +13,7 @@ export enum AppVariant {
   APIAuthorizationWithoutTokenManager = 'apiAuthorizationWithoutTokenManager',
   APINoConfig = 'apiNoConfig',
   APINoListener = 'apiNoListener',
+  APINoPort = 'apiNoPort',
   APIStringPort = 'apiStringPort',
   Standalone = 'standalone',
   TokenManagerExternalTokenAsLocalWithoutExternalToken = 'tokenManagerExternalTokenAsLocalWithoutExternalToken',

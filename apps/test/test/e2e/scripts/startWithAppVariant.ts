@@ -56,6 +56,15 @@ const configProviderOptions: ConfigProviderModuleOptions = {
   appConfigs: { appConfigCommon },
   useEnvFile: false
 };
+const configProviderOptionsWithHostnameOnly: ConfigProviderModuleOptions = {
+  appConfigs: {
+    appConfigCommon: {
+      ...appConfigCommon,
+      api: { [apiModuleName]: { hostname: '127.0.0.1' } }
+    }
+  },
+  useEnvFile: false
+};
 // loadConfig throws for an env file category that isn't in envKeysParentNames
 const configProviderOptionsWithEnv: ConfigProviderModuleOptions = {
   ...configProviderOptions,
@@ -286,6 +295,14 @@ const variants: Partial<Record<string, StartWithAppVariantItem>> = {
   },
   [AppVariant.APINoListener]: {
     appModule: VariantAPIModule.getAppModule(configProviderOptions),
+    startOptions: {
+      apiModulesOptions: [{ apiModuleName, appModuleIndex: 0 }]
+    }
+  },
+  [AppVariant.APINoPort]: {
+    appModule: VariantAPIModule.getAppModule(
+      configProviderOptionsWithHostnameOnly
+    ),
     startOptions: {
       apiModulesOptions: [{ apiModuleName, appModuleIndex: 0 }]
     }

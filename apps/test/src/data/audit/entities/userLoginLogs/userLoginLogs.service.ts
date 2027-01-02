@@ -31,7 +31,7 @@ export class DataAuditUserLoginLogsService extends ClickHouseDBEntityService<Dat
     const { userId } = options.filters;
     const {
       data: [statistics]
-    } = await this.repository.query<{
+    } = await this.entityManager.query<{
       data: DataAuditUserLoginLogsStatistics[];
     }>(
       'select avg(durationInSeconds) as averageDurationInSeconds, toUInt32(count()) as loginCount, ' +

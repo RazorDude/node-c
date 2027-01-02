@@ -25,10 +25,6 @@ import {
   IAMAuthenticationInitiateData,
   IAMAuthenticationInitiateOptions,
   IAMAuthenticationInitiateResult,
-  IAMAuthenticationRefreshExternalAccessTokenData,
-  IAMAuthenticationRefreshExternalAccessTokenResult,
-  IAMAuthenticationVerifyExternalAccessTokenData,
-  IAMAuthenticationVerifyExternalAccessTokenResult,
   IAMAuthenticationVerifyTokenOptions
 } from './iam.authentication.definitions.js';
 
@@ -130,22 +126,6 @@ export abstract class IAMAuthenticationService<
     data: IAMAuthenticationInitiateData,
     options: IAMAuthenticationInitiateOptions<InitiateContext>
   ): Promise<IAMAuthenticationInitiateResult>;
-
-  async refreshExternalAccessToken(
-    _data: IAMAuthenticationRefreshExternalAccessTokenData
-  ): Promise<IAMAuthenticationRefreshExternalAccessTokenResult> {
-    throw new ApplicationError(
-      `[${this.moduleName}][IAMAuthenticationService]: Method "refreshExternalAccessToken" not implemented.`
-    );
-  }
-
-  async verifyExternalAccessToken(
-    _data: IAMAuthenticationVerifyExternalAccessTokenData
-  ): Promise<IAMAuthenticationVerifyExternalAccessTokenResult> {
-    throw new ApplicationError(
-      `[${this.moduleName}][IAMAuthenticationService]: Method "verifyExternalAccessToken" not implemented.`
-    );
-  }
 
   async verifyToken<DecodedTokenContent = unknown>(
     token: string,
